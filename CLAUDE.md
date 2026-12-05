@@ -30,6 +30,8 @@
 | `js/themes.js` / `js/skins.js` | 色のテーマ、ブロックの見た目 |
 | `js/effects.js` / `js/attackfx.js` | 盤面の演出、おじゃまを送る演出 |
 | `js/sound.js` | 効果音と BGM（その場で合成） |
+| `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
+| `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
 - 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`TIERS`、`SFX`、`TRACKS` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
