@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#d6f1ff">
+<title>ブロック落とし</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1 class="title">ブロック落とし<small id="subtitle"></small></h1>
+    <button id="pauseBtn" class="icon" aria-label="一時停止">Ⅱ</button>
+  </header>
+
+  <main class="arena" id="arena">
+    <section class="pane main" data-i="0">
+      <div class="tag"><div class="nm"><span class="who" id="who0"></span><span class="lvb" id="lv0"></span></div><span class="sub" id="sub0"></span></div>
+      <div class="brow"><canvas id="p1" aria-label="P1の盤面"></canvas><canvas id="side0" class="side" aria-label="HOLDと次のブロック" hidden></canvas></div>
+      <div class="callout" id="co0" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <div class="zoom" id="zoom" hidden>
+    <div class="zpages" id="zpages"></div>
+    <div class="znav">
+      <button type="button" id="zprev" aria-label="前の盤面">‹</button>
+      <span id="zpos">1 / 1</span>
+      <button type="button" id="znext" aria-label="次の盤面">›</button>
+      <button type="button" id="zclose" class="zclose">閉じる</button>
+    </div>
+  </div>
+
+  <nav class="pads" id="pads" aria-label="操作">
+    <button data-act="hold" class="holdBtn" aria-label="HOLD">HOLD</button>
+    <button data-act="left" aria-label="左">◀</button>
+    <button data-act="down" aria-label="下">▼</button>
+    <button data-act="drop" aria-label="一気に落とす">⤓</button>
+    <button data-act="right" aria-label="右">▶</button>
+    <button data-act="rotate" class="rot" aria-label="回転">↻</button>
+  </nav>
+</div>
+
+<div class="overlay" id="overlay">
+  <!-- メニュー・一時停止・結果 -->
+  <div class="card" id="menuView">
+    <h1 id="ovTitle">ブロック落とし</h1>
+    <p id="ovText" class="lead" hidden></p>
+    <ol id="ranking" class="ranking" hidden></ol>
+    <div class="field"><span class="label">人数</span><div class="seg" id="countSeg"></div></div>
+    <div class="field"><span class="label">出てくるブロック（次のゲームから）</span><div class="seg" id="pieceSeg"></div>
+      <div class="vols" id="ratioBox" hidden><label class="vol"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100" step="5"></label></div>
+    </div>
+    <div class="field" id="pcolField"><span class="label">5マスのブロックの色</span><div class="seg" id="pcolSeg"></div></div>
+    <div class="field"><span class="label">次のブロックの表示数</span><div class="seg" id="nextSeg"></div></div>
+    <div class="field"><span class="label">HOLDの数</span><div class="seg" id="holdSeg"></div></div>
+    <div class="field"><span class="label">盤面の大きさ</span>
+      <div class="vols">
+        <label class="vol"><span>幅<output id="colsOut">10</output></span><input type="range" id="colsIn" min="4" max="16" step="1"></label>
+        <label class="vol"><span>高さ<output id="rowsOut">20</output></span><input type="range" id="rowsIn" min="8" max="40" step="1"></label>
+      </div>
+      <div class="chips"><button type="button" class="chip all" id="sizeReset">標準（幅10×高さ20）に戻す</button></div>
+      <p class="hint" id="sizeNote" hidden>大きさの変更は「最初から」で反映されます。</p>
+    </div>
+    <div class="field"><span class="label">おじゃま（次のゲームから）</span>
+      <div class="vols">
+        <div class="vol"><span>遅れ<output id="delayOut">0.00秒</output></span><input type="range" id="delayIn" min="0" max="5000" step="10" aria-label="おじゃまの遅れ">
+          <div class="fine"><button type="button" data-adj="garbageDelay" data-d="-10" aria-label="0.01秒へらす">−</button><button type="button" data-adj="garbageDelay" data-d="10" aria-label="0.01秒ふやす">＋</button></div></div>
+        <div class="vol"><span>連続の倍率<output id="comboOut">×0.50</output></span><input type="range" id="comboIn" min="0" max="3" step="0.01" aria-label="連続消去の倍率">
+          <div class="fine"><button type="button" data-adj="comboRate" data-d="-0.01" aria-label="0.01へらす">−</button><button type="button" data-adj="comboRate" data-d="0.01" aria-label="0.01ふやす">＋</button></div></div>
+      </div>
+      <p class="hint" id="comboEx"></p>
+      <p class="hint">遅れ：受け取ったおじゃまが、せり上がれるようになるまでの時間。盤面左の帯は、濃い部分がすぐせり上がる段、薄い部分が待っている段です。</p>
+    </div>
+    <div class="field"><span class="label">プレイヤー</span><div class="players" id="playerList"></div></div>
+    <div class="actions">
+      <button id="resumeBtn" class="sub" hidden>再開</button>
+      <button id="startBtn" class="main">スタート</button>
+    </div>
+    <div class="field"><span class="label">色</span><div class="swatches" id="themeSeg"></div></div>
+    <div class="field"><span class="label">4マスのブロックの見た目</span><div class="skins" id="skinSeg"></div></div>
+    <div class="field" id="skin5Field"><span class="label">5マスのブロックの見た目</span><div class="skins" id="skin5Seg"></div></div>
+    <div class="field"><span class="label">演出</span><div class="chips" id="fxSeg"></div></div>
+    <div class="field"><span class="label">おじゃまを送ったときの演出</span><div class="chips" id="atkSeg"></div></div>
+    <div class="field"><span class="label">おじゃまのときの画面の揺れ</span><div class="seg" id="atkShakeSeg"></div></div>
+    <div class="field"><span class="label">BGM</span><div class="chips" id="bgmSeg"></div></div>
+    <div class="vols">
+      <label class="vol"><span>BGMの音量<output id="bgmOut">40</output></span><input type="range" id="bgmVol" min="0" max="100" step="5"></label>
+      <label class="vol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
+    </div>
+    <details class="sfxList"><summary>効果音を試聴（22種類）</summary><div class="chips" id="sfxGrid"></div></details>
+    <p class="record" id="record"></p>
+    <p class="hint">盤面をタップで回転・左右スワイプで移動・下へ素早くはらうと一気に落下・上へはらうとHOLD（HOLDの枠をタップするとその枠と入れ替え）。<br>2列以上消すと、ほかの誰か1人の下からブロックがせり上がります。対戦が90秒を過ぎると全員にせり上がりが始まります。</p>
+  </div>
+
+  <!-- AIの調整 -->
+  <div class="card" id="aiView" hidden>
+    <div class="head">
+      <button id="aiBack" class="back" aria-label="戻る">←</button>
+      <h2 id="aiTitle">P2 のAI</h2>
+    </div>
+    <div class="field"><span class="label">プリセット</span><div class="seg" id="presetSeg"></div></div>
+    <div id="paramList" class="params"></div>
+    <div class="actions">
+      <button id="copyAll" class="sub">全AIにこの設定を使う</button>
+      <button id="aiDone" class="main">決定</button>
+    </div>
+    <p class="hint">プレイ中に一時停止して変えた設定は、再開後すぐに反映されます。</p>
+  </div>
+</div>
+
+<canvas id="fxLayer" class="fxlayer" aria-hidden="true"></canvas>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
