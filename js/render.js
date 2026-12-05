@@ -135,10 +135,11 @@ export function drawSide(ctx, game, u, theme, skin, next, hold) {
   const setFont = () => { ctx.font = `800 ${fs}px "M PLUS Rounded 1c", system-ui, sans-serif`; };
   setFont();
   while (fs > 6 && Math.max(ctx.measureText('HOLD').width, ctx.measureText('NEXT').width) > W - 3) { fs -= 0.5; setFont(); }
+  const showLabel = Math.max(ctx.measureText('HOLD').width, ctx.measureText('NEXT').width) <= W - 2;   // 入りきらないほど小さい盤面では見出しを出さない
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   let y = 0;
-  const label = text => { ctx.fillStyle = theme.dim; ctx.fillText(text, 2, y + LABEL * u * 0.5); y += LABEL * u; };
+  const label = text => { if (showLabel) { ctx.fillStyle = theme.dim; ctx.fillText(text, 2, y + LABEL * u * 0.5); } y += LABEL * u; };
   if (hold) {
     label('HOLD');
     for (let i = 0; i < hold; i++) {

@@ -113,18 +113,17 @@ function buildPanes(n) {
   views = Array.from({ length: n }, (_, i) => ({ cv: $(i ? 'cv' + i : 'p1'), side: $('side' + i) }));
 }
 
-// 2〜4人のときは縦にスクロールして、盤面を大きく並べる
-// 人が操作するとき：P1を画面いっぱいに、その下にほかの盤面
-// 全員AIのとき　：全員を同じ大きさで並べる
-// 列の数は、1マスが MIN_CELL 以上になる範囲でいちばん多くする
-const MIN_CELL = 14;
+// 盤面の並べ方：全員を1画面に収める（スクロールしない）
+// 人が操作するとき：P1 を大きく、ほかは右に縦並び か 下に横並び（P1 が大きくなるほう）
+// 全員AIのとき　：全員を同じ大きさで、いちばん大きく映る列の数で並べる
+// 小さな盤面の名前欄は、文字を小さくした「mini」にして場所をとらないようにする
 function layout() {
   const n = shownCount();
   buildPanes(n);
   const human = hasHuman();
   document.body.classList.toggle('watch', !human);
   document.body.classList.toggle('multi', n > 1);
-  $('subtitle').textContent = !human ? 'AI観戦中・盤面をタップで拡大' : n > 1 ? '相手の盤面は下にスクロール・タップで拡大' : '';
+  $('subtitle').textContent = !human ? 'AI観戦中・盤面をタップで拡大' : n > 1 ? '相手の盤面をタップで拡大' : '';
   const arena = $('arena');
   const W = arena.clientWidth - 24, H = arena.clientHeight - 20;   // 余白と枠線のぶんを引く
   const units = sideUnits(settings.next, holdCount());
@@ -132,39 +131,88 @@ function layout() {
   // 横に広く縦が短い画面（スマホの横向きなど）では、名前欄を盤面の左に置いて、縦を盤面に使う
   const wide = W > H * 1.15;
   document.body.classList.toggle('wide', wide);
-  // 名前欄の実際の大きさを測る（文字の大きさの設定で変わるため、決め打ちにしない）
-  const tag = $('p1').closest('.pane').querySelector('.tag');
-  const tagH = wide ? 0 : tag.offsetHeight + 6, tagW = wide ? tag.offsetWidth + 10 : 0;
-  const fit = (w, h) => Math.max(2, Math.min((h - tagH) / ROWS, (w - sg - tagW) / (COLS + f)));  // 盤面＋帯＋名前欄が w×h に入る1マスの大きさ
+
+  // どの盤面を小さな名前欄にするか決めてから、名前欄の実際の大きさを測る（文字の大きさの設定で変わるため）
+  const panes = views.map(v => v.cv.closest('.pane'));
+  const mini = i => n > 1 && (human ? i > 0 : n >= 3);
+  panes.forEach((p, i) => p.classList.toggle('mini', mini(i)));
+  const measure = p => {
+    const t = p.querySelector('.tag');
+    return wide ? { th: 0, tw: t.offsetWidth + 10 } : { th: t.offsetHeight + 6, tw: 0 };
+  };
+  views.forEach((v, i) => setTag(i, $('who' + i), $('sub' + i), false, $('lv' + i)));   // 中身を入れてから測る
+  const big = measure(panes[0]), small = n > 1 ? measure(panes[1]) : big;
+  const tagOf = i => (mini(i) ? small : big);
+
+  // 盤面＋HOLD・NEXT＋名前欄が w×h に入る1マスの大きさ、と、その大きさのときの幅・高さ
+  const fitIn = (w, h, t) => Math.max(2, Math.min((h - t.th) / ROWS, (w - sg - t.tw) / (COLS + f)));
+  const paneW = (c, t) => c * (COLS + f) + sg + t.tw;
+  const paneH = (c, t) => c * ROWS + t.th;
 
   const cells = [];
-  let cols = 1;
+  let plan = { cols: 1 };
   if (n === 1) {
-    cells.push(fit(W, H));
-  } else {
-    const others = human ? n - 1 : n;
-    let s = fit(W, H);
-    for (let k = 2; k <= others; k++) {
-      const sk = fit((W - (k - 1) * GAP) / k, H);
-      if (sk >= MIN_CELL) { cols = k; s = sk; }
+    cells.push(fitIn(W, H, big));
+  } else if (human) {
+    // ほかの盤面の大きさを P1 の k 倍として、k を変えながら一番よい並べ方を探す（P1 を優先、ほかも見やすく）
+    const m = n - 1, L = COLS + f;
+    let best = null;
+    for (let k = 0.3; k <= 0.701; k += 0.05) {
+      // 案A：右に縦並び
+      const cA = Math.min(
+        (W - 2 * sg - big.tw - small.tw - GAP) / ((1 + k) * L),
+        (H - big.th) / ROWS,
+        ((H - (m - 1) * GAP) / m - small.th) / (k * ROWS));
+      // 案B：下に横並び
+      const cB = Math.min(
+        (W - big.tw - sg) / L,
+        ((W - (m - 1) * GAP) / m - small.tw - sg) / (k * L),
+        (H - big.th - small.th - GAP) / ((1 + k) * ROWS));
+      for (const [kind, c] of [['side', cA], ['below', cB]]) {
+        const score = c * (1 + 1.2 * k);      // P1 の大きさを主に、ほかの盤面も見える大きさになるよう評価する
+        if (c > 0 && (!best || score > best.score)) best = { kind, c, s: c * k, score };
+      }
     }
-    if (human) cells.push(fit(W, H));
-    while (cells.length < n) cells.push(s);
+    plan = { kind: best.kind, m };
+    cells.push(best.c);
+    while (cells.length < n) cells.push(best.s);
+  } else {
+    // 全員AI：列の数を1〜n で試し、いちばん大きく映るものを選ぶ
+    let best = { s: 0, cols: 1 };
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const sz = fitIn((W - (cols - 1) * GAP) / cols, (H - (rows - 1) * GAP) / rows, small);
+      if (sz > best.s) best = { s: sz, cols };
+    }
+    plan = { cols: best.cols };
+    while (cells.length < n) cells.push(best.s);
   }
-  arena.style.gridTemplateColumns = `repeat(${cols}, auto)`;
-  const main = $('p1').closest('.pane');
-  main.style.gridColumn = human && n > 1 ? '1 / -1' : '';
-  main.style.gridRow = '';
+
+  const main = panes[0];
+  if (plan.kind === 'side') {
+    arena.style.gridTemplateColumns = 'auto auto';
+    main.style.gridColumn = '1';
+    main.style.gridRow = `1 / span ${plan.m}`;
+    panes.slice(1).forEach(p => { p.style.gridColumn = '2'; });
+  } else if (plan.kind === 'below') {
+    arena.style.gridTemplateColumns = `repeat(${plan.m}, auto)`;
+    main.style.gridColumn = '1 / -1';
+    main.style.gridRow = '';
+    panes.slice(1).forEach(p => { p.style.gridColumn = ''; });
+  } else {
+    arena.style.gridTemplateColumns = `repeat(${plan.cols}, auto)`;
+    main.style.gridColumn = main.style.gridRow = '';
+    panes.slice(1).forEach(p => { p.style.gridColumn = ''; });
+  }
 
   views.forEach((v, i) => {
-    v.cell = Math.max(2, Math.floor(cells[i]));   // 画面に入る大きさを優先（小さくしすぎないための下限で、はみ出さないように）
+    v.cell = Math.max(2, Math.floor(cells[i]));   // 画面に入る大きさを優先
     v.ctx = sizeCanvas(v.cv, COLS * v.cell, ROWS * v.cell);
     v.side.hidden = !units;
     v.u = units ? v.cell * f / 4.6 : 0;
     v.sctx = units ? sizeCanvas(v.side, sideWidth(v.u), units * v.u + 2) : null;
     // 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
-    const pane = v.cv.closest('.pane');
-    pane.style.width = wide ? '' : (COLS * v.cell + (units ? sg + sideWidth(v.u) : 0)) + 'px';
+    panes[i].style.width = wide ? '' : (COLS * v.cell + (units ? sg + sideWidth(v.u) : 0)) + 'px';
     placeCallout($('co' + i), v.cell, v.u, units);
   });
   document.querySelectorAll('[data-fit]').forEach(e => { e.textContent = ''; e._html = null; });  // 枠が変わったので文字の大きさを測り直す
@@ -249,18 +297,19 @@ function fitText(el, text, max) {
 function setTag(i, who, sub, big = false, lvEl = null) {
   const p = players[i];
   const human = p ? p.human : isHumanSlot(i);
-  fitText(who, human ? nameOf(i) : `${nameOf(i)}・${aiLabel(i)}`, big ? 22 : 17);
+  const mini = !big && who.closest('.pane')?.classList.contains('mini');
+  fitText(who, human ? nameOf(i) : `${nameOf(i)}・${aiLabel(i)}`, big ? 22 : mini ? 13 : 17);
   const g = p?.game;
   let html = '';
-  if (g) {   // 中身は数字と決まった文字だけ（入力された文字は入らない）
-    const rank = p.rank ? `<b class="rank">${p.rank}位</b>` : '';
-    html = `<div class="r">${rank}<span>得点</span><b>${fmtNum(g.score)}</b></div>`
-         + `<div class="r"><span>行数</span><b>${fmtNum(g.lines)}</b></div>`;
+  {   // 中身は数字と決まった文字だけ（入力された文字は入らない）。始まる前は 0 を出して、名前欄の高さを変えない
+    const rank = p?.rank ? `<b class="rank">${p.rank}位</b>` : '';
+    html = `<div class="r">${rank}<span>得点</span><b>${fmtNum(g ? g.score : 0)}</b></div>`
+         + `<div class="r"><span>行数</span><b>${fmtNum(g ? g.lines : 0)}</b></div>`;
   }
-  fitHTML(sub, html, big ? 20 : 16);
+  fitHTML(sub, html, big ? 20 : mini ? 12 : 16);
   // 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
   if (lvEl) {
-    const lv = g ? `Lv<b>${g.level}</b><small>${(g.speed / 1000).toFixed(2)}秒/段</small>` : '';
+    const lv = `Lv<b>${g ? g.level : 1}</b><small>${((g ? g.speed : 800) / 1000).toFixed(2)}秒/段</small>`;
     if (lvEl._html !== lv) { lvEl._html = lv; lvEl.innerHTML = lv; }
   }
 }

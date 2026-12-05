@@ -41,7 +41,7 @@ body.watch .pads { display: none; }
 
 /* 盤面エリア（サイズは main.js が計算） */
 .arena { position: relative; flex: 1; min-height: 0; display: grid; justify-content: safe center; justify-items: center; align-content: center; align-items: start; gap: 14px 10px; overflow: hidden; padding: 6px; }
-body.multi .arena { align-content: start; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* 2〜4人でも1画面に収める（スクロールしない） */
 .pane { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
 .pane canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
 body:not(.watch) .pane.main { cursor: default; }
@@ -237,3 +237,38 @@ body.wide .pane .tag { width: 150px; flex: none; justify-content: flex-start; }
 
 /* メニュー・一時停止・結果の画面も、実際に見えている範囲に収める（アプリの中の表示で、下のボタンが画面外に出ないように） */
 .overlay { inset: auto; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100vh); }
+
+/* 小さな盤面の名前欄：文字を小さくして場所をとらない */
+.pane.mini { gap: 3px; }
+.pane.mini .tag { min-height: 0; gap: 0; line-height: 1.15; }
+.pane.mini .tag .lvb { font-size: 10px; }
+.pane.mini .tag .lvb b { font-size: 12px; }
+.pane.mini .tag .lvb small { font-size: 10px; }
+body.wide .pane.mini .tag { width: 96px; }
+
+/* メニューの文字を大きめに */
+.card { font-size: 17px; }
+.card h1 { font-size: 34px; }
+.card .label { font-size: 15px; }
+.card .seg button { font-size: 17px; min-height: 48px; }
+.card .seg.mini button { font-size: 16px; }
+.card .chip { font-size: 16px; min-height: 44px; }
+.card .hint, .card .lead { font-size: 15px; }
+.card .record { font-size: 18px; }
+.card .swatch, .card .skin { font-size: 14px; }
+.card .tune { font-size: 17px; }
+.card .tune small { font-size: 14px; }
+.card .pn, .card .fixed, .card .you { font-size: 16px; }
+.card .vol { font-size: 15px; }
+.card .param b { font-size: 17px; }
+.card .param small { font-size: 14px; }
+.card .params h3 { font-size: 15px; }
+.card .actions button { font-size: 20px; }
+.card .sfxList summary { font-size: 16px; }
+.head h2 { font-size: 26px; }
+@media (max-width: 370px) { .card .swatch, .card .skin { font-size: 12px; } }
+.card .seg button { white-space: nowrap; padding: 0 4px; }
+@media (max-width: 370px) {
+  .card #pieceSeg button { font-size: 15px; }
+  .card .vol { font-size: 14px; padding: 8px 10px; }
+}
