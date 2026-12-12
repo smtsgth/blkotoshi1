@@ -7,8 +7,8 @@ export const PARAMS = [
   { key: 'step',    label: '操作の速さ',     min: 0,  max: 400,  step: 5,    unit: 'ms', hint: '移動・回転1回ごとの間隔。0にすると考えた瞬間に置く' },
   { key: 'think',   label: '考える時間',     min: 0,  max: 1500, step: 10,   unit: 'ms', hint: 'ブロックが出てから動き始めるまで' },
   { key: 'noise',   label: 'ミスのしやすさ', min: 0,  max: 3,    step: 0.05, unit: '',   hint: '大きいほど最善ではない場所に置きやすい' },
-  { key: 'depth',   label: '先読み',         min: 0,  max: 16,   step: 1,    unit: '手', hint: 'この先に来るブロックを何個まで考えるか。0は今のブロックだけ' },
-  { key: 'width',   label: '先読みの幅',     min: 1,  max: 16,   step: 1,    unit: '',   hint: '1手ごとに残す候補の数。大きいほど強いが計算が重くなる' },
+  { key: 'depth',   label: '先読み',         min: 0,  max: 32,   step: 1,    unit: '手', hint: 'この先に来るブロックを何個まで考えるか。0は今のブロックだけ' },
+  { key: 'width',   label: '先読みの幅',     min: 1,  max: 32,   step: 1,    unit: '',   hint: '1手ごとに残す候補の数。大きいほど強いが計算が重くなる。先読みを深くするときは幅も大きくしないと、かえって弱くなることがある' },
   { key: 'useHold', label: 'HOLDを使う',     type: 'bool', hint: 'HOLDしたほうが良い形になるときはHOLDする（HOLDありのルールのとき）' },
   { key: 'drop',    label: '最後は一気に落とす', type: 'bool', hint: 'オフだと1段ずつ下ろす' },
   { key: 'wHeight', label: '高く積むのを嫌う', min: 0, max: 1.5, step: 0.01, unit: '', hint: '盤面全体の高さへの減点', group: '置き方の好み' },
@@ -22,6 +22,8 @@ export const PARAMS = [
 const WEIGHTS = { wHeight: 0.51, wLines: 0.76, wHoles: 0.36, wBump: 0.18 };
 // 4行消しの加点は強さごとに変える
 export const TETRIS_BONUS = { easy: 0, normal: 2, hard: 5, max: 10 };   // 先読みのないAIは大きくすると詰まりやすい
+// 5行消しを狙うのは、5マスの棒がこの手数以内に来るときだけ（先読みを深くしても遠い先の棒はあてにしない）
+const SOON = 6;
 export const PENTA_BONUS = { easy: 0, normal: 2, hard: 6, max: 12 };     // 5行消しは4行消しより少し大きく
 export const PRESETS = {
   easy:   { name: 'よわい',     step: 230, think: 300, noise: 1.0,  depth: 0, width: 4, useHold: false, drop: true, ...WEIGHTS, wTetris: TETRIS_BONUS.easy, wPenta: PENTA_BONUS.easy },
@@ -116,7 +118,8 @@ function drop(b, form, x, top) {
 
 const bitCount = m => { let n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-function evaluate(b, lines, c, tetrises = 0, pentas = 0) {
+// small：小さな消し（4行・5行未満）の行数。減点に使う。省略時は lines から求める
+function evaluate(b, lines, c, tetrises = 0, pentas = 0, small = lines - 4 * tetrises - 5 * pentas) {
   let covered = 0, holes = 0, total = 0, bump = 0;
   const h = new Array(COLS).fill(0);
   for (let y = 0; y < ROWS; y++) {
@@ -142,7 +145,7 @@ function evaluate(b, lines, c, tetrises = 0, pentas = 0) {
       if (d > well) { well = d; wx = x; }
     }
     if (wx >= 0) bump -= (wx ? Math.abs(h[wx] - h[wx - 1]) : 0) + (wx < COLS - 1 ? Math.abs(h[wx + 1] - h[wx]) : 0);
-    score += k4 * tetrises + k5 * pentas - k * 0.2 * (lines - 4 * tetrises - 5 * pentas) + k * 0.1 * Math.min(well, k5 > k4 ? 5 : 4);
+    score += k4 * tetrises + k5 * pentas - k * 0.2 * small + k * 0.1 * Math.min(well, k5 > k4 ? 5 : 4);
     // 下半分に積むのは許し（高さの減点をゆるめる）、半分より高くなったら強く減点して詰まりを防ぐ
     // 受け取ったせり上がり（pending）があるときは、そのぶん安全な高さを下げる
     // risk：5マスが出るルールでは形がそろいにくいので小さくし、積む高さを抑える
@@ -174,7 +177,8 @@ export function bestMove(board, queue, c) {
   let beam = [];
   for (const p of placements(bits, queue[0])) {
     const tet = p.cleared === 4 ? 1 : 0, pen = p.cleared >= 5 ? 1 : 0;
-    beam.push({ root: p, b: p.b, lines: p.cleared, tet, pen, s: evaluate(p.b, p.cleared, c, tet, pen) });
+    const small = tet || pen ? 0 : p.cleared;
+    beam.push({ root: p, b: p.b, lines: p.cleared, tet, pen, small, s: evaluate(p.b, p.cleared, c, tet, pen, small) });
   }
   if (!beam.length) return null;
 
@@ -183,8 +187,11 @@ export function bestMove(board, queue, c) {
     const next = [];
     for (const n of beam.slice(0, width)) {
       for (const q of placements(n.b, queue[d])) {
-        const lines = n.lines + q.cleared, tet = n.tet + (q.cleared === 4 ? 1 : 0), pen = n.pen + (q.cleared >= 5 ? 1 : 0);
-        next.push({ root: n.root, b: q.b, lines, tet, pen, s: evaluate(q.b, lines, c, tet, pen) });
+        const lines = n.lines + q.cleared, tet = n.tet + (q.cleared === 4 ? 1 : 0), pen = n.pen + (q.cleared >= 5 && d <= SOON ? 1 : 0);
+        // 5行消しの加点も近い先だけ（遠い先の5行消しを夢見て高く積み、詰まるのを防ぐ）
+        // 小さな消しの減点は近い先（SOON 手まで）だけ数える。先読みが深いと減点が積み重なり、消すのを避けて詰まるため
+        const small = n.small + (d <= SOON && q.cleared < 4 ? q.cleared : 0);
+        next.push({ root: n.root, b: q.b, lines, tet, pen, small, s: evaluate(q.b, lines, c, tet, pen, small) });
       }
     }
     if (!next.length) break;           // 先で詰むなら、そこまでの結果で決める
@@ -254,7 +261,7 @@ export class AIController {
     // 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
     const wTetris = g.pieces === 'pento' ? 0 : c.wTetris;
     // 5行消しは、5マスの棒（I5）がもうすぐ来るとき（先読みの範囲か HOLD にあるとき）だけ狙う
-    const soon = [g.piece.type, ...g.queue.slice(0, (c.depth | 0) + 2), ...g.holds].includes('I5');
+    const soon = [g.piece.type, ...g.queue.slice(0, Math.min(c.depth | 0, SOON) + 2), ...g.holds].includes('I5');
     const wPenta = g.pieces !== 'tetro' && soon ? c.wPenta : 0;
     const risk = { tetro: 1, mix: 0.6, pento: 0 }[g.pieces] ?? 1;   // 5マスだけのときは高く積むのを許さない
     return { bits, queue: [g.piece.type, ...g.queue], alt, cfg: { ...c, pending: g.pending, wTetris, wPenta, risk }, cols: COLS, rows: ROWS };

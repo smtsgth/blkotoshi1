@@ -1,12 +1,14 @@
 // 効果音とBGM。音声ファイルは使わず、その場で合成する。
 // 柔らかく聞こえるように：正弦波・三角波だけを使い、低域フィルタで角を取り、
-// 立ち上がりと余韻をなだらかにして、軽い残響をかける
+// 立ち上がりと余韻をなだらかにして、軽い残響をかける。
+// 効果音は「やわらかさ」（opts.soft 0〜1）でさらに丸くできる：音を少し低く、高い音を小さく、
+// 高域を削り、立ち上がりをゆっくりに、雑音（ザッという音）を弱く、残響を少し深く
 
 const mtof = m => 440 * 2 ** ((m - 69) / 12);
 
 export class Sound {
   constructor(opts) {
-    this.opts = opts;      // { sfx: 0〜1, bgm: 0〜1, track: id | 'off' } への参照
+    this.opts = opts;      // { sfx: 0〜1, bgm: 0〜1, soft: 0〜1, track: id | 'off' } への参照
     this.ctx = null;
     this.last = {};
     this.duck = 1;
@@ -25,6 +27,7 @@ export class Sound {
       this.verb.buffer = this.impulse(2.4);
       this.verb.connect(this.out);
       this.sfxBus = this.bus(0.18);
+      this.sfxSend = this.sfxBus.send;
       this.bgmBus = this.bus(0.45);
       this.noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
@@ -41,6 +44,7 @@ export class Sound {
     g.connect(this.out);
     g.connect(send);
     send.connect(this.verb);
+    g.send = send;
     return g;
   }
 
@@ -57,8 +61,11 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.sfxBus.gain.setTargetAtTime(this.opts.sfx * 0.9, t, 0.05);
+    this.sfxSend.gain.setTargetAtTime(0.18 + 0.22 * this.soft, t, 0.05);   // やわらかいほど残響を深く
     this.bgmBus.gain.setTargetAtTime(this.opts.bgm * 0.55 * this.duck, t, 0.15);
   }
+
+  get soft() { return Math.max(0, Math.min(1, this.opts.soft ?? 0)); }
 
   setDuck(v) { this.duck = v; this.applyVolume(); }
   suspend() { this.ctx?.suspend(); }
@@ -68,6 +75,15 @@ export class Sound {
   // decay を指定すると、鳴らした瞬間から自然に減衰する（はじく音）。なければ dur のあいだ伸ばす
   tone(bus, { f, t, dur = 0.2, type = 'sine', gain = 0.2, attack = 0.008, decay = 0, release = 0.15, cutoff = 3000, glide = 0, detune = 0 }) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+    const k = bus === this.sfxBus ? this.soft : 0;
+    if (k) {
+      detune -= 400 * k;                                       // 少し低く（最大で長3度）
+      if (f > 800) gain *= (800 / f) ** (0.9 * k);              // 高い音ほど小さく
+      cutoff = Math.min(cutoff, 3000) * (1 - 0.55 * k) + 300;  // 高域を削る
+      attack = Math.max(attack, 0.004 + 0.022 * k);            // 立ち上がりをゆっくり（「プチッ」を消す）
+      if (decay) decay *= 1 + 0.5 * k;                          // 余韻を少し長く
+      if (k >= 0.5 && type === 'triangle') type = 'sine';      // 角のある音色を丸い音色に
+    }
     o.type = type;
     o.frequency.setValueAtTime(f, t);
     if (glide) o.frequency.exponentialRampToValueAtTime(glide, t + dur);
@@ -86,6 +102,9 @@ export class Sound {
 
   noise(bus, { t, dur = 0.1, gain = 0.05, freq = 800, type = 'lowpass' }) {
     const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    const k = bus === this.sfxBus ? this.soft : 0;
+    gain *= 1 - 0.7 * k;          // 雑音を弱く、こもった音に
+    freq *= 1 - 0.5 * k;
     s.buffer = this.noiseBuf;
     f.type = type;
     f.frequency.value = freq;

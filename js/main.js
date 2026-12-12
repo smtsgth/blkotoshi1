@@ -9,6 +9,7 @@ import { Sound, SFX, TRACKS } from './sound.js';
 import { AttackFx, STYLES as ATTACK_STYLES } from './attackfx.js';
 import { bindControls } from './input.js';
 import { Stats, MODES, modeLabel, fmtTime } from './stats.js';
+import { BACKGROUNDS, applyBackground } from './backgrounds.js';
 
 const $ = id => document.getElementById(id);
 const MAX_PLAYERS = 4;
@@ -56,10 +57,11 @@ const settings = {
   rows: store.get('rows', 20),           // 盤面の高さ
   p1: store.get('p1', 'human'),          // 'human' | 'ai'
   theme: store.get('theme', 'soda'),
+  bg: store.get('bg', 'plain'),          // 背景の模様（BACKGROUNDS の id）
   skin: store.get('skin', 'gloss'),
   fx: { ...defaultFx(), ...store.get('fx', {}) },
   attackFx: store.get('attackFx', 'orb'),   // おじゃまを送ったときの演出
-  sound: { sfx: 0.7, bgm: 0.4, track: 'soyokaze', ...store.get('sound', {}) },
+  sound: { sfx: 0.7, bgm: 0.4, soft: 0.6, track: 'soyokaze', ...store.get('sound', {}) },   // soft：効果音のやわらかさ 0〜1
   ais: loadAIs(),
 };
 // 古い保存データや、表に無い値になっていたら初期値に戻す
@@ -686,6 +688,12 @@ function renderMenu() {
       <span>${t.name}</span>
     </button>`).join('');
 
+  $('bgSeg').innerHTML = BACKGROUNDS.map(k => `
+    <button type="button" class="swatch bgsw" data-bg="${k.id}" aria-pressed="${k.id === settings.bg}" style="--sw-acc:${theme.acc}">
+      <span class="bgprev" data-bgprev="${k.id}"></span><span>${k.name}</span>
+    </button>`).join('');
+  for (const el of document.querySelectorAll('[data-bgprev]')) applyBackground(el.dataset.bgprev, el, 0.5);
+
   $('skinSeg').innerHTML = SKINS.map(k => `
     <button type="button" class="skin" data-skin="${k.id}" aria-pressed="${k.id === settings.skin}">
       <canvas data-sample="${k.id}"></canvas><span>${k.name}</span>
@@ -869,6 +877,10 @@ $('menuView').addEventListener('click', e => {
     openAI(Number(d.tune));
   } else if (d.themeId) {
     applyTheme(d.themeId);
+  } else if (d.bg) {
+    settings.bg = applyBackground(d.bg).id;
+    store.set('bg', settings.bg);
+    renderMenu();
   } else if (d.skin5) {
     settings.skin5 = d.skin5;
     store.set('skin5', settings.skin5);
@@ -947,6 +959,8 @@ function renderSound() {
     `<button type="button" class="chip" data-track="${k.id}" aria-pressed="${k.id === settings.sound.track}">${k.name}</button>`).join('');
   $('bgmVol').value = Math.round(settings.sound.bgm * 100);
   $('sfxVol').value = Math.round(settings.sound.sfx * 100);
+  $('softVol').value = Math.round(settings.sound.soft * 100);
+  $('softOut').textContent = $('softVol').value;
   $('bgmOut').textContent = $('bgmVol').value;
   $('sfxOut').textContent = $('sfxVol').value;
 }
@@ -964,7 +978,7 @@ $('bgmSeg').addEventListener('click', e => {
   renderSound();
   if (sound.unlock()) sound.setBgm(id);   // 'off' なら止まる
 });
-for (const [id, key] of [['bgmVol', 'bgm'], ['sfxVol', 'sfx']]) {
+for (const [id, key] of [['bgmVol', 'bgm'], ['sfxVol', 'sfx'], ['softVol', 'soft']]) {
   $(id).addEventListener('input', e => {
     settings.sound[key] = Number(e.target.value) / 100;
     $(key + 'Out').textContent = e.target.value;
@@ -972,6 +986,8 @@ for (const [id, key] of [['bgmVol', 'bgm'], ['sfxVol', 'sfx']]) {
     saveSound();
   });
 }
+// やわらかさ・効果音の音量を決めたら、試しに鳴らす
+for (const id of ['softVol', 'sfxVol']) $(id).addEventListener('change', () => { if (sound.unlock()) { sound.play('clear2', true); sound.play('hard', true); } });
 // メニューのボタンを押したときの音（スタート・再開はそれぞれの音を鳴らす）
 $('overlay').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -1108,6 +1124,7 @@ if ('IntersectionObserver' in window) {
 setPentoColors(settings.pentoColor);
 applySkin5();
 setSize(settings.cols, settings.rows);
+settings.bg = applyBackground(settings.bg).id;   // 表に無い id なら無地に戻す
 applyTheme(settings.theme);
 showOverlay('menu', 'ブロック落とし', '');
 layout();

@@ -63,7 +63,7 @@ export const ATTACK = [0, 0, 1, 2, 4, 6];    // 消したライン数ごとに�
 const LOCK_DELAY = 450;                   // 着地してから固定されるまでのミリ秒
 const MAX_RESETS = 15;                    // 着地後に動かして固定を延ばせる回数
 const GARBAGE = 'G';
-const QUEUE = 17;                        // 先の分まで用意しておくブロック数（AIの先読み16手＋HOLD用）                      // せり上がりブロックの印
+const QUEUE = 33;                        // 先の分まで用意しておくブロック数（AIの先読み32手＋HOLD用）                      // せり上がりブロックの印
 
 export const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
