@@ -56,7 +56,12 @@
     <h1 id="ovTitle">ブロック落とし</h1>
     <p id="ovText" class="lead" hidden></p>
     <ol id="ranking" class="ranking" hidden></ol>
+    <div id="resultStats" class="stats" hidden></div>
     <div class="field"><span class="label">人数</span><div class="seg" id="countSeg"></div></div>
+    <div class="field" id="modeField"><span class="label">1人のときのモード（次のゲームから）</span><div class="seg" id="modeSeg"></div>
+      <div class="seg" id="targetSeg"></div>
+      <p class="hint" id="modeHint"></p>
+    </div>
     <div class="field"><span class="label">出てくるブロック（次のゲームから）</span><div class="seg" id="pieceSeg"></div>
       <div class="vols" id="ratioBox" hidden><label class="vol"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100" step="5"></label></div>
     </div>
@@ -86,6 +91,11 @@
       <button id="resumeBtn" class="sub" hidden>再開</button>
       <button id="startBtn" class="main">スタート</button>
     </div>
+    <p class="record" id="record"></p>
+    <details class="statsBox" id="statsBox"><summary>成績をくわしく見る</summary>
+      <div class="stats" id="statsBody"></div>
+      <div class="chips"><button type="button" class="chip all" id="statsClear">成績をすべて消す</button></div>
+    </details>
     <div class="field"><span class="label">色</span><div class="swatches" id="themeSeg"></div></div>
     <div class="field"><span class="label">4マスのブロックの見た目</span><div class="skins" id="skinSeg"></div></div>
     <div class="field" id="skin5Field"><span class="label">5マスのブロックの見た目</span><div class="skins" id="skin5Seg"></div></div>
@@ -98,7 +108,6 @@
       <label class="vol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
     </div>
     <details class="sfxList"><summary>効果音を試聴（22種類）</summary><div class="chips" id="sfxGrid"></div></details>
-    <p class="record" id="record"></p>
     <p class="hint">盤面をタップで回転・左右スワイプで移動・下へ素早くはらうと一気に落下・上へはらうとHOLD（HOLDの枠をタップするとその枠と入れ替え）。<br>2列以上消すと、ほかの誰か1人の下からブロックがせり上がります。対戦が90秒を過ぎると全員にせり上がりが始まります。</p>
   </div>
 

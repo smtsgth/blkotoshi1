@@ -272,3 +272,24 @@ body.wide .pane.mini .tag { width: 96px; }
   .card #pieceSeg button { font-size: 15px; }
   .card .vol { font-size: 14px; padding: 8px 10px; }
 }
+
+/* 成績・結果 */
+.stats { display: flex; flex-direction: column; gap: 4px; }
+.stats[hidden] { display: none; }
+.stats h3 { margin: 10px 0 2px; font-size: 16px; font-weight: 800; }
+.stats h3:first-child { margin-top: 4px; }
+.stats .srow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.stats .srow > span { color: var(--dim); white-space: nowrap; }
+.stats .srow b { font-weight: 800; text-align: right; }
+.stats .srow small { font-size: 13px; color: var(--dim); font-weight: 500; }
+.stats .srow.hot { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
+.stats .srow.hot b { color: var(--acc); }
+.stats .hint.sr { text-align: right; margin: -2px 4px 2px; font-size: 13px; }
+.stats .recent { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
+.stats .recent .dt { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
+.stats .recent small { display: block; font-size: 12px; color: var(--dim); }
+.statsBox summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 16px; color: var(--dim); }
+.statsBox .chips { justify-content: center; padding-top: 8px; }
+.tag .sub b small { font-size: .75em; color: var(--dim); font-weight: 500; }
+#targetSeg[hidden], #modeHint[hidden] { display: none; }

@@ -136,6 +136,8 @@ export class Game {
     this.pieceId = 0;
     this.combo = 0;         // 続けて消した回数（消せなかったら0に戻る）
     this.maxCombo = 0;
+    this.placed = 0;        // 置いたブロックの数
+    this.clearCounts = [0, 0, 0, 0, 0, 0];   // 1〜5行消しをそれぞれ何回したか（成績用）
     this.holds = Array(this.holdCount).fill(null);
     this.canHold = true;
     this.spawn();
@@ -260,6 +262,8 @@ export class Game {
     const colors = Object.fromEntries(rows.map(y => [y, placed[y].slice()]));
     const { board, cleared } = clearLines(placed);
     this.board = board;
+    this.placed++;
+    if (cleared) this.clearCounts[Math.min(cleared, 5)]++;
     this.combo = cleared ? this.combo + 1 : 0;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.onLock?.({ cells: p.cells.map(([cx, cy]) => [p.x + cx, p.y + cy]), rows, colors, cleared, hard, combo: this.combo });

@@ -8,6 +8,7 @@ import { Effects, FX_OPTIONS, ATTACK_SHAKE, defaultFx } from './effects.js';
 import { Sound, SFX, TRACKS } from './sound.js';
 import { AttackFx, STYLES as ATTACK_STYLES } from './attackfx.js';
 import { bindControls } from './input.js';
+import { Stats, MODES, modeLabel, fmtTime } from './stats.js';
 
 const $ = id => document.getElementById(id);
 const MAX_PLAYERS = 4;
@@ -29,7 +30,6 @@ function loadAIs() {
     const { look, ...old } = saved[i] || {};          // 旧版の「先読みオン・オフ」を手数に置き換える
     const cfg = { ...makeConfig('normal'), ...old };
     if (look !== undefined && old.depth === undefined) cfg.depth = look ? 1 : 0;
-    // 「4行消しを狙う」が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
     // 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
     const added = ['wTetris', 'wPenta'].filter(key => old[key] === undefined);
     if (added.length) {
@@ -41,6 +41,9 @@ function loadAIs() {
 }
 const settings = {
   count: store.get('count', 2),
+  mode: store.get('mode', 'endless'),    // 1人のときのモード（MODES のキー）
+  sprintLines: store.get('sprintLines', MODES.sprint.def),   // 何ライン消すまでのタイムか
+  ultraMin: store.get('ultraMin', MODES.ultra.def),          // 何分間の得点か
   next: store.get('next', 1),            // 次のブロックの表示数 0〜6
   hold: store.get('hold', 1),            // HOLD の枠の数 0〜5
   pieces: store.get('pieces', 'tetro'),  // 出てくるブロック：4マスだけ／4マス＋5マス／5マスだけ
@@ -59,8 +62,15 @@ const settings = {
   sound: { sfx: 0.7, bgm: 0.4, track: 'soyokaze', ...store.get('sound', {}) },
   ais: loadAIs(),
 };
+// 古い保存データや、表に無い値になっていたら初期値に戻す
+if (!MODES[settings.mode]) settings.mode = 'endless';
+if (!MODES.sprint.targets.includes(settings.sprintLines)) settings.sprintLines = MODES.sprint.def;
+if (!MODES.ultra.targets.includes(settings.ultraMin)) settings.ultraMin = MODES.ultra.def;
 const saveAIs = () => store.set('ais', settings.ais);
-const record = { best: store.get('best', 0), win: store.get('win', 0), games: store.get('games', 0) };
+const stats = new Stats(store);
+// いま選んでいる一人用モードと目標、ルール（記録を分ける単位）
+const targetOf = mode => mode === 'sprint' ? settings.sprintLines : mode === 'ultra' ? settings.ultraMin : null;
+const ruleNow = () => ({ cols: settings.pieces === 'tetro' ? settings.cols : Math.max(5, settings.cols), rows: settings.rows, pieces: settings.pieces, pentoRatio: settings.pentoRatio });
 
 let theme = THEMES[0];
 const sound = new Sound(settings.sound);
@@ -72,6 +82,8 @@ let players = [];       // { i, game, ai, human, rank }
 let views = [];         // { cv, ctx, cell } 盤面ごとのキャンバス
 let running = false, paused = false, last = 0, editing = 0;
 let elapsed = 0, rushT = 0;   // 対戦の経過時間と、せり上がりラッシュの間隔計測
+let match = null;             // いまのゲームの決まりごと { n, mode, target, rule }（mode は1人のときだけ。対戦は 'vs'）
+let playTime = 0;             // いまのゲームの経過時間(ms)。一時停止中は進まない
 
 const aiLabel = i => { const k = presetOf(settings.ais[i]); return k ? PRESETS[k].name : 'カスタム'; };
 const shownCount = () => (running || paused) && players.length ? players.length : settings.count;
@@ -123,7 +135,8 @@ function layout() {
   const human = hasHuman();
   document.body.classList.toggle('watch', !human);
   document.body.classList.toggle('multi', n > 1);
-  $('subtitle').textContent = !human ? 'AI観戦中・盤面をタップで拡大' : n > 1 ? '相手の盤面をタップで拡大' : '';
+  const vm = viewMode();
+  $('subtitle').textContent = !human ? 'AI観戦中・盤面をタップで拡大' : n > 1 ? '相手の盤面をタップで拡大' : modeLabel(vm.mode, vm.target);
   const arena = $('arena');
   const W = arena.clientWidth - 24, H = arena.clientHeight - 20;   // 余白と枠線のぶんを引く
   const units = sideUnits(settings.next, holdCount());
@@ -293,6 +306,12 @@ function fitText(el, text, max) {
   while (el.scrollWidth > el.clientWidth && size > 9) el.style.fontSize = --size + 'px';
 }
 
+// 名前欄に出すモード（ゲーム中はそのゲームの決まり、始まる前はメニューで選んでいるもの）
+function viewMode() {
+  if (players.length && match) return match;
+  return settings.count === 1 ? { mode: settings.mode, target: targetOf(settings.mode) } : { mode: 'vs' };
+}
+
 // 盤面の上の表示：1行目に名前とAIの強さ（右にレベルと落ちる速さ）、2行目に得点、3行目に行数（順位が決まったら得点の前に順位）
 function setTag(i, who, sub, big = false, lvEl = null) {
   const p = players[i];
@@ -302,9 +321,17 @@ function setTag(i, who, sub, big = false, lvEl = null) {
   const g = p?.game;
   let html = '';
   {   // 中身は数字と決まった文字だけ（入力された文字は入らない）。始まる前は 0 を出して、名前欄の高さを変えない
+    // 一人用のモードでは、ライン：タイムと残りの行数、時間：得点と残り時間
     const rank = p?.rank ? `<b class="rank">${p.rank}位</b>` : '';
-    html = `<div class="r">${rank}<span>得点</span><b>${fmtNum(g ? g.score : 0)}</b></div>`
-         + `<div class="r"><span>行数</span><b>${fmtNum(g ? g.lines : 0)}</b></div>`;
+    const m = viewMode();
+    const score = `<div class="r">${rank}<span>得点</span><b>${fmtNum(g ? g.score : 0)}</b></div>`;
+    const lines = `<div class="r"><span>行数</span><b>${fmtNum(g ? g.lines : 0)}</b></div>`;
+    if (m.mode === 'sprint') {
+      html = `<div class="r"><span>タイム</span><b>${fmtTime(g ? playTime : 0)}</b></div>`
+           + `<div class="r"><span>行数</span><b>${fmtNum(g ? g.lines : 0)}<small>/${m.target}</small></b></div>`;
+    } else if (m.mode === 'ultra') {
+      html = score + `<div class="r"><span>残り</span><b>${fmtTime(m.target * 60000 - (g ? playTime : 0))}</b></div>`;
+    } else html = score + lines;
   }
   fitHTML(sub, html, big ? 20 : mini ? 12 : 16);
   // 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
@@ -382,11 +409,21 @@ function draw() {
 }
 
 // ===== 進行 =====
+// 前のゲームのプレイヤーを片づける（AIのワーカーも止める。止めないと残り続ける）
+function clearPlayers() {
+  players.forEach(p => p.ai?.stop());
+  players = [];
+  match = null;
+}
+
 function start() {
-  players.forEach(p => p.ai?.stop());   // 前のゲームのワーカーを止める
+  clearPlayers();   // 前のゲームのワーカーを止める
   // 5マスの棒（幅5）が入るよう、5マスを使うときは幅を5以上にする
-  setSize(settings.pieces === 'tetro' ? settings.cols : Math.max(5, settings.cols), settings.rows);
+  const rule = ruleNow();
+  setSize(rule.cols, rule.rows);
   const n = settings.count;
+  match = n === 1 ? { n, mode: settings.mode, target: targetOf(settings.mode), rule } : { n, mode: 'vs', rule };
+  playTime = 0;
   players = Array.from({ length: n }, (_, i) => {
     const game = new Game({ holdCount: settings.hold, garbageDelay: settings.garbageDelay, comboRate: settings.comboRate, pieces: settings.pieces, pentoRatio: settings.pentoRatio / 100 });
     const human = isHumanSlot(i);
@@ -439,6 +476,7 @@ function loop(now) {
   if (!running || paused) return;
   const dt = Math.min(100, now - last);
   last = now;
+  playTime += dt;
   attackFx.update(dt);
   attackFx.draw(theme);
   // AIは普段はワーカーで同時に考える。ワーカーが使えない環境では画面側で考え、
@@ -466,8 +504,14 @@ function loop(now) {
   draw();
 
   const n = players.length;
+  // 一人用のモード：目標の行数を消した、または時間になったら終わり
+  if (n === 1 && !players[0].game.over) {
+    const g = players[0].game;
+    if (match.mode === 'sprint' && g.lines >= match.target) return finish(true);
+    if (match.mode === 'ultra' && playTime >= match.target * 60000) { playTime = match.target * 60000; return finish(true); }
+  }
   if ((n === 1 && players[0].game.over) || (n > 1 && left.length <= 1) || (n > 1 && players[0].human && players[0].rank)) {
-    return finish();
+    return finish(false);
   }
   requestAnimationFrame(loop);
 }
@@ -485,37 +529,65 @@ function rush(dt) {
   }
 }
 
-function finish() {
+// done：一人用のモードで目標まで遊びきったか（ラインを消しきった・時間になった）
+function finish(done) {
   running = false;
   const n = players.length, me = players[0];
   const left = players.filter(p => p.rank === null);
   if (n > 1 && left.length === 1) left[0].rank = 1;
   draw();
 
-  if (n === 1) {
-    if (me.human && me.game.score > record.best) { record.best = me.game.score; store.set('best', record.best); }
-    showOverlay('result', me.human ? 'ゲームオーバー' : 'AIのゲームオーバー',
-      me.human ? `スコア ${me.game.score}・ベスト ${record.best}` : `消したライン ${me.game.lines}・スコア ${me.game.score}`);
-    vibrate(200);
-    sfx('lose');
-    return;
-  }
+  if (n === 1) return finishSolo(me, done);
+  // 最後の2人が同時に詰まったときは引き分け（1位が2人以上）
+  const tie = players.filter(p => p.rank === 1).length > 1;
   let title;
   if (me.human) {
-    record.games++;
-    if (me.rank === 1) record.win++;
-    store.set('games', record.games);
-    store.set('win', record.win);
-    title = me.rank === 1 ? 'あなたの優勝！' : `あなたは ${me.rank}位`;
+    stats.recordVs({ n, rank: me.rank, tie: tie && me.rank === 1, game: me.game, ms: playTime, rule: match.rule });
+    title = me.rank === 1 ? (tie ? '引き分け' : 'あなたの優勝！') : `あなたは ${me.rank}位`;
     vibrate(me.rank === 1 ? [40, 60, 40] : 200);
     sfx(me.rank === 1 ? 'win' : 'lose');
   } else {
     const w = players.find(p => p.rank === 1);
-    title = w ? `P${w.i + 1} の優勝` : '引き分け';
+    title = !w || tie ? '引き分け' : `P${w.i + 1} の優勝`;
     sfx('win');
   }
   showOverlay('result', title, '');
   showRanking();
+  showResultStats(me, false);
+}
+
+function finishSolo(me, done) {
+  const g = me.game, { mode, target } = match, label = modeLabel(mode, target);
+  let title;
+  if (mode === 'sprint') title = done ? 'クリア！' : 'ゲームオーバー';
+  else if (mode === 'ultra') title = done ? 'タイムアップ！' : 'ゲームオーバー';
+  else title = 'ゲームオーバー';
+  let res = null;
+  if (me.human) res = stats.recordSolo({ mode, target, rule: match.rule, game: g, ms: playTime, done });
+  showOverlay('result', title, (me.human ? '' : 'AI・') + label + (res?.isNew ? '　★新記録！' : ''));
+  showResultStats(me, true, res);
+  vibrate(done ? [40, 60, 40] : 200);
+  sfx(done || res?.isNew ? 'win' : 'lose');
+}
+
+// 結果の数字（数字と決まった文字だけ）
+function showResultStats(p, solo, res = null) {
+  const g = p.game, rows = [];
+  const add = (k, v, hot = false) => rows.push(`<div class="srow${hot ? ' hot' : ''}"><span>${k}</span><b>${v}</b></div>`);
+  if (solo && match.mode === 'sprint') add('タイム', fmtTime(playTime, 2), res?.isNew);
+  add('得点', fmtNum(g.score), solo && match.mode !== 'sprint' && res?.isNew);
+  add('行数', fmtNum(g.lines));
+  if (!solo || match.mode === 'endless') add('時間', fmtTime(playTime, 1));
+  add('置いたブロック', `${fmtNum(g.placed)}<small>（1秒に${(g.placed / Math.max(1, playTime / 1000)).toFixed(2)}個）</small>`);
+  add('4行消し', `${g.clearCounts[4]}回`);
+  if (g.pieces !== 'tetro') add('5行消し', `${g.clearCounts[5]}回`);
+  add('最大の連続', `${g.maxCombo}連続`);
+  if (res) {
+    const b = res.rec.best;
+    add('ベスト', b === null ? '—' : match.mode === 'sprint' ? fmtTime(b, 2) : fmtNum(b) + '点');
+  }
+  $('resultStats').innerHTML = (p.human ? '' : '<p class="hint">AIの結果は記録しません</p>') + rows.join('');
+  $('resultStats').hidden = false;
 }
 
 function showRanking() {
@@ -565,6 +637,16 @@ function vibrate(p) { if (!settings.fx.vibe) return; try { navigator.vibrate && 
 function renderMenu() {
   $('countSeg').innerHTML = [1, 2, 3, 4].map(n =>
     `<button type="button" data-count="${n}" aria-pressed="${n === settings.count}">${n}人</button>`).join('');
+
+  // 1人のときのモードと目標（MODES の表から作る）
+  $('modeField').hidden = settings.count !== 1;
+  $('modeSeg').innerHTML = Object.keys(MODES).map(k =>
+    `<button type="button" data-mode="${k}" aria-pressed="${k === settings.mode}">${MODES[k].menu}</button>`).join('');
+  const mm = MODES[settings.mode];
+  $('targetSeg').hidden = !mm.targets;
+  $('targetSeg').innerHTML = (mm.targets || []).map(t =>
+    `<button type="button" data-target="${t}" aria-pressed="${t === targetOf(settings.mode)}">${t}${mm.unit}</button>`).join('');
+  $('modeHint').textContent = mm.hint;
 
   $('colsIn').value = settings.cols;
   $('rowsIn').value = settings.rows;
@@ -628,10 +710,15 @@ function renderMenu() {
     `<button type="button" class="chip" data-fx="${o.key}" aria-pressed="${!!settings.fx[o.key]}">${o.label}</button>`).join('')
     + `<button type="button" class="chip all" data-fx="*">${FX_OPTIONS.every(o => settings.fx[o.key]) ? 'すべてオフ' : 'すべてオン'}</button>`;
 
-  $('record').textContent = settings.p1 !== 'human' ? ''
-    : settings.count === 1 ? `ベスト ${record.best}`
-    : `対戦成績 ${record.win}勝 / ${record.games}戦`;
+  renderRecord();
   $('pads').classList.toggle('off', running || paused ? !players[0]?.human : settings.p1 !== 'human');
+}
+
+// メニューの記録の1行と「成績」の中身（ルールや人数を変えたら作り直す）
+function renderRecord() {
+  $('record').textContent = settings.p1 !== 'human' ? ''
+    : stats.summary({ count: settings.count, mode: settings.mode, target: targetOf(settings.mode), rule: ruleNow() });
+  if ($('statsBox').open) $('statsBody').innerHTML = stats.html(ruleNow());
 }
 
 function showOverlay(kind, title, text) {
@@ -639,12 +726,14 @@ function showOverlay(kind, title, text) {
   $('ovText').textContent = text;
   $('ovText').hidden = !text;
   $('ranking').hidden = true;
+  $('resultStats').hidden = true;
   $('resumeBtn').hidden = kind !== 'pause';
   $('startBtn').textContent = kind === 'menu' ? 'スタート' : kind === 'pause' ? '最初から' : 'もう一度';
   $('aiView').hidden = true;
   $('menuView').hidden = false;
   renderMenu();
   $('overlay').classList.add('on');
+  $('menuView').scrollTop = 0;   // 前にスクロールした位置のままだと、結果や題名が見えないため
   sound.setDuck(0.5);
 }
 
@@ -738,12 +827,23 @@ $('menuView').addEventListener('click', e => {
     settings.count = Number(d.count);
     store.set('count', settings.count);
     renderMenu();
-    if (!running && !paused) { players = []; layout(); }
+    if (!running && !paused) { clearPlayers(); layout(); }
+  } else if (d.mode) {
+    settings.mode = d.mode;                  // モードは次のゲームから
+    store.set('mode', settings.mode);
+    renderMenu();
+    if (!running && !paused) { clearPlayers(); layout(); }
+  } else if (d.target) {
+    const key = settings.mode === 'sprint' ? 'sprintLines' : 'ultraMin';
+    settings[key] = Number(d.target);
+    store.set(key, settings[key]);
+    renderMenu();
+    if (!running && !paused) { clearPlayers(); layout(); }
   } else if (d.pcol) {
     settings.pentoColor = d.pcol === 'true';   // 色はすぐ変わる
     store.set('pentoColor', settings.pentoColor);
     setPentoColors(settings.pentoColor);
-applySkin5();
+    applySkin5();
     renderMenu();
     draw();
   } else if (d.pieces) {
@@ -759,12 +859,12 @@ applySkin5();
     settings.hold = Number(d.hold);          // HOLD の数は次のゲームから
     store.set('hold', settings.hold);
     renderMenu();
-    if (!running && !paused) { players = []; layout(); }
+    if (!running && !paused) { clearPlayers(); layout(); }
   } else if (d.p1) {
     settings.p1 = d.p1;
     store.set('p1', settings.p1);
     renderMenu();
-    if (!running && !paused) { players = []; layout(); }
+    if (!running && !paused) { clearPlayers(); layout(); }
   } else if (d.tune) {
     openAI(Number(d.tune));
   } else if (d.themeId) {
@@ -800,6 +900,23 @@ applySkin5();
   }
 });
 $('startBtn').addEventListener('click', start);
+// 成績：開いたときに中身を作る。「すべて消す」は押し間違えないよう2回押しで
+$('statsBox').addEventListener('toggle', () => { if ($('statsBox').open) $('statsBody').innerHTML = stats.html(ruleNow()); });
+let clearArmed = 0;
+$('statsClear').addEventListener('click', () => {
+  const b = $('statsClear');
+  if (Date.now() - clearArmed > 3000) {
+    clearArmed = Date.now();
+    b.textContent = 'もう一度押すと消えます';
+    setTimeout(() => { if (Date.now() - clearArmed >= 3000) b.textContent = '成績をすべて消す'; }, 3100);
+    return;
+  }
+  clearArmed = 0;
+  stats.clear();
+  b.textContent = '消しました';
+  setTimeout(() => { b.textContent = '成績をすべて消す'; }, 1400);
+  renderMenu();
+});
 // 盤面をタップすると拡大（自分が操作している盤面は除く）。拡大中はタップで戻る
 $('arena').addEventListener('click', e => {
   if (e.target.closest('#zoom')) return closeZoom();
@@ -911,8 +1028,9 @@ function changeSize(cols, rows) {
   store.set('rows', rows);
   $('colsOut').textContent = cols;
   $('rowsOut').textContent = rows;
-  if (!running && !paused) { setSize(cols, rows); players = []; layout(); }
+  if (!running && !paused) { setSize(cols, rows); clearPlayers(); layout(); }
   $('sizeNote').hidden = !(running || paused) || (cols === COLS && rows === ROWS);
+  renderRecord();
 }
 $('colsIn').addEventListener('input', e => changeSize(Number(e.target.value), settings.rows));
 $('rowsIn').addEventListener('input', e => changeSize(settings.cols, Number(e.target.value)));
@@ -929,7 +1047,7 @@ document.addEventListener('keydown', e => {   // 拡大中、自分が操作し�
   if (zoomIdx === null || players[0]?.human) return;
   if (e.key === 'ArrowLeft') goZoom(-1);
   else if (e.key === 'ArrowRight') goZoom(1);
-  else if (e.key === 'Escape') closeZoom();
+  else if (e.key === 'Escape') { closeZoom(); e.stopImmediatePropagation(); }   // 一時停止まではしない
 });
 
 bindControls({
@@ -938,6 +1056,8 @@ bindControls({
   cellSize: () => views[0]?.cell || 20,
   act,
   pause: () => (paused ? resume() : pause()),
+  // メニューが開いている間は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
+  active: () => !$('overlay').classList.contains('on'),
 });
 
 // 5マスの割合（4マス＋5マスのとき、次のゲームから）
@@ -945,6 +1065,7 @@ $('ratioIn').addEventListener('input', e => {
   settings.pentoRatio = Number(e.target.value);
   store.set('pentoRatio', settings.pentoRatio);
   $('ratioOut').textContent = `${settings.pentoRatio}%`;
+  renderRecord();
 });
 
 // ===== 画面の高さ =====

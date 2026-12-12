@@ -27,6 +27,7 @@
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置、画面の高さ） |
 | `js/engine.js` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、盤面の大きさ） |
 | `js/ai.js` / `js/aiworker.js` | AI の思考（ビット盤面のビームサーチ）と、別処理で動かすワーカー |
+| `js/stats.js` | 一人用のモード（`MODES`）と成績の記録（`blk-stats`） |
 | `js/render.js` | 盤面・HOLD・NEXT の描画 |
 | `js/input.js` | ボタン・タッチ・キーボード |
 | `js/themes.js` / `js/skins.js` | 色のテーマ、ブロックの見た目 |

@@ -2,7 +2,7 @@
 const REPEATS = new Set(['left', 'right', 'down']);
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'down', ArrowUp: 'rotate', x: 'rotate', ' ': 'drop', c: 'hold', Shift: 'hold' };
 
-export function bindControls({ buttons, surface, cellSize, act, pause }) {
+export function bindControls({ buttons, surface, cellSize, act, pause, active = () => true }) {
   // ボタン：押しっぱなしで連続入力
   for (const b of buttons) {
     const a = b.dataset.act;
@@ -39,7 +39,7 @@ export function bindControls({ buttons, surface, cellSize, act, pause }) {
 
   // キーボード（PCで確認するとき用）
   document.addEventListener('keydown', e => {
-    if (KEYS[e.key]) { e.preventDefault(); act(KEYS[e.key]); }
+    if (KEYS[e.key] && active()) { e.preventDefault(); act(KEYS[e.key]); }
     else if (e.key === 'p' || e.key === 'Escape') pause();
   });
 }
