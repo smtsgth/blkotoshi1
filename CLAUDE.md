@@ -11,10 +11,18 @@
 - コミットメッセージは日本語で、何をなぜ変えたかを書く。
 - 説明や返事は日本語で、スマホで読みやすく短めに。
 
-## 確認
+## PureScript への移植（進行中）
 
-- ビルドは不要。`python3 -m http.server` で開いて動かす（JavaScript をモジュールで読み込むので `file://` では動かない）。
-- 変更したファイルは `node --check js/<ファイル>.js` で文法を確かめる。
+- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`src/Blk/Engine.purs`）と AI の思考（`src/Blk/AI.purs`）が PureScript。画面・音・メニューはまだ `js/` の JavaScript で、`js/engine.js` / `js/ai.js` は PureScript を呼ぶ窓口。次は描画・演出・音・成績・メニューの順に移す予定。
+- 移し終えるまでは、どちらからでも動くよう、窓口（`src/Blk/EngineJs.purs` と `js/engine.js`）で形を合わせている。
+
+## ビルドと確認
+
+- ビルドが必要：`npm install` のあと `npm run build`（`spago build` で `output/` に PureScript をコンパイルし、`build.mjs`（esbuild）で `dist/app.js` と `dist/aiworker.js` にまとめる）。`index.html` は `dist/app.js` を読む。
+- GitHub Pages は `main` をそのまま公開しているので、**`dist/` もコミットする**（ビルドし忘れると古いまま公開される）。`output/`・`node_modules/`・`.spago/` はコミットしない。
+- このクラウド環境では、spago がパッケージを取るのに `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` が要る（packages.registry.purescript.org を許可した環境「blkotoshi1」を使う）。
+- 開いて動かすときは `python3 -m http.server`（`file://` では動かない）。
+- 変更した JavaScript は `node --check js/<ファイル>.js`、PureScript は `npx spago build` で警告なしを確かめる。
 - 見た目を変えたら、スマホ幅（縦向き 360〜412px、横向き）で、盤面・名前欄・操作ボタンがはみ出したり重なったりしないかを確かめる。持ち主は Android の Claude アプリでも開くので、ページが見えている範囲より高い枠に入っている場合（`--app-h` / `--app-top`）も考える。
 - AI を変えたら、エンジンと AI を Node で動かして、詰まらないか・極端に遅くないかを確かめる。
 
@@ -25,8 +33,13 @@
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置、画面の高さ） |
-| `js/engine.js` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、盤面の大きさ） |
-| `js/ai.js` / `js/aiworker.js` | AI の思考（ビット盤面のビームサーチ）と、別処理で動かすワーカー |
+| `src/Blk/Shapes.purs` | ブロックの形・色・回転（PureScript） |
+| `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
+| `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビット盤面のビームサーチ）。`AI.js` は配列を速く読むための1行の橋渡し |
+| `src/Blk/EngineJs.purs` | JavaScript 側から使うための窓口（Maybe を null に、Event を記録に） |
+| `js/engine.js` | ルールの窓口（PureScript の状態を、今までの `Game` の形で見せる） |
+| `js/ai.js` / `js/aiworker.js` | AI の設定表・プリセット・操作（考える中身は PureScript）と、別処理で動かすワーカー |
+| `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `js/stats.js` | 一人用のモード（`MODES`）と成績の記録（`blk-stats`） |
 | `js/render.js` | 盤面・HOLD・NEXT の描画 |
 | `js/input.js` | ボタン・タッチ・キーボード |
@@ -39,4 +52,4 @@
 
 - 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`TIERS`、`SFX`、`TRACKS`、`MODES`、`BACKGROUNDS` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
-- 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。
+- 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う。

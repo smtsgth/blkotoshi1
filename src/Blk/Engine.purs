@@ -1,0 +1,488 @@
+-- | ゲームのルールだけを扱う（画面や入力には関わらない）。
+-- | 状態（Game）はふつうの値で、操作するたびに新しい Game と「起きたこと」（Event）の一覧を返す
+module Blk.Engine
+  ( Size
+  , Cfg
+  , Piece
+  , Garb
+  , Game
+  , LockInfo
+  , Event(..)
+  , Step
+  , sizeLimits
+  , clampSize
+  , points
+  , attackTable
+  , lockDelay
+  , maxResets
+  , garbageMark
+  , queueLen
+  , newGame
+  , speed
+  , collides
+  , dropY
+  , ghostY
+  , grounded
+  , move
+  , rotate
+  , softDrop
+  , hardDrop
+  , update
+  , hold
+  , holdPreview
+  , receive
+  , pending
+  , pendingReady
+  ) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (any, foldl, minimum, sum)
+import Data.Int (floor, round, toNumber)
+import Data.Int.Bits (shl, xor, zshr)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Blk.Shapes (Pt, boxOf, cellsOf, pento, rotateCells, tetro)
+
+-- | 盤面の大きさ
+type Size = { cols :: Int, rows :: Int }
+
+-- | 幅は16まで（AIが1行を16ビットで扱うため）
+sizeLimits :: { cols :: Array Int, rows :: Array Int }
+sizeLimits = { cols: [ 4, 16 ], rows: [ 8, 40 ] }
+
+clampSize :: Int -> Int -> Size
+clampSize c r = { cols: max 4 (min 16 c), rows: max 8 (min 40 r) }
+
+-- | ゲームの決まりごと
+-- | holdCount: HOLD の枠の数（0 なら HOLD なし）
+-- | garbageDelay: 受け取ったおじゃまがせり上がれるようになるまでの時間(ms)
+-- | comboRate: 連続消去のおじゃまボーナス倍率（追加段数 = 切り捨て(倍率 ×（連続回数 − 1))）
+-- | pieces: 出てくるブロックの組み合わせ（tetro / mix / pento）
+-- | pentoRatio: 「4マス＋5マス」のときの5マスの割合（0〜1）
+type Cfg =
+  { cols :: Int
+  , rows :: Int
+  , holdCount :: Int
+  , garbageDelay :: Number
+  , comboRate :: Number
+  , pieces :: String
+  , pentoRatio :: Number
+  }
+
+type Piece = { kind :: String, cells :: Array Pt, x :: Int, y :: Int, rot :: Int }
+
+-- | まだせり上がっていないおじゃま（at: せり上がれる時刻）
+type Garb = { n :: Int, at :: Number }
+
+-- | 盤面の1マスは、ブロックの種類の文字（空きは ""、おじゃまは "G"）
+type Game =
+  { cfg :: Cfg
+  , board :: Array (Array String)
+  , bag :: Array String
+  , queue :: Array String
+  , score :: Int
+  , lines :: Int
+  , level :: Int
+  , incoming :: Array Garb
+  , clock :: Number
+  , over :: Boolean
+  , pieceId :: Int
+  , combo :: Int
+  , maxCombo :: Int
+  , placed :: Int
+  , clearCounts :: Array Int
+  , holds :: Array String
+  , canHold :: Boolean
+  , piece :: Piece
+  , gravityT :: Number
+  , lockT :: Number
+  , resets :: Int
+  , seed :: Int
+  }
+
+-- | 置いたときの様子（演出用）。colors は rows と同じ順の、消えた行の中身
+type LockInfo =
+  { cells :: Array Pt
+  , rows :: Array Int
+  , colors :: Array (Array String)
+  , cleared :: Int
+  , hard :: Boolean
+  , combo :: Int
+  }
+
+data Event
+  = Locked LockInfo
+  | Attack Int -- 相手に送る段数
+  | Cleared Int -- 消したライン数
+  | Garbage Int -- せり上がった段数
+  | LevelUp Int
+
+type Step = { game :: Game, events :: Array Event }
+
+-- | 消したライン数ごとの得点（5行は5マスの棒で消せる）
+points :: Array Int
+points = [ 0, 100, 300, 500, 800, 1200 ]
+
+-- | 消したライン数ごとに相手へ送るせり上がり段数
+attackTable :: Array Int
+attackTable = [ 0, 0, 1, 2, 4, 6 ]
+
+-- | 着地してから固定されるまでのミリ秒
+lockDelay :: Number
+lockDelay = 450.0
+
+-- | 着地後に動かして固定を延ばせる回数
+maxResets :: Int
+maxResets = 15
+
+-- | せり上がりブロックの印
+garbageMark :: String
+garbageMark = "G"
+
+-- | 先の分まで用意しておくブロック数（AIの先読み32手＋HOLD用）
+queueLen :: Int
+queueLen = 33
+
+at :: forall a. a -> Array a -> Int -> a
+at d xs i = fromMaybe d (A.index xs i)
+
+-- ===== 乱数（xorshift。状態に種を持たせて、同じ関数が同じ結果を返すように） =====
+nextSeed :: Int -> Int
+nextSeed s0 =
+  let
+    s1 = s0 `xor` (s0 `shl` 13)
+    s2 = s1 `xor` (s1 `zshr` 17)
+  in
+    s2 `xor` (s2 `shl` 5)
+
+-- | 0 以上 n 未満の整数と、次の種
+randInt :: Int -> Int -> { v :: Int, seed :: Int }
+randInt n s =
+  let
+    s' = nextSeed s
+    r = toNumber s' / 4294967296.0 + 0.5 -- 0〜1
+  in
+    { v: max 0 (min (n - 1) (floor (r * toNumber n))), seed: s' }
+
+shuffle :: forall a. Array a -> Int -> { xs :: Array a, seed :: Int }
+shuffle xs0 seed0 = go (A.length xs0 - 1) xs0 seed0
+  where
+  go i xs s
+    | i <= 0 = { xs, seed: s }
+    | otherwise =
+        let
+          r = randInt (i + 1) s
+          a = at' xs i
+          b = at' xs r.v
+          xs' = fromMaybe xs (A.updateAt i b xs >>= A.updateAt r.v a)
+        in
+          go (i - 1) xs' r.seed
+  at' xs i = case A.index xs i of
+    Just v -> v
+    Nothing -> unsafeHead xs
+  unsafeHead xs = case A.head xs of
+    Just v -> v
+    Nothing -> unsafeHead xs
+
+-- ===== 盤面 =====
+emptyRow :: Int -> Array String
+emptyRow cols = A.replicate cols ""
+
+emptyBoard :: Size -> Array (Array String)
+emptyBoard s = A.replicate s.rows (emptyRow s.cols)
+
+cell :: Array (Array String) -> Int -> Int -> String
+cell b x y = at "" (at [] b y) x
+
+collides :: Size -> Array (Array String) -> Array Pt -> Int -> Int -> Boolean
+collides s b cells x y = any hit cells
+  where
+  hit c =
+    let
+      px = x + c.x
+      py = y + c.y
+    in
+      px < 0 || px >= s.cols || py >= s.rows || (py >= 0 && cell b px py /= "")
+
+dropY :: Size -> Array (Array String) -> Array Pt -> Int -> Int -> Int
+dropY s b cells x y = if collides s b cells x (y + 1) then y else dropY s b cells x (y + 1)
+
+size :: Game -> Size
+size g = { cols: g.cfg.cols, rows: g.cfg.rows }
+
+-- | 1マス落ちるまでのミリ秒
+speed :: Game -> Number
+speed g = max 70.0 (800.0 - toNumber (g.level - 1) * 70.0)
+
+grounded :: Game -> Boolean
+grounded g = collides (size g) g.board g.piece.cells g.piece.x (g.piece.y + 1)
+
+ghostY :: Game -> Int
+ghostY g = dropY (size g) g.board g.piece.cells g.piece.x g.piece.y
+
+-- ===== 出てくるブロック =====
+-- | 1セットずつ、順番をシャッフルして出す。4マス：7種　5マス：18種
+-- | 混ぜる：20個のうち（割合は5%きざみなのでぴったり割り切れる）、割合ぶんを5マス、残りを4マスにする
+-- | （どちらも同じ形がかたよらないよう、種類を一巡ずつ使う）
+refill :: Game -> Game
+refill g =
+  let
+    set = case g.cfg.pieces of
+      "pento" -> shuffle pento g.seed
+      "mix" ->
+        let
+          n5 = round (20.0 * g.cfg.pentoRatio)
+          a = shuffle pento g.seed
+          b = shuffle pento a.seed
+          c = shuffle tetro b.seed
+          d = shuffle tetro c.seed
+          e = shuffle tetro d.seed
+          picked = A.take n5 (a.xs <> b.xs) <> A.take (20 - n5) (c.xs <> d.xs <> e.xs)
+        in
+          shuffle picked e.seed
+      _ -> shuffle tetro g.seed
+  in
+    g { bag = set.xs, seed = set.seed }
+
+takeFromBag :: Game -> { kind :: String, game :: Game }
+takeFromBag g0 =
+  let
+    g = if A.null g0.bag then refill g0 else g0
+  in
+    case A.unsnoc g.bag of
+      Just { init, last } -> { kind: last, game: g { bag = init } }
+      Nothing -> { kind: "I", game: g }
+
+fillQueue :: Game -> Game
+fillQueue g
+  | A.length g.queue >= queueLen + 1 = g
+  | otherwise = let t = takeFromBag g in fillQueue (t.game { queue = A.snoc t.game.queue t.kind })
+
+-- | 盤面の中央、いちばん上の段から出す。fromHold があれば、それを出す（HOLD との入れ替え）
+spawn :: String -> Game -> Game
+spawn fromHold g0 =
+  let
+    g1 = fillQueue g0
+    { kind, g2 } =
+      if fromHold /= "" then { kind: fromHold, g2: g1 }
+      else { kind: at "I" g1.queue 0, g2: g1 { queue = A.drop 1 g1.queue } }
+    cells = cellsOf kind
+    x = (g2.cfg.cols - max (boxOf kind) 3) / 2
+    y = -(fromMaybe 0 (minimum (map _.y cells)))
+    piece = { kind, cells, x, y, rot: 0 }
+    g3 = g2 { piece = piece, pieceId = g2.pieceId + 1, gravityT = 0.0, lockT = 0.0, resets = 0 }
+  in
+    if collides (size g3) g3.board cells x y then g3 { over = true } else g3
+
+-- | 新しいゲーム。seed は乱数の種（0 以外）
+newGame :: Cfg -> Int -> Game
+newGame cfg seed =
+  spawn ""
+    { cfg
+    , board: emptyBoard { cols: cfg.cols, rows: cfg.rows }
+    , bag: []
+    , queue: []
+    , score: 0
+    , lines: 0
+    , level: 1
+    , incoming: []
+    , clock: 0.0
+    , over: false
+    , pieceId: 0
+    , combo: 0
+    , maxCombo: 0
+    , placed: 0
+    , clearCounts: [ 0, 0, 0, 0, 0, 0 ]
+    , holds: A.replicate cfg.holdCount ""
+    , canHold: true
+    , piece: { kind: "I", cells: [], x: 0, y: 0, rot: 0 }
+    , gravityT: 0.0
+    , lockT: 0.0
+    , resets: 0
+    , seed: if seed == 0 then 1 else seed
+    }
+
+-- ===== 操作 =====
+touched :: Game -> Game
+touched g = if g.resets < maxResets then g { lockT = 0.0, resets = g.resets + 1 } else g
+
+-- | 横に動かす。動けたら Just
+move :: Int -> Game -> Maybe Game
+move dx g
+  | g.over || collides (size g) g.board g.piece.cells (g.piece.x + dx) g.piece.y = Nothing
+  | otherwise = Just (touched (g { piece = g.piece { x = g.piece.x + dx } }))
+
+-- | 回す。壁際でもずらして回す。回せたら Just
+rotate :: Game -> Maybe Game
+rotate g
+  | g.over = Nothing
+  | otherwise =
+      let
+        p = g.piece
+        r = rotateCells p.kind p.cells
+        kicks = [ { kx: 0, ky: 0 }, { kx: -1, ky: 0 }, { kx: 1, ky: 0 }, { kx: -2, ky: 0 }, { kx: 2, ky: 0 }, { kx: 0, ky: -1 } ]
+      in
+        case A.find (\k -> not (collides (size g) g.board r (p.x + k.kx) (p.y + k.ky))) kicks of
+          Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + 1) `mod` 4 } }))
+          Nothing -> Nothing
+
+softDrop :: Game -> Step
+softDrop g
+  | g.over = { game: g, events: [] }
+  | grounded g = lock false g
+  | otherwise = { game: g { piece = g.piece { y = g.piece.y + 1 }, score = g.score + 1, gravityT = 0.0 }, events: [] }
+
+hardDrop :: Game -> Step
+hardDrop g
+  | g.over = { game: g, events: [] }
+  | otherwise =
+      let
+        y = ghostY g
+      in
+        lock true (g { score = g.score + (y - g.piece.y) * 2, piece = g.piece { y = y } })
+
+-- | まだせり上がっていないおじゃまの合計と、そのうちもうせり上がれる段数
+pending :: Game -> Int
+pending g = sum (map _.n g.incoming)
+
+pendingReady :: Game -> Int
+pendingReady g = sum (map (\x -> if x.at <= g.clock then x.n else 0) g.incoming)
+
+-- | 時間を進める（重力と、着地してからの固定）
+update :: Number -> Game -> Step
+update dt g0
+  | g0.over = { game: g0, events: [] }
+  | otherwise =
+      let
+        g = g0 { clock = g0.clock + dt }
+      in
+        if grounded g then
+          let
+            g' = g { lockT = g.lockT + dt }
+          in
+            if g'.lockT >= lockDelay then lock false g' else { game: g', events: [] }
+        else { game: fall (g { lockT = 0.0, gravityT = g.gravityT + dt }), events: [] }
+  where
+  fall g
+    | g.gravityT >= speed g && not (grounded g) = fall (g { gravityT = g.gravityT - speed g, piece = g.piece { y = g.piece.y + 1 } })
+    | otherwise = g
+
+-- | 盤面にブロックを置く（はみ出したら Nothing）
+place :: Array (Array String) -> Piece -> Maybe (Array (Array String))
+place b p
+  | any (\c -> p.y + c.y < 0) p.cells = Nothing
+  | otherwise = Just (foldl put b p.cells)
+  where
+  put bd c =
+    let
+      y = p.y + c.y
+      x = p.x + c.x
+    in
+      fromMaybe bd (A.modifyAt y (\row -> fromMaybe row (A.updateAt x p.kind row)) bd)
+
+lock :: Boolean -> Game -> Step
+lock hard g0 = case place g0.board g0.piece of
+  Nothing -> { game: g0 { over = true }, events: [] }
+  Just placed ->
+    let
+      sz = size g0
+      full row = not (A.elem "" row)
+      rows = A.filter (\y -> full (at [] placed y)) (A.range 0 (sz.rows - 1))
+      colors = map (\y -> at [] placed y) rows
+      kept = A.filter (not <<< full) placed
+      cleared = sz.rows - A.length kept
+      board = A.replicate cleared (emptyRow sz.cols) <> kept
+      combo = if cleared > 0 then g0.combo + 1 else 0
+      g1 = g0
+        { board = board
+        , placed = g0.placed + 1
+        , clearCounts = if cleared > 0 then fromMaybe g0.clearCounts (A.modifyAt (min cleared 5) (_ + 1) g0.clearCounts) else g0.clearCounts
+        , combo = combo
+        , maxCombo = max g0.maxCombo combo
+        }
+      p = g0.piece
+      info = { cells: map (\c -> { x: p.x + c.x, y: p.y + c.y }) p.cells, rows, colors, cleared, hard, combo }
+      -- 消したら得点とレベル
+      lvl = if cleared > 0 then (g1.lines + cleared) / 10 + 1 else g1.level
+      g2 =
+        if cleared > 0 then g1 { lines = g1.lines + cleared, score = g1.score + at 0 points (min cleared 5) * g1.level, level = lvl }
+        else g1
+      evClear = if cleared > 0 then (if lvl > g1.level then [ LevelUp lvl ] else []) <> [ Cleared cleared ] else []
+      -- 攻撃：消した行数の段数＋連続ボーナス。まず自分に溜まったおじゃまを古い順に打ち消し、残りを相手へ
+      atk0 = if cleared > 0 then at 0 attackTable (min cleared 5) + floor (g2.cfg.comboRate * toNumber (combo - 1) + 1.0e-9) else 0
+      cancel = offset atk0 g2.incoming
+      g3 = g2 { incoming = cancel.incoming }
+      evAtk = if cancel.left > 0 then [ Attack cancel.left ] else []
+      -- 消せなかったときは、せり上がれるおじゃまをせり上げる
+      gb = if cleared == 0 && pendingReady g3 > 0 then applyGarbage g3 else { game: g3, events: [] }
+      g4 = gb.game { canHold = true }
+      g5 = if g4.over then g4 else spawn "" g4
+    in
+      { game: g5, events: [ Locked info ] <> evClear <> evAtk <> gb.events }
+
+-- | 攻撃でおじゃまを打ち消す
+offset :: Int -> Array Garb -> { left :: Int, incoming :: Array Garb }
+offset a xs = case A.uncons xs of
+  Just { head, tail } | a > 0 ->
+    let
+      k = min a head.n
+    in
+      if head.n - k == 0 then offset (a - k) tail
+      else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
+  _ -> { left: a, incoming: xs }
+
+-- | せり上がれるものだけ、古い順に一度に8段まで
+applyGarbage :: Game -> Step
+applyGarbage g =
+  let
+    take = go 0 g.incoming
+    go m xs = case A.uncons xs of
+      Just { head, tail } | m < 8 && head.at <= g.clock ->
+        let
+          k = min (8 - m) head.n
+        in
+          if head.n - k == 0 then go (m + k) tail
+          else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
+      _ -> { n: m, rest: xs }
+    r = randInt g.cfg.cols g.seed
+    row = fromMaybe (A.replicate g.cfg.cols garbageMark) (A.updateAt r.v "" (A.replicate g.cfg.cols garbageMark))
+    n = take.n
+    gone = A.take n g.board
+    topOut = any (\rw -> any (_ /= "") rw) gone
+    board = A.drop n g.board <> A.replicate n row
+  in
+    { game: g { incoming = take.rest, seed = r.seed, board = board, over = g.over || topOut }
+    , events: [ Garbage n ]
+    }
+
+-- | HOLD：今のブロックを枠にしまう。slot を指定するとその枠と入れ替える。
+-- | 指定がなければ空いた枠へ。全部埋まっていれば一番古い枠と入れ替える。1つのブロックにつき1回まで
+hold :: Int -> Game -> Maybe Game
+hold slot g
+  | g.over || g.cfg.holdCount == 0 || not g.canHold = Nothing
+  | otherwise =
+      let
+        cur = g.piece.kind
+        r =
+          if slot >= 0 && slot < g.cfg.holdCount then { out: at "" g.holds slot, holds: fromMaybe g.holds (A.updateAt slot cur g.holds) }
+          else case A.elemIndex "" g.holds of
+            Just i -> { out: "", holds: fromMaybe g.holds (A.updateAt i cur g.holds) }
+            Nothing -> { out: at "" g.holds 0, holds: A.snoc (A.drop 1 g.holds) cur }
+        g' = spawn r.out (g { holds = r.holds })
+      in
+        Just (g' { canHold = false })
+
+-- | HOLD したら次に出てくるブロック（AIが比べるため）
+holdPreview :: Game -> { kind :: String, rest :: Array String }
+holdPreview g = case A.elemIndex "" g.holds of
+  Just _ -> { kind: at "" g.queue 0, rest: A.drop 1 g.queue }
+  Nothing -> { kind: at "" g.holds 0, rest: g.queue }
+
+-- | おじゃまを受け取る（遅れのぶん、せり上がれるのは後になる）
+receive :: Int -> Game -> Game
+receive n0 g =
+  let
+    n = min n0 (g.cfg.rows - pending g)
+  in
+    if n > 0 then g { incoming = A.snoc g.incoming { n, at: g.clock + g.cfg.garbageDelay } } else g

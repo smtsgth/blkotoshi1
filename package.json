@@ -1,0 +1,14 @@
+{
+  "name": "blkotoshi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "spago build && node build.mjs",
+    "check": "spago build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "purescript": "^0.15.17",
+    "spago": "^0.93.0"
+  }
+}

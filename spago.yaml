@@ -1,0 +1,22 @@
+package:
+  name: blkotoshi
+  dependencies:
+    - arrays
+    - effect
+    - foldable-traversable
+    - foreign-object
+    - functions
+    - integers
+    - maybe
+    - nullable
+    - numbers
+    - ordered-collections
+    - partial
+    - prelude
+    - random
+    - st
+    - tuples
+workspace:
+  packageSet:
+    registry: 87.1.0
+  extraPackages: {}

@@ -16,6 +16,13 @@
 
 ## 遊び方
 
+ルールと AI は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
+
+```
+npm install
+npm run build
+```
+
 JavaScript をモジュールとして読み込むため、ファイルを直接開く（`file://`）のではなく、Webサーバーから開いてください。
 
 - **GitHub Pages**：リポジトリの Settings → Pages で、ブランチ `main` の `/ (root)` を公開すると、`https://<ユーザー名>.github.io/<リポジトリ名>/` で遊べます。
@@ -29,8 +36,10 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `css/style.css` | 見た目 |
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置） |
 | `js/stats.js` | 一人用のモードと成績の記録 |
-| `js/engine.js` | ゲームのルール（ブロック、回転、ライン消去、HOLD、おじゃま） |
-| `js/ai.js` | AIの思考と操作 |
+| `src/Blk/*.purs` | ルール・AIの思考（PureScript） |
+| `js/engine.js` | ルールの窓口（PureScript を呼ぶ） |
+| `js/ai.js` | AIの設定と操作（考える中身は PureScript） |
+| `dist/` | ビルドしたもの（ページが読み込む） |
 | `js/aiworker.js` | AIを画面とは別の処理で動かすためのワーカー |
 | `js/render.js` | 盤面・HOLD・NEXTの描画 |
 | `js/input.js` | ボタン・タッチ・キーボードの入力 |
@@ -41,4 +50,4 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `js/attackfx.js` | おじゃまを送ったときの演出 |
 | `js/sound.js` | 効果音とBGM（その場で合成。音声ファイルなし） |
 
-外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。
+外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。
