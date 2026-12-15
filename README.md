@@ -16,7 +16,7 @@
 
 ## 遊び方
 
-ルール・AI・描画・演出は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
+ルール・AI・描画・演出・音は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
 
 ```
 npm install
@@ -36,7 +36,7 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `css/style.css` | 見た目 |
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置） |
 | `js/stats.js` | 一人用のモードと成績の記録 |
-| `src/Blk/*.purs` | ルール・AIの思考・描画・演出（PureScript） |
+| `src/Blk/*.purs` | ルール・AIの思考・描画・演出・音（PureScript） |
 | `js/engine.js` | ルールの窓口（PureScript を呼ぶ） |
 | `js/ai.js` | AIの設定と操作（考える中身は PureScript） |
 | `dist/` | ビルドしたもの（ページが読み込む） |
@@ -48,6 +48,6 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `js/backgrounds.js` | 背景の模様 |
 | `js/effects.js` | 盤面の演出の設定と窓口（中身は `Effects.purs`） |
 | `js/attackfx.js` | おじゃまを送ったときの演出の窓口（中身は `AttackFx.purs`） |
-| `js/sound.js` | 効果音とBGM（その場で合成。音声ファイルなし） |
+| `js/sound.js` | 効果音とBGMの窓口（その場で合成。音声ファイルなし。中身は `Sound.purs`） |
 
 外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。

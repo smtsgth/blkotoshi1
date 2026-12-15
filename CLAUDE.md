@@ -13,7 +13,7 @@
 
 ## PureScript への移植（進行中）
 
-- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`Engine.purs`）、AI の思考（`AI.purs`）、描画・演出（`Render.purs`・`Effects.purs`・`AttackFx.purs` ほか）が PureScript。音・成績・入力・メニューはまだ `js/` の JavaScript で、`js/engine.js`・`js/ai.js`・`js/render.js`・`js/effects.js`・`js/attackfx.js`・`js/themes.js`・`js/skins.js` は PureScript を呼ぶ窓口。次は音・成績・入力・メニューの順に移す予定。
+- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`Engine.purs`）、AI の思考（`AI.purs`）、描画・演出（`Render.purs`・`Effects.purs`・`AttackFx.purs` ほか）、音（`Sound.purs`）が PureScript。成績・入力・メニューはまだ `js/` の JavaScript で、`js/engine.js`・`js/ai.js`・`js/render.js`・`js/effects.js`・`js/attackfx.js`・`js/themes.js`・`js/skins.js`・`js/sound.js` は PureScript を呼ぶ窓口。次は成績・入力・メニューの順に移す予定。
 - 移し終えるまでは、どちらからでも動くよう、窓口（`src/Blk/EngineJs.purs` と `js/engine.js`）で形を合わせている。
 
 ## ビルドと確認
@@ -49,10 +49,11 @@
 | `js/render.js` / `js/themes.js` / `js/skins.js` | 描画・テーマ・見た目の窓口（中身は PureScript） |
 | `js/backgrounds.js` | 画面の背景の模様（`BACKGROUNDS`。色はテーマの CSS 変数から作る） |
 | `js/effects.js` / `js/attackfx.js` | 演出の設定表（`FX_OPTIONS`・`ATTACK_SHAKE`）と、演出の窓口（中身は PureScript） |
-| `js/sound.js` | 効果音と BGM（その場で合成） |
+| `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |
+| `js/sound.js` | 音の窓口（`Sound`・`SFX`・`TRACKS` を今までの形で見せる） |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
-- 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`TIERS`、`SFX`、`TRACKS`、`MODES`、`BACKGROUNDS` など）にまとめ、画面はその表から作る。
+- 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`tiers`、`sfxList`、`tracks`、`MODES`、`BACKGROUNDS` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う。
