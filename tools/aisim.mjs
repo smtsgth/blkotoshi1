@@ -1,0 +1,16 @@
+// AI を Node で動かして、詰まらないか・遅くないかを見る（npm run build のあと node tools/aisim.mjs）
+import * as E from '../output/Blk.Engine/index.js';
+import * as AC from '../output/Blk.AIControl/index.js';
+import * as M from '../output/Data.Maybe/index.js';
+const unJust = m => m instanceof M.Just ? m.value0 : null;
+for (const p of ['normal', 'hard', 'max']) for (const pieces of ['tetro', 'mix', 'pento']) {
+  let g = E.newGame({ cols: 10, rows: 20, holdCount: 1, garbageDelay: 0, comboRate: 1, pieces, pentoRatio: 0.3 })(12345);
+  const tryS = f => () => { const r = unJust(f(g)); if (r) { g = r; return true; } return false; };
+  const run = f => () => { g = f(g).game; };
+  const h = { game: () => g, move: dx => tryS(E.move(dx)), rotate: tryS(E.rotate), hold: tryS(E.hold(-1)), hardDrop: run(E.hardDrop), softDrop: run(E.softDrop) };
+  const cfg = AC.makeConfig(p);
+  const ctl = AC.newCtl(h)(() => cfg)(false)();
+  const t0 = Date.now(); let n = 0;
+  while (!g.over && g.pieceId < 500 && n < 400000) { AC.update(ctl)(16)(true)(); g = E.update(16)(g).game; n++; }
+  console.log(p, pieces, 'pieces', g.pieceId, 'lines', g.lines, 'over', g.over, (Date.now() - t0) + 'ms');
+}

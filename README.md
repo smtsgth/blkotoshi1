@@ -34,20 +34,10 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 |---|---|
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
-| `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置） |
-| `js/stats.js` | 一人用のモードと成績の記録の窓口（中身は `Stats.purs`） |
-| `src/Blk/*.purs` | ルール・AIの思考・描画・演出・音・成績（PureScript） |
-| `js/engine.js` | ルールの窓口（PureScript を呼ぶ） |
-| `js/ai.js` | AIの設定と操作（考える中身は PureScript） |
+| `src/Blk/*.purs` | 中身のすべて：ルール・AI・描画・演出・音・成績・入力・メニュー（PureScript） |
+| `src/Blk/*.js` | ブラウザの機能を PureScript から使うための薄い橋渡し |
+| `js/main.js` / `js/aiworker.js` | 入口（PureScript を呼ぶだけ） |
 | `dist/` | ビルドしたもの（ページが読み込む） |
-| `js/aiworker.js` | AIを画面とは別の処理で動かすためのワーカー |
-| `js/render.js` | 盤面・HOLD・NEXTの描画の窓口（中身は PureScript） |
-| `js/input.js` | ボタン・タッチ・キーボードの入力 |
-| `js/themes.js` | 色のテーマ（中身は `Themes.purs`） |
-| `js/skins.js` | ブロックの見た目（中身は `Skins.purs`） |
-| `js/backgrounds.js` | 背景の模様 |
-| `js/effects.js` | 盤面の演出の設定と窓口（中身は `Effects.purs`） |
-| `js/attackfx.js` | おじゃまを送ったときの演出の窓口（中身は `AttackFx.purs`） |
-| `js/sound.js` | 効果音とBGMの窓口（その場で合成。音声ファイルなし。中身は `Sound.purs`） |
+| `tools/aisim.mjs` | AI を Node で動かす確かめ用 |
 
 外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。

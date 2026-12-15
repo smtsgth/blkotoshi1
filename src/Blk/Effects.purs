@@ -1,5 +1,5 @@
 -- | 盤面の演出。盤面1つごとに Fx を1つ持つ。位置や大きさはマス単位で持ち、描くときに拡大する。
--- | opts は設定（JavaScript 側の値）への参照なので、途中でオン・オフしてもすぐ反映される
+-- | opts は設定への参照（Ref）なので、途中でオン・オフしてもすぐ反映される
 module Blk.Effects
   ( FxOpts
   , Fx
@@ -8,6 +8,11 @@ module Blk.Effects
   , Kind
   , Tier
   , tiers
+  , fxOptions
+  , attackShake
+  , defaultFx
+  , setOpt
+  , getOpt
   , gravity
   , maxItems
   , newFx
@@ -42,6 +47,42 @@ import Blk.Themes (Theme)
 
 -- | 演出の設定（メニューのオン・オフ）。atkShake はおじゃまのときの揺れの強さ
 type FxOpts = { flash :: Boolean, particles :: Boolean, shake :: Boolean, text :: Boolean, vibe :: Boolean, atkShake :: Number }
+
+-- | メニューのオン・オフの一覧（key は FxOpts の項目）
+fxOptions :: Array { key :: String, label :: String }
+fxOptions =
+  [ { key: "flash", label: "ライン消しの光" }
+  , { key: "particles", label: "はじける粒" }
+  , { key: "shake", label: "画面のゆれ" }
+  , { key: "text", label: "文字の演出" }
+  , { key: "vibe", label: "スマホの振動" }
+  ]
+
+getOpt :: String -> FxOpts -> Boolean
+getOpt k o = case k of
+  "flash" -> o.flash
+  "particles" -> o.particles
+  "shake" -> o.shake
+  "text" -> o.text
+  "vibe" -> o.vibe
+  _ -> false
+
+setOpt :: String -> Boolean -> FxOpts -> FxOpts
+setOpt k v o = case k of
+  "flash" -> o { flash = v }
+  "particles" -> o { particles = v }
+  "shake" -> o { shake = v }
+  "text" -> o { text = v }
+  "vibe" -> o { vibe = v }
+  _ -> o
+
+-- | 初めのときの設定。動きを減らす設定の端末（reduce）では、粒とゆれを控える
+defaultFx :: Boolean -> FxOpts
+defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text: true, vibe: true, atkShake: if reduce then 0.0 else 1.0 }
+
+-- | おじゃまのときの揺れの強さ（atkShake に入る値）
+attackShake :: Array { v :: Number, name :: String }
+attackShake = [ { v: 0.0, name: "なし" }, { v: 0.5, name: "弱い" }, { v: 1.0, name: "ふつう" }, { v: 1.8, name: "強い" } ]
 
 -- | 消した行数ごとの演出。数字を変えれば強さを調整できる
 -- |  flash: 光の色（acc なら強調色）  beam: 光が中央から広がる  sweep: 光の帯が横切る  ring: 衝撃波の輪
@@ -83,9 +124,9 @@ type Item = { t :: Number, life :: Number, k :: Kind }
 
 type State = { items :: Array Item, shakeT :: Number, shakeMag :: Number }
 
-type Fx = { opts :: FxOpts, st :: Ref.Ref State, callout :: Ref.Ref (Int -> Int -> Effect Unit) }
+type Fx = { opts :: Ref.Ref FxOpts, st :: Ref.Ref State, callout :: Ref.Ref (Int -> Int -> Effect Unit) }
 
-newFx :: FxOpts -> Effect Fx
+newFx :: Ref.Ref FxOpts -> Effect Fx
 newFx opts = do
   st <- Ref.new { items: [], shakeT: 0.0, shakeMag: 0.0 }
   callout <- Ref.new (\_ _ -> pure unit)
@@ -116,7 +157,7 @@ rnd = random
 -- | ブロックを置いたとき
 onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
-  let o = fx.opts
+  o <- Ref.read fx.opts
   when o.flash $ push fx (item 180.0 (Land info.cells))
   when info.hard $ kick fx 0.12
   when (info.cleared > 0) do
@@ -174,18 +215,20 @@ sent fx n to = say fx (to <> "へ +" <> show n) true 0.7 true
 -- | おじゃまが届いたとき（受け取った側）
 hit :: Fx -> Int -> Effect Unit
 hit fx n = do
-  when fx.opts.flash $ push fx (item 420.0 (Ring Nothing (n >= 4)))
-  kick fx ((0.12 + toNumber (min n 8) * 0.03) * fx.opts.atkShake)
+  o <- Ref.read fx.opts
+  when o.flash $ push fx (item 420.0 (Ring Nothing (n >= 4)))
+  kick fx ((0.12 + toNumber (min n 8) * 0.03) * o.atkShake)
 
 -- | おじゃまがせり上がったとき
 onGarbage :: Fx -> Int -> Effect Unit
 onGarbage fx n = do
-  kick fx (0.25 * fx.opts.atkShake)
-  when fx.opts.text $ say fx ("おじゃま +" <> show n) true 0.8 false
+  o <- Ref.read fx.opts
+  kick fx (0.25 * o.atkShake)
+  when o.text $ say fx ("おじゃま +" <> show n) true 0.8 false
 
 -- | 文字。重ならないよう、前の文字を上へずらす。同時に出すのは3つまで
 say :: Fx -> String -> Boolean -> Number -> Boolean -> Effect Unit
-say fx text acc size pop = when fx.opts.text do
+say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
   Ref.modify_
     ( \s ->
         let
@@ -206,7 +249,7 @@ say fx text acc size pop = when fx.opts.text do
 
 -- | 揺らす（強いゆれほど長く）
 kick :: Fx -> Number -> Effect Unit
-kick fx m = when (fx.opts.shake && m /= 0.0) $
+kick fx m = Ref.read fx.opts >>= \o -> when (o.shake && m /= 0.0) $
   Ref.modify_ (\s -> s { shakeMag = max (if s.shakeT > 0.0 then s.shakeMag else 0.0) m, shakeT = 220.0 + m * 400.0 }) fx.st
 
 -- | 時間を進める
@@ -234,7 +277,8 @@ update fx dt = Ref.modify_ step fx.st
 offset :: Fx -> Number -> Effect { x :: Number, y :: Number }
 offset fx cell = do
   s <- Ref.read fx.st
-  if not fx.opts.shake || s.shakeT <= 0.0 then pure { x: 0.0, y: 0.0 }
+  o <- Ref.read fx.opts
+  if not o.shake || s.shakeT <= 0.0 then pure { x: 0.0, y: 0.0 }
   else do
     let m = s.shakeMag * cell * min 1.0 (s.shakeT / 220.0)
     a <- rnd
