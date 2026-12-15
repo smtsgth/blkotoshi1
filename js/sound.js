@@ -61,7 +61,7 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.sfxBus.gain.setTargetAtTime(this.opts.sfx * 0.9, t, 0.05);
-    this.sfxSend.gain.setTargetAtTime(0.18 + 0.22 * this.soft, t, 0.05);   // やわらかいほど残響を深く
+    this.sfxSend.gain.setTargetAtTime(0.18 + 0.32 * this.soft, t, 0.05);   // やわらかいほど残響を深く
     this.bgmBus.gain.setTargetAtTime(this.opts.bgm * 0.55 * this.duck, t, 0.15);
   }
 
@@ -77,12 +77,13 @@ export class Sound {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
     const k = bus === this.sfxBus ? this.soft : 0;
     if (k) {
-      detune -= 400 * k;                                       // 少し低く（最大で長3度）
-      if (f > 800) gain *= (800 / f) ** (0.9 * k);              // 高い音ほど小さく
-      cutoff = Math.min(cutoff, 3000) * (1 - 0.55 * k) + 300;  // 高域を削る
-      attack = Math.max(attack, 0.004 + 0.022 * k);            // 立ち上がりをゆっくり（「プチッ」を消す）
-      if (decay) decay *= 1 + 0.5 * k;                          // 余韻を少し長く
-      if (k >= 0.5 && type === 'triangle') type = 'sine';      // 角のある音色を丸い音色に
+      detune -= 700 * k;                                       // 低く（最大で5度）
+      if (f > 600) gain *= (600 / f) ** (1.2 * k);              // 高い音ほど小さく
+      gain *= 1 - 0.2 * k;                                     // 全体を少し控えめに
+      cutoff = Math.min(cutoff, 2500) * (1 - 0.75 * k) + 200;  // 高域を削る
+      attack = Math.max(attack, 0.004 + 0.04 * k);             // 立ち上がりをゆっくり（「プチッ」を消す）
+      if (decay) decay *= 1 + 0.8 * k;                          // 余韻を長く
+      if (k >= 0.3 && type === 'triangle') type = 'sine';      // 角のある音色を丸い音色に
     }
     o.type = type;
     o.frequency.setValueAtTime(f, t);
@@ -103,8 +104,8 @@ export class Sound {
   noise(bus, { t, dur = 0.1, gain = 0.05, freq = 800, type = 'lowpass' }) {
     const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     const k = bus === this.sfxBus ? this.soft : 0;
-    gain *= 1 - 0.7 * k;          // 雑音を弱く、こもった音に
-    freq *= 1 - 0.5 * k;
+    gain *= 1 - 0.9 * k;          // 雑音を弱く、こもった音に
+    freq *= 1 - 0.7 * k;
     s.buffer = this.noiseBuf;
     f.type = type;
     f.frequency.value = freq;
@@ -118,7 +119,8 @@ export class Sound {
   // オルゴールのような鐘の音（基音＋小さな倍音）
   bell(bus, m, t, gain = 0.15, decay = 0.35) {
     this.tone(bus, { f: mtof(m), t, gain, decay });
-    this.tone(bus, { f: mtof(m) * 2, t, gain: gain * 0.18, decay: decay * 0.5 });
+    const k = bus === this.sfxBus ? this.soft : 0;   // やわらかいほど、きらっとした倍音を弱く
+    this.tone(bus, { f: mtof(m) * 2, t, gain: gain * 0.18 * (1 - 0.8 * k), decay: decay * 0.5 });
   }
 
   arp(notes, t, gap, gain = 0.14, decay = 0.35) {
