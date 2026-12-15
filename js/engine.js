@@ -20,11 +20,7 @@ export const PENTO = S.pento;
 export const colorKey = S.colorKey;
 
 // 出てくるブロックの組み合わせ
-export const PIECE_SETS = {
-  tetro: { name: '4マスだけ' },
-  mix:   { name: '4＋5マス' },
-  pento: { name: '5マスだけ' },
-};
+export const PIECE_SETS = Object.fromEntries(E.pieceSets.map(p => [p.id, { name: p.name }]));
 export const ATTACK = E.attackTable;
 
 const nul = c => (c === '' ? null : c);   // PureScript 側では空きマスを '' で表す

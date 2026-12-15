@@ -16,7 +16,7 @@
 
 ## 遊び方
 
-ルール・AI・描画・演出・音は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
+ルール・AI・描画・演出・音・成績は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
 
 ```
 npm install
@@ -35,8 +35,8 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置） |
-| `js/stats.js` | 一人用のモードと成績の記録 |
-| `src/Blk/*.purs` | ルール・AIの思考・描画・演出・音（PureScript） |
+| `js/stats.js` | 一人用のモードと成績の記録の窓口（中身は `Stats.purs`） |
+| `src/Blk/*.purs` | ルール・AIの思考・描画・演出・音・成績（PureScript） |
 | `js/engine.js` | ルールの窓口（PureScript を呼ぶ） |
 | `js/ai.js` | AIの設定と操作（考える中身は PureScript） |
 | `dist/` | ビルドしたもの（ページが読み込む） |

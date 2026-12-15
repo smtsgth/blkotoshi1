@@ -9,6 +9,8 @@ module Blk.Engine
   , LockInfo
   , Event(..)
   , Step
+  , pieceSets
+  , pieceSetName
   , sizeLimits
   , clampSize
   , points
@@ -43,6 +45,17 @@ import Data.Int (floor, round, toNumber)
 import Data.Int.Bits (shl, xor, zshr)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Blk.Shapes (Pt, boxOf, cellsOf, pento, rotateCells, tetro)
+
+-- | 出てくるブロックの組み合わせ（id は設定に保存する値）
+pieceSets :: Array { id :: String, name :: String }
+pieceSets =
+  [ { id: "tetro", name: "4マスだけ" }
+  , { id: "mix", name: "4＋5マス" }
+  , { id: "pento", name: "5マスだけ" }
+  ]
+
+pieceSetName :: String -> String
+pieceSetName id = fromMaybe "" (_.name <$> A.find (\p -> p.id == id) pieceSets)
 
 -- | 盤面の大きさ
 type Size = { cols :: Int, rows :: Int }

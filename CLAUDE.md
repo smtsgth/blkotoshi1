@@ -13,7 +13,7 @@
 
 ## PureScript への移植（進行中）
 
-- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`Engine.purs`）、AI の思考（`AI.purs`）、描画・演出（`Render.purs`・`Effects.purs`・`AttackFx.purs` ほか）、音（`Sound.purs`）が PureScript。成績・入力・メニューはまだ `js/` の JavaScript で、`js/engine.js`・`js/ai.js`・`js/render.js`・`js/effects.js`・`js/attackfx.js`・`js/themes.js`・`js/skins.js`・`js/sound.js` は PureScript を呼ぶ窓口。次は成績・入力・メニューの順に移す予定。
+- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`Engine.purs`）、AI の思考（`AI.purs`）、描画・演出（`Render.purs`・`Effects.purs`・`AttackFx.purs` ほか）、音（`Sound.purs`）、成績（`Stats.purs`）が PureScript。入力・メニューはまだ `js/` の JavaScript で、`js/engine.js`・`js/ai.js`・`js/render.js`・`js/effects.js`・`js/attackfx.js`・`js/themes.js`・`js/skins.js`・`js/sound.js`・`js/stats.js` は PureScript を呼ぶ窓口。次は入力・メニューの順に移す予定。
 - 移し終えるまでは、どちらからでも動くよう、窓口（`src/Blk/EngineJs.purs` と `js/engine.js`）で形を合わせている。
 
 ## ビルドと確認
@@ -40,7 +40,8 @@
 | `js/engine.js` | ルールの窓口（PureScript の状態を、今までの `Game` の形で見せる） |
 | `js/ai.js` / `js/aiworker.js` | AI の設定表・プリセット・操作（考える中身は PureScript）と、別処理で動かすワーカー |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
-| `js/stats.js` | 一人用のモード（`MODES`）と成績の記録（`blk-stats`） |
+| `src/Blk/Stats.purs`（＋`Stats.js`） | 一人用のモード（`modes`）と成績の記録・表示。記録は値で、記録するたびに新しい値を返す。`Stats.js` は日時の表示だけ |
+| `js/stats.js` | 成績の窓口と端末への保存（`blk-stats`。保存の形は前と同じ） |
 | `src/Blk/Canvas.purs`（＋`Canvas.js`） | Canvas 2D を PureScript から使うための薄い橋渡し |
 | `src/Blk/Color.purs` / `Themes.purs` / `Skins.purs` / `Look.purs` | 色の計算、色のテーマ（`themes`）、ブロックの見た目（`skins`）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画（`js/render.js` が窓口） |
@@ -54,6 +55,6 @@
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
-- 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`tiers`、`sfxList`、`tracks`、`MODES`、`BACKGROUNDS` など）にまとめ、画面はその表から作る。
+- 調整できる値は、なるべくファイル先頭の表（`PARAMS`、`PRESETS`、`tiers`、`sfxList`、`tracks`、`modes`、`BACKGROUNDS` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う。
