@@ -1,0 +1,359 @@
+-- | 盤面の演出。盤面1つごとに Fx を1つ持つ。位置や大きさはマス単位で持ち、描くときに拡大する。
+-- | opts は設定（JavaScript 側の値）への参照なので、途中でオン・オフしてもすぐ反映される
+module Blk.Effects
+  ( FxOpts
+  , Fx
+  , State
+  , Item
+  , Kind
+  , Tier
+  , tiers
+  , gravity
+  , maxItems
+  , newFx
+  , setOnCallout
+  , onLock
+  , sent
+  , hit
+  , onGarbage
+  , say
+  , update
+  , offset
+  , draw
+  ) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (for_, maximum, minimum)
+import Data.Int (floor, toNumber)
+import Data.FoldableWithIndex (forWithIndex_)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Number (abs, cos, pi, sin)
+import Effect (Effect)
+import Effect.Random (random)
+import Effect.Ref as Ref
+import Foreign.Object as O
+import Blk.Canvas as C
+import Blk.Engine (LockInfo)
+import Blk.Look (colorOf)
+import Blk.Shapes (Pt, tetro)
+import Blk.Themes (Theme)
+
+-- | 演出の設定（メニューのオン・オフ）。atkShake はおじゃまのときの揺れの強さ
+type FxOpts = { flash :: Boolean, particles :: Boolean, shake :: Boolean, text :: Boolean, vibe :: Boolean, atkShake :: Number }
+
+-- | 消した行数ごとの演出。数字を変えれば強さを調整できる
+-- |  flash: 光の色（acc なら強調色）  beam: 光が中央から広がる  sweep: 光の帯が横切る  ring: 衝撃波の輪
+-- |  dots: 1マスあたりの粒の数  speed: 粒の勢い  stars: きらめき  confetti: 紙吹雪
+-- |  glow: 盤面全体が光る時間(ms)  shake: ゆれの強さ
+type Tier =
+  { acc :: Boolean, life :: Number, beam :: Boolean, sweep :: Boolean, ring :: Boolean
+  , dots :: Int, speed :: Number, stars :: Int, confetti :: Int, glow :: Number, shake :: Number
+  }
+
+tiers :: Array Tier
+tiers =
+  [ { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
+  , { acc: false, life: 380.0, beam: true, sweep: false, ring: false, dots: 2, speed: 1.0, stars: 0, confetti: 0, glow: 0.0, shake: 0.1 }
+  , { acc: true, life: 450.0, beam: true, sweep: true, ring: true, dots: 3, speed: 1.25, stars: 6, confetti: 0, glow: 0.0, shake: 0.22 }
+  , { acc: true, life: 600.0, beam: true, sweep: true, ring: true, dots: 4, speed: 1.5, stars: 14, confetti: 45, glow: 750.0, shake: 0.4 }
+  ]
+
+-- | 粒の重力（マス/秒²）
+gravity :: Number
+gravity = 26.0
+
+-- | 同時に出す演出の上限（重くならないように）
+maxItems :: Int
+maxItems = 700
+
+data Kind
+  = Land (Array Pt)
+  | RowFlash (Array Int) Tier
+  | Sweep Number Number
+  | Ring (Maybe Number) Boolean
+  | Glow
+  | Dot { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number }
+  | Star { x :: Number, y :: Number, vy :: Number, size :: Number }
+  | Conf { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number }
+  | Text { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number }
+
+type Item = { t :: Number, life :: Number, k :: Kind }
+
+type State = { items :: Array Item, shakeT :: Number, shakeMag :: Number }
+
+type Fx = { opts :: FxOpts, st :: Ref.Ref State, callout :: Ref.Ref (Int -> Int -> Effect Unit) }
+
+newFx :: FxOpts -> Effect Fx
+newFx opts = do
+  st <- Ref.new { items: [], shakeT: 0.0, shakeMag: 0.0 }
+  callout <- Ref.new (\_ _ -> pure unit)
+  pure { opts, st, callout }
+
+-- | 消した行数と連続回数を知らせる先（表示は画面側に任せる）
+setOnCallout :: Fx -> (Int -> Int -> Effect Unit) -> Effect Unit
+setOnCallout fx f = Ref.write f fx.callout
+
+push :: Fx -> Item -> Effect Unit
+push fx it = Ref.modify_ (\s -> s { items = A.snoc s.items it }) fx.st
+
+item :: Number -> Kind -> Item
+item life k = { t: 0.0, life, k }
+
+pick :: forall a. a -> Array a -> Effect a
+pick d xs = do
+  u <- random
+  pure (fromMaybe d (A.index xs (floor (u * toNumber (A.length xs)))))
+
+-- | 1〜n（n が 0 なら空）
+upTo :: Int -> Array Int
+upTo n = if n <= 0 then [] else A.range 1 n
+
+rnd :: Effect Number
+rnd = random
+
+-- | ブロックを置いたとき
+onLock :: Fx -> LockInfo -> Effect Unit
+onLock fx info = do
+  let o = fx.opts
+  when o.flash $ push fx (item 180.0 (Land info.cells))
+  when info.hard $ kick fx 0.12
+  when (info.cleared > 0) do
+    let
+      tier = fromMaybe defTier (A.index tiers (min info.cleared 4 - 1))
+      top = toNumber (fromMaybe 0 (minimum info.rows))
+      bottom = toNumber (fromMaybe 0 (maximum info.rows) + 1)
+      mid = (top + bottom) / 2.0
+    n <- A.length <<< _.items <$> Ref.read fx.st
+    when o.flash do
+      push fx (item tier.life (RowFlash info.rows tier))
+      when tier.sweep $ push fx (item 380.0 (Sweep top bottom))
+      when tier.ring $ push fx (item 520.0 (Ring (Just mid) (info.cleared >= 4)))
+      when (tier.glow > 0.0) $ push fx (item tier.glow Glow)
+    when (o.particles && n < maxItems) do
+      let rainbow = info.cleared >= 4
+      forWithIndex_ info.rows \ri y ->
+        forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
+          for_ (upTo tier.dots) \_ -> do
+            t <- if rainbow then pick "I" tetro else pure kind
+            a <- rnd
+            b <- rnd
+            c <- rnd
+            push fx (item (650.0 + c * 350.0 * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * 10.0 * tier.speed, vy: (-b * 9.0 - 3.0) * tier.speed }))
+      for_ (upTo tier.stars) \_ -> do
+        a <- rnd
+        b <- rnd
+        c <- rnd
+        d <- rnd
+        e <- rnd
+        push fx (item (700.0 + e * 500.0) (Star { x: a * 10.0, y: top + b * (bottom - top), vy: -2.0 - c * 3.0, size: 0.3 + d * 0.35 }))
+      for_ (upTo tier.confetti) \_ -> do
+        t <- pick "I" tetro
+        a <- rnd
+        b <- rnd
+        c <- rnd
+        d <- rnd
+        e <- rnd
+        f <- rnd
+        g <- rnd
+        h <- rnd
+        push fx (item (1500.0 + h * 600.0) (Conf { kind: t, x: a * 10.0, y: -1.0 - b * 4.0, vx: (c - 0.5) * 2.0, vy: 2.0 + d * 3.0, rot: e * 6.0, vr: (f - 0.5) * 12.0, phase: g * 6.0 }))
+    -- 消した行数と連続回数は、盤面の外（横）に出す
+    when o.text do
+      f <- Ref.read fx.callout
+      f info.cleared info.combo
+    kick fx tier.shake
+  where
+  defTier = { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
+
+-- | おじゃまを送ったとき（送った側）
+sent :: Fx -> Int -> String -> Effect Unit
+sent fx n to = say fx (to <> "へ +" <> show n) true 0.7 true
+
+-- | おじゃまが届いたとき（受け取った側）
+hit :: Fx -> Int -> Effect Unit
+hit fx n = do
+  when fx.opts.flash $ push fx (item 420.0 (Ring Nothing (n >= 4)))
+  kick fx ((0.12 + toNumber (min n 8) * 0.03) * fx.opts.atkShake)
+
+-- | おじゃまがせり上がったとき
+onGarbage :: Fx -> Int -> Effect Unit
+onGarbage fx n = do
+  kick fx (0.25 * fx.opts.atkShake)
+  when fx.opts.text $ say fx ("おじゃま +" <> show n) true 0.8 false
+
+-- | 文字。重ならないよう、前の文字を上へずらす。同時に出すのは3つまで
+say :: Fx -> String -> Boolean -> Number -> Boolean -> Effect Unit
+say fx text acc size pop = when fx.opts.text do
+  Ref.modify_
+    ( \s ->
+        let
+          lifted = map (\it -> case it.k of
+            Text tx -> it { k = Text tx { lift = tx.lift + 1.3 * size } }
+            _ -> it) s.items
+          texts = A.findIndex isText lifted
+          count = A.length (A.filter isText lifted)
+          trimmed = if count >= 3 then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
+        in
+          s { items = A.snoc trimmed (item 1000.0 (Text { text, acc, size, pop, lift: 0.0 })) }
+    )
+    fx.st
+  where
+  isText it = case it.k of
+    Text _ -> true
+    _ -> false
+
+-- | 揺らす（強いゆれほど長く）
+kick :: Fx -> Number -> Effect Unit
+kick fx m = when (fx.opts.shake && m /= 0.0) $
+  Ref.modify_ (\s -> s { shakeMag = max (if s.shakeT > 0.0 then s.shakeMag else 0.0) m, shakeT = 220.0 + m * 400.0 }) fx.st
+
+-- | 時間を進める
+update :: Fx -> Number -> Effect Unit
+update fx dt = Ref.modify_ step fx.st
+  where
+  sec = dt / 1000.0
+  step s = s { shakeT = max 0.0 (s.shakeT - dt), items = A.filter (\it -> it.t < it.life) (map move s.items) }
+  move it0 =
+    let
+      it = it0 { t = it0.t + dt }
+    in
+      case it.k of
+        Dot d -> let vy = d.vy + gravity * sec in it { k = Dot d { vy = vy, x = d.x + d.vx * sec, y = d.y + vy * sec } }
+        Star d -> it { k = Star d { y = d.y + d.vy * sec } }
+        Conf d ->
+          -- ゆっくり舞い落ちる
+          let
+            vy = min (d.vy + 4.0 * sec) 5.0
+          in
+            it { k = Conf d { vy = vy, x = d.x + (d.vx + sin (it.t / 200.0 + d.phase) * 1.5) * sec, y = d.y + vy * sec, rot = d.rot + d.vr * sec } }
+        _ -> it
+
+-- | 画面のゆれ（ピクセル）
+offset :: Fx -> Number -> Effect { x :: Number, y :: Number }
+offset fx cell = do
+  s <- Ref.read fx.st
+  if not fx.opts.shake || s.shakeT <= 0.0 then pure { x: 0.0, y: 0.0 }
+  else do
+    let m = s.shakeMag * cell * min 1.0 (s.shakeT / 220.0)
+    a <- rnd
+    b <- rnd
+    pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
+
+-- | 描く
+draw :: Fx -> C.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
+draw fx c cell theme colsI rowsI = do
+  s <- Ref.read fx.st
+  for_ s.items \it -> drawItem it (it.t / it.life)
+  where
+  cols = toNumber colsI
+  rows = toNumber rowsI
+  drawItem it p = case it.k of
+    RowFlash ys tier -> do
+      -- 消えた行が光る。2行以上は中央から上下に広がる
+      C.alpha c (0.85 * (1.0 - p))
+      C.fillStyle c (if tier.acc then theme.acc else "#fff")
+      let h = if tier.beam then cell * (0.25 + 0.75 * min 1.0 (p * 5.0)) else cell
+      for_ ys \y -> C.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
+      when tier.acc do
+        -- 中心は白く
+        C.fillStyle c "#fff"
+        for_ ys \y -> C.fillRect c 0.0 (toNumber y * cell + cell * 0.38) (cols * cell) (cell * 0.24)
+      C.alpha c 1.0
+    Sweep top bottom -> do
+      -- 光の帯が左から右へ横切る
+      let
+        x = (p * 1.3 - 0.15) * cols * cell
+        w = cell * 2.2
+      g <- C.linearGradient c (x - w) 0.0 (x + w) 0.0
+      C.addStop g 0.0 "rgba(255,255,255,0)"
+      C.addStop g 0.5 "rgba(255,255,255,.9)"
+      C.addStop g 1.0 "rgba(255,255,255,0)"
+      C.fillGradient c g
+      C.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
+    Ring y big -> do
+      -- 消えた行の中心から広がる衝撃波
+      let r = (0.6 + p * cols * (if big then 1.1 else 0.7)) * cell
+      C.alpha c (1.0 - p)
+      C.strokeStyle c theme.acc
+      C.lineWidth c (max 1.0 (cell * (if big then 0.5 else 0.3) * (1.0 - p)))
+      C.beginPath c
+      C.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
+      C.stroke c
+      C.alpha c 1.0
+    Glow -> do
+      -- 盤面全体がふわっと光り、縁が輝く
+      C.alpha c (0.28 * (1.0 - p))
+      C.fillStyle c theme.acc
+      C.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
+      C.alpha c (1.0 - p)
+      let lw = cell * 0.5 * (1.0 - p)
+      C.lineWidth c lw
+      C.strokeStyle c theme.acc
+      C.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
+      C.alpha c 1.0
+    Star d -> do
+      -- 4つ角のきらめき
+      let
+        sz = d.size * cell * sin (pi * p)
+        cx = d.x * cell
+        cy = d.y * cell
+      C.fillStyle c "#fff"
+      C.alpha c 0.95
+      C.beginPath c
+      C.moveTo c cx (cy - sz)
+      C.quadTo c cx cy (cx + sz) cy
+      C.quadTo c cx cy cx (cy + sz)
+      C.quadTo c cx cy (cx - sz) cy
+      C.quadTo c cx cy cx (cy - sz)
+      C.fill c
+      C.alpha c 1.0
+    Conf d -> do
+      -- 紙吹雪
+      C.save c
+      C.alpha c (if p > 0.8 then (1.0 - p) / 0.2 else 1.0)
+      C.translate c (d.x * cell) (d.y * cell)
+      C.rotate c d.rot
+      C.fillStyle c (fromMaybe "#fff" (O.lookup d.kind theme.blocks))
+      let k = abs (cos (d.rot * 1.7))
+      C.fillRect c (-cell * 0.18) (-cell * 0.09 * k - 0.5) (cell * 0.36) (cell * 0.18 * k + 1.0)
+      C.restore c
+    Land cells -> do
+      C.fillStyle c ("rgba(255,255,255," <> show (0.55 * (1.0 - p)) <> ")")
+      for_ cells \pt -> when (pt.y >= 0) $ C.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
+    Dot d -> do
+      let sz = cell * 0.28 * (1.0 - p * 0.6)
+      C.alpha c (1.0 - p * p)
+      col <- colorOf theme d.kind
+      C.fillStyle c col
+      C.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
+      C.alpha c 1.0
+    Text d -> do
+      let
+        px = max 12.0 (cell * 1.15 * d.size)
+        y = (rows * 0.42 - d.lift - p * 2.2) * cell
+        t = it.t
+        -- 弾む文字：大きく出て、少し縮んでから元の大きさに落ち着く
+        k =
+          if not d.pop then 1.0
+          else if t < 120.0 then 1.8 - 0.95 * (t / 120.0)
+          else if t < 220.0 then 0.85 + 0.15 * ((t - 120.0) / 100.0)
+          else 1.0
+        cx = cols * cell / 2.0
+      C.save c
+      C.translate c cx y
+      C.scale c k k
+      C.translate c (-cx) (-y)
+      C.alpha c (if p < 0.7 then 1.0 else (1.0 - p) / 0.3)
+      C.font c (C.roundedFont px)
+      C.textAlign c "center"
+      C.textBaseline c "middle"
+      C.lineJoin c "round"
+      C.lineWidth c (px * 0.22)
+      C.strokeStyle c "#fff"
+      C.strokeText c d.text cx y
+      C.fillStyle c (if d.acc then theme.acc else theme.ink)
+      C.fillText c d.text cx y
+      C.restore c
+      C.alpha c 1.0

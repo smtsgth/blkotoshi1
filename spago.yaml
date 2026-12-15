@@ -9,6 +9,8 @@ package:
     - integers
     - maybe
     - nullable
+    - refs
+    - strings
     - numbers
     - ordered-collections
     - partial

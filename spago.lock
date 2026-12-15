@@ -18,7 +18,9 @@
             "partial",
             "prelude",
             "random",
+            "refs",
             "st",
+            "strings",
             "tuples"
           ],
           "build_plan": [
@@ -30,6 +32,7 @@
             "distributive",
             "effect",
             "either",
+            "enums",
             "exists",
             "foldable-traversable",
             "foreign-object",
@@ -55,6 +58,7 @@
             "refs",
             "safe-coerce",
             "st",
+            "strings",
             "tailrec",
             "tuples",
             "type-equality",
@@ -845,6 +849,23 @@
         "prelude"
       ]
     },
+    "enums": {
+      "type": "registry",
+      "version": "6.0.2",
+      "integrity": "sha256-3L1VOiZpkmDk0ut8VeVmOvwwYSxat222uUykJw7JoyQ=",
+      "dependencies": [
+        "control",
+        "either",
+        "gen",
+        "maybe",
+        "newtype",
+        "nonempty",
+        "partial",
+        "prelude",
+        "tuples",
+        "unfoldable"
+      ]
+    },
     "exists": {
       "type": "registry",
       "version": "6.0.1",
@@ -1142,6 +1163,29 @@
         "partial",
         "prelude",
         "tailrec",
+        "unsafe-coerce"
+      ]
+    },
+    "strings": {
+      "type": "registry",
+      "version": "6.1.0",
+      "integrity": "sha256-tC4t5yGk32oFg7xqCFM+NPTmyWYUka3B9WhAJP99UEM=",
+      "dependencies": [
+        "arrays",
+        "control",
+        "either",
+        "enums",
+        "foldable-traversable",
+        "gen",
+        "integers",
+        "maybe",
+        "newtype",
+        "nonempty",
+        "partial",
+        "prelude",
+        "tailrec",
+        "tuples",
+        "unfoldable",
         "unsafe-coerce"
       ]
     },

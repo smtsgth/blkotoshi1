@@ -105,7 +105,7 @@ export class Game {
       if (e.kind === 'lock') {
         const i = e.info;
         const colors = Object.fromEntries(i.rows.map((y, k) => [y, i.colors[k].map(nul)]));
-        this.onLock?.({ cells: i.cells.map(c => [c.x, c.y]), rows: i.rows, colors, cleared: i.cleared, hard: i.hard, combo: i.combo });
+        this.onLock?.({ cells: i.cells.map(c => [c.x, c.y]), rows: i.rows, colors, cleared: i.cleared, hard: i.hard, combo: i.combo, raw: i });
       } else if (e.kind === 'level') this.onLevel?.(e.n);
       else if (e.kind === 'clear') this.onClear?.(e.n);
       else if (e.kind === 'attack') this.onAttack?.(e.n);

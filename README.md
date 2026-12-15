@@ -16,7 +16,7 @@
 
 ## 遊び方
 
-ルールと AI は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
+ルール・AI・描画・演出は PureScript で書いてあり、ビルドが必要です（できあがりの `dist/` はリポジトリに入っているので、遊ぶだけならビルドは要りません）。
 
 ```
 npm install
@@ -36,18 +36,18 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `css/style.css` | 見た目 |
 | `js/main.js` | 全体のつなぎ役（メニュー、進行、対戦、配置） |
 | `js/stats.js` | 一人用のモードと成績の記録 |
-| `src/Blk/*.purs` | ルール・AIの思考（PureScript） |
+| `src/Blk/*.purs` | ルール・AIの思考・描画・演出（PureScript） |
 | `js/engine.js` | ルールの窓口（PureScript を呼ぶ） |
 | `js/ai.js` | AIの設定と操作（考える中身は PureScript） |
 | `dist/` | ビルドしたもの（ページが読み込む） |
 | `js/aiworker.js` | AIを画面とは別の処理で動かすためのワーカー |
-| `js/render.js` | 盤面・HOLD・NEXTの描画 |
+| `js/render.js` | 盤面・HOLD・NEXTの描画の窓口（中身は PureScript） |
 | `js/input.js` | ボタン・タッチ・キーボードの入力 |
-| `js/themes.js` | 色のテーマ |
-| `js/skins.js` | ブロックの見た目 |
+| `js/themes.js` | 色のテーマ（中身は `Themes.purs`） |
+| `js/skins.js` | ブロックの見た目（中身は `Skins.purs`） |
 | `js/backgrounds.js` | 背景の模様 |
-| `js/effects.js` | 盤面の演出 |
-| `js/attackfx.js` | おじゃまを送ったときの演出 |
+| `js/effects.js` | 盤面の演出の設定と窓口（中身は `Effects.purs`） |
+| `js/attackfx.js` | おじゃまを送ったときの演出の窓口（中身は `AttackFx.purs`） |
 | `js/sound.js` | 効果音とBGM（その場で合成。音声ファイルなし） |
 
 外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。

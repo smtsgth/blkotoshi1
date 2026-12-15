@@ -305,7 +305,7 @@ bestMove env c bits queue =
           kept
       in
         if A.null next then beam else next -- 先で詰むなら、そこまでの結果で決める
-    final = foldl grow start (A.range 1 depth)
+    final = if depth >= 1 then foldl grow start (A.range 1 depth) else start
     scores = foldl (\m n -> M.insertWith max n.root n.s m) M.empty (if depth >= 1 then final else start)
   in
     if A.null first then Nothing else Just { roots: first, scores }

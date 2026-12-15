@@ -1,0 +1,237 @@
+-- | 描画だけを扱う（ゲームの状態は読むだけで変えない）
+module Blk.Render
+  ( drawBoard
+  , drawSide
+  , sideUnits
+  , sideWidth
+  , holdSlotAt
+  , drawSample
+  , drawSample5
+  , boxW
+  , boxH
+  , labelH
+  , sepH
+  ) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (for_, maximum, minimum)
+import Data.FoldableWithIndex (forWithIndex_)
+import Data.Int (floor, toNumber)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Nullable (Nullable, toMaybe)
+import Data.Tuple.Nested ((/\))
+import Effect (Effect)
+import Effect.Ref as Ref
+import Effect.Unsafe (unsafePerformEffect)
+import Foreign.Object as O
+import Blk.Canvas as C
+import Blk.Effects as Fx
+import Blk.Engine (Game, ghostY, pending, pendingReady)
+import Blk.Look (colorOf, skinFor)
+import Blk.Shapes (cellsOf)
+import Blk.Skins (Skin)
+import Blk.Themes (Theme)
+
+-- ===== ブロック1マスの絵 =====
+-- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）
+sprites :: Ref.Ref (O.Object C.Image)
+sprites = unsafePerformEffect (Ref.new O.empty)
+
+cellImage :: C.Ctx -> Skin -> Number -> Number -> Number -> String -> Effect Unit
+cellImage ctx skin x y s color = do
+  d <- C.pixelRatio
+  let key = skin.id <> "|" <> color <> "|" <> show s <> "|" <> show d
+  cache <- Ref.read sprites
+  img <- case O.lookup key cache of
+    Just img -> pure img
+    Nothing -> do
+      sp <- C.sprite s d
+      skin.draw sp.ctx 0.0 0.0 s color
+      -- 増えすぎたら作り直す
+      Ref.write (O.insert key sp.img (if O.size cache > 600 then O.empty else cache)) sprites
+      pure sp.img
+  C.drawImage ctx img x y s s
+
+-- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか
+drawBoard :: C.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Effect Unit
+drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN = do
+  let
+    game = toMaybe gameN
+    fx = toMaybe fxN
+    cols = toNumber colsI
+    rows = toNumber rowsI
+    w = cols * cell
+    h = rows * cell
+  C.fillStyle ctx theme.board
+  C.fillRect ctx 0.0 0.0 w h
+  C.save ctx
+  o <- case fx of
+    Just f -> Fx.offset f cell
+    Nothing -> pure { x: 0.0, y: 0.0 }
+  C.translate ctx o.x o.y
+  -- 方眼
+  C.strokeStyle ctx (theme.ink <> "12")
+  C.lineWidth ctx 1.0
+  C.beginPath ctx
+  for_ (upTo (colsI - 1)) \x -> C.moveTo ctx (toNumber x * cell + 0.5) 0.0 *> C.lineTo ctx (toNumber x * cell + 0.5) h
+  for_ (upTo (rowsI - 1)) \y -> C.moveTo ctx 0.0 (toNumber y * cell + 0.5) *> C.lineTo ctx w (toNumber y * cell + 0.5)
+  C.stroke ctx
+  for_ game \g -> do
+    forWithIndex_ g.board \y row -> forWithIndex_ row \x t ->
+      when (t /= "") do
+        sk <- skinFor skin t
+        col <- colorOf theme t
+        cellImage ctx sk (toNumber x * cell) (toNumber y * cell) cell col
+    let p = g.piece
+    when (not g.over) do
+      col <- colorOf theme p.kind
+      sk <- skinFor skin p.kind
+      when ghost do
+        let gy = ghostY g
+        C.alpha ctx 0.22
+        for_ p.cells \c -> when (gy + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (gy + c.y) * cell) cell col
+        C.alpha ctx 1.0
+      for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
+    -- 受け取ったせり上がりの予告（左端の帯）
+    -- 濃い部分：もうせり上がる段数　薄い部分：遅れて待っている段数
+    let
+      all = min (pending g) rowsI
+      ready = min (pendingReady g) all
+    when (all > 0) do
+      let bw = max 3.0 (cell * 0.22)
+      C.fillStyle ctx theme.acc
+      C.alpha ctx 0.35
+      C.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
+      C.alpha ctx 1.0
+      C.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
+  for_ fx \f -> Fx.draw f ctx cell theme colsI rowsI
+  C.restore ctx
+  for_ game \g -> when g.over do
+    C.fillStyle ctx "rgba(255,255,255,.6)"
+    C.fillRect ctx 0.0 0.0 w h
+
+upTo :: Int -> Array Int
+upTo n = if n <= 0 then [] else A.range 1 n
+
+-- ===== HOLD と NEXT の帯（盤面の横） =====
+-- u は小さいブロック1マスの大きさ。枠は横4.6マス×縦2.8マス
+boxW :: Number
+boxW = 4.6
+
+boxH :: Number
+boxH = 2.8
+
+labelH :: Number
+labelH = 1.3
+
+sepH :: Number
+sepH = 0.6
+
+-- | 帯の高さ（u の何倍か）
+sideUnits :: Int -> Int -> Number
+sideUnits next hold =
+  (if hold > 0 then labelH + toNumber hold * boxH + (if next > 0 then sepH else 0.0) else 0.0)
+    + (if next > 0 then labelH + toNumber next * boxH else 0.0)
+
+sideWidth :: Number -> Number
+sideWidth u = boxW * u
+
+-- | HOLD の何番目の枠か（枠の外なら -1）。y は帯の上端からのピクセル
+holdSlotAt :: Number -> Number -> Int -> Int
+holdSlotAt y u hold =
+  let
+    i = floor ((y / u - labelH) / boxH)
+  in
+    if hold > 0 && y / u >= labelH && i < hold then i else -1
+
+drawMini :: C.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Number -> Effect Unit
+drawMini ctx t x y u theme skin a = do
+  C.fillStyle ctx theme.board
+  C.beginPath ctx
+  C.roundRect ctx x y (boxW * u) ((boxH - 0.3) * u) (min 3.0 (u * 0.2))
+  C.fill ctx
+  when (t /= "") do
+    let
+      cells = cellsOf t
+      xs = map _.x cells
+      ys = map _.y cells
+      minX = fromMaybe 0 (minimum xs)
+      minY = fromMaybe 0 (minimum ys)
+      w = toNumber (fromMaybe 0 (maximum xs) - minX + 1)
+      h = toNumber (fromMaybe 0 (maximum ys) - minY + 1)
+      k = u * min 1.0 (min (4.2 / w) (2.3 / h)) -- 5マスのブロックは枠に入るよう少し小さく
+      ox = x + (boxW * u - w * k) / 2.0
+      oy = y + ((boxH - 0.3) * u - h * k) / 2.0
+    sk <- skinFor skin t
+    col <- colorOf theme t
+    C.alpha ctx a
+    for_ cells \c -> cellImage ctx sk (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k col
+    C.alpha ctx 1.0
+
+-- | HOLD と NEXT の帯
+drawSide :: C.Ctx -> Nullable Game -> Number -> Theme -> Skin -> Int -> Int -> Effect Unit
+drawSide ctx gameN u theme skin next hold = do
+  let
+    game = toMaybe gameN
+    w = boxW * u
+  C.clearRect ctx 0.0 0.0 w (sideUnits next hold * u + 2.0)
+  -- 見出しは枠の幅に入る大きさに（細い帯でも「HOLD」「NEXT」が切れないように）
+  let
+    widest fs = do
+      C.font ctx (C.roundedFont fs)
+      a <- C.measure ctx "HOLD"
+      b <- C.measure ctx "NEXT"
+      pure (max a b)
+    fit fs = do
+      m <- widest fs
+      if fs > 6.0 && m > w - 3.0 then fit (fs - 0.5) else pure m
+  m <- fit (max 10.0 (u * 0.95))
+  let showLabel = m <= w - 2.0 -- 入りきらないほど小さい盤面では見出しを出さない
+  C.textBaseline ctx "middle"
+  C.textAlign ctx "left"
+  yRef <- Ref.new 0.0
+  let
+    label text = do
+      y <- Ref.read yRef
+      when showLabel do
+        C.fillStyle ctx theme.dim
+        C.fillText ctx text 2.0 (y + labelH * u * 0.5)
+      Ref.write (y + labelH * u) yRef
+    slot t a = do
+      y <- Ref.read yRef
+      drawMini ctx t 0.0 y u theme skin a
+      Ref.write (y + boxH * u) yRef
+  when (hold > 0) do
+    label "HOLD"
+    for_ (A.range 0 (hold - 1)) \i -> do
+      let
+        t = fromMaybe "" (game >>= \g -> A.index g.holds i)
+        a = case game of
+          Just g | not g.canHold -> 0.55
+          _ -> 1.0
+      slot t a
+    when (next > 0) $ Ref.modify_ (_ + sepH * u) yRef
+  when (next > 0) do
+    label "NEXT"
+    for_ (A.range 0 (next - 1)) \i -> slot (fromMaybe "" (game >>= \g -> A.index g.queue i)) 1.0
+
+-- ===== メニューの見本 =====
+-- T と O などを並べて描く（4マスの見た目）
+drawSample :: C.Canvas -> Skin -> Theme -> Effect Unit
+drawSample cv skin theme = do
+  ctx <- C.sizeCanvas cv 60.0 24.0
+  for_ sample \p -> skin.draw ctx (p.x * 12.0) (p.y * 12.0) 12.0 (fromMaybe "#888" (O.lookup p.t theme.blocks))
+  where
+  sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 0.0 /\ 0.0 /\ "T", 1.0 /\ 0.0 /\ "T", 2.0 /\ 0.0 /\ "T", 1.0 /\ 1.0 /\ "T", 3.0 /\ 0.0 /\ "O", 4.0 /\ 0.0 /\ "O", 3.0 /\ 1.0 /\ "O", 4.0 /\ 1.0 /\ "O", 0.0 /\ 1.0 /\ "S", 2.0 /\ 1.0 /\ "Z" ]
+
+-- F と I5 を5マスの色で描く（5マスの見た目）
+drawSample5 :: C.Canvas -> Skin -> Theme -> Effect Unit
+drawSample5 cv skin theme = do
+  ctx <- C.sizeCanvas cv 60.0 48.0
+  for_ sample \p -> do
+    col <- colorOf theme p.t
+    skin.draw ctx (p.x * 12.0) (p.y * 12.0) 12.0 col
+  where
+  sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 1.0 /\ 0.0 /\ "F", 2.0 /\ 0.0 /\ "F", 0.0 /\ 1.0 /\ "F", 1.0 /\ 1.0 /\ "F", 1.0 /\ 2.0 /\ "F", 0.0 /\ 3.0 /\ "I5", 1.0 /\ 3.0 /\ "I5", 2.0 /\ 3.0 /\ "I5", 3.0 /\ 3.0 /\ "I5", 4.0 /\ 3.0 /\ "I5" ]

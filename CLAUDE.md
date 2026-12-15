@@ -13,7 +13,7 @@
 
 ## PureScript への移植（進行中）
 
-- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`src/Blk/Engine.purs`）と AI の思考（`src/Blk/AI.purs`）が PureScript。画面・音・メニューはまだ `js/` の JavaScript で、`js/engine.js` / `js/ai.js` は PureScript を呼ぶ窓口。次は描画・演出・音・成績・メニューの順に移す予定。
+- 持ち主の頼みで、PureScript に少しずつ移している。今はルール（`Engine.purs`）、AI の思考（`AI.purs`）、描画・演出（`Render.purs`・`Effects.purs`・`AttackFx.purs` ほか）が PureScript。音・成績・入力・メニューはまだ `js/` の JavaScript で、`js/engine.js`・`js/ai.js`・`js/render.js`・`js/effects.js`・`js/attackfx.js`・`js/themes.js`・`js/skins.js` は PureScript を呼ぶ窓口。次は音・成績・入力・メニューの順に移す予定。
 - 移し終えるまでは、どちらからでも動くよう、窓口（`src/Blk/EngineJs.purs` と `js/engine.js`）で形を合わせている。
 
 ## ビルドと確認
@@ -41,11 +41,14 @@
 | `js/ai.js` / `js/aiworker.js` | AI の設定表・プリセット・操作（考える中身は PureScript）と、別処理で動かすワーカー |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `js/stats.js` | 一人用のモード（`MODES`）と成績の記録（`blk-stats`） |
-| `js/render.js` | 盤面・HOLD・NEXT の描画 |
+| `src/Blk/Canvas.purs`（＋`Canvas.js`） | Canvas 2D を PureScript から使うための薄い橋渡し |
+| `src/Blk/Color.purs` / `Themes.purs` / `Skins.purs` / `Look.purs` | 色の計算、色のテーマ（`themes`）、ブロックの見た目（`skins`）、5マスの色・見た目の切り替え |
+| `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画（`js/render.js` が窓口） |
+| `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers` の表）、おじゃまを送る演出（`styles` の表） |
 | `js/input.js` | ボタン・タッチ・キーボード |
-| `js/themes.js` / `js/skins.js` | 色のテーマ、ブロックの見た目 |
+| `js/render.js` / `js/themes.js` / `js/skins.js` | 描画・テーマ・見た目の窓口（中身は PureScript） |
 | `js/backgrounds.js` | 画面の背景の模様（`BACKGROUNDS`。色はテーマの CSS 変数から作る） |
-| `js/effects.js` / `js/attackfx.js` | 盤面の演出、おじゃまを送る演出 |
+| `js/effects.js` / `js/attackfx.js` | 演出の設定表（`FX_OPTIONS`・`ATTACK_SHAKE`）と、演出の窓口（中身は PureScript） |
 | `js/sound.js` | 効果音と BGM（その場で合成） |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
