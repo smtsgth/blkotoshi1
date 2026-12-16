@@ -1,6 +1,7 @@
 -- | 描画だけを扱う（ゲームの状態は読むだけで変えない）
 module Blk.Render
   ( drawBoard
+  , Layer
   , drawSide
   , sideUnits
   , sideWidth
@@ -27,6 +28,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Blk.Canvas as C
+import Blk.Dom (same)
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady)
 import Blk.Look (colorOf, skinFor)
@@ -54,9 +56,14 @@ cellImage ctx skin x y s color = do
       pure sp.img
   C.drawImage ctx img x y s s
 
--- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか
-drawBoard :: C.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Effect Unit
-drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN = do
+-- | 盤面の止まっている部分（背景・方眼・置かれたブロック）の作り置き。
+-- | 置かれたブロックが変わったとき（置いた・消した・せり上がった）だけ描き直し、ふだんは1枚の絵として写す
+type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: C.Image, ctx :: C.Ctx }
+
+-- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか。
+-- | layer：止まっている部分の作り置き（色や見た目を変えたら、呼ぶ側が Nothing にして作り直させる）
+drawBoard :: C.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Ref.Ref (Maybe Layer) -> Effect Unit
+drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   let
     game = toMaybe gameN
     fx = toMaybe fxN
@@ -71,19 +78,21 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN = do
     Just f -> Fx.offset f cell
     Nothing -> pure { x: 0.0, y: 0.0 }
   C.translate ctx o.x o.y
-  -- 方眼
-  C.strokeStyle ctx (theme.ink <> "12")
-  C.lineWidth ctx 1.0
-  C.beginPath ctx
-  for_ (upTo (colsI - 1)) \x -> C.moveTo ctx (toNumber x * cell + 0.5) 0.0 *> C.lineTo ctx (toNumber x * cell + 0.5) h
-  for_ (upTo (rowsI - 1)) \y -> C.moveTo ctx 0.0 (toNumber y * cell + 0.5) *> C.lineTo ctx w (toNumber y * cell + 0.5)
-  C.stroke ctx
+  case game of
+    Nothing -> base ctx []
+    Just g -> do
+      cur <- Ref.read layerRef
+      img <- case cur of
+        Just l | same l.board g.board && l.w == w && l.h == h -> pure l.img
+        _ -> do
+          sp <- case cur of
+            Just l | l.w == w && l.h == h -> pure { img: l.img, ctx: l.ctx }
+            _ -> C.layer w h
+          base sp.ctx g.board
+          Ref.write (Just { board: g.board, w, h, img: sp.img, ctx: sp.ctx }) layerRef
+          pure sp.img
+      C.paste ctx img
   for_ game \g -> do
-    forWithIndex_ g.board \y row -> forWithIndex_ row \x t ->
-      when (t /= "") do
-        sk <- skinFor skin t
-        col <- colorOf theme t
-        cellImage ctx sk (toNumber x * cell) (toNumber y * cell) cell col
     let p = g.piece
     when (not g.over) do
       col <- colorOf theme p.kind
@@ -111,6 +120,25 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN = do
   for_ game \g -> when g.over do
     C.fillStyle ctx "rgba(255,255,255,.6)"
     C.fillRect ctx 0.0 0.0 w h
+  where
+  cols' = toNumber colsI
+  w' = cols' * cell
+  h' = toNumber rowsI * cell
+  -- 背景・方眼・置かれたブロック
+  base c board = do
+    C.fillStyle c theme.board
+    C.fillRect c 0.0 0.0 w' h'
+    C.strokeStyle c (theme.ink <> "12")
+    C.lineWidth c 1.0
+    C.beginPath c
+    for_ (upTo (colsI - 1)) \x -> C.moveTo c (toNumber x * cell + 0.5) 0.0 *> C.lineTo c (toNumber x * cell + 0.5) h'
+    for_ (upTo (rowsI - 1)) \y -> C.moveTo c 0.0 (toNumber y * cell + 0.5) *> C.lineTo c w' (toNumber y * cell + 0.5)
+    C.stroke c
+    forWithIndex_ board \y row -> forWithIndex_ row \x t ->
+      when (t /= "") do
+        sk <- skinFor skin t
+        col <- colorOf theme t
+        cellImage c sk (toNumber x * cell) (toNumber y * cell) cell col
 
 upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n

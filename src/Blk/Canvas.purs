@@ -171,3 +171,14 @@ lineCap = runEffectFn2 lineCapImpl
 -- | 画面全体に重ねるキャンバスを、窓の大きさに合わせる
 fitWindow :: Canvas -> Effect { ctx :: Ctx, w :: Number, h :: Number }
 fitWindow = runEffectFn1 fitWindowImpl
+
+foreign import layerImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
+foreign import pasteImpl :: EffectFn2 Ctx Image Unit
+
+-- | 画面に出さないキャンバス（表示の大きさ w×h。画素の並びは sizeCanvas と同じ）
+layer :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
+layer = runEffectFn2 layerImpl
+
+-- | 作り置きを今の位置にそのまま写す
+paste :: Ctx -> Image -> Effect Unit
+paste = runEffectFn2 pasteImpl

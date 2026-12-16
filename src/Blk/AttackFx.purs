@@ -56,14 +56,16 @@ type Shot =
   , hit :: Maybe (Effect Unit), trail :: Array P
   }
 
-type AttackFx = { cv :: C.Canvas, view :: Ref.Ref { ctx :: C.Ctx, w :: Number, h :: Number }, shots :: Ref.Ref (Array Shot) }
+-- | blank：何も描いていない（何も飛んでいなければ、毎回消し直さなくてよい）
+type AttackFx = { cv :: C.Canvas, view :: Ref.Ref { ctx :: C.Ctx, w :: Number, h :: Number }, shots :: Ref.Ref (Array Shot), blank :: Ref.Ref Boolean }
 
 newAttackFx :: C.Canvas -> Effect AttackFx
 newAttackFx cv = do
   v <- C.fitWindow cv
   view <- Ref.new v
   shots <- Ref.new []
-  pure { cv, view, shots }
+  blank <- Ref.new true
+  pure { cv, view, shots, blank }
 
 resize :: AttackFx -> Effect Unit
 resize fx = C.fitWindow fx.cv >>= flip Ref.write fx.view
@@ -71,6 +73,7 @@ resize fx = C.fitWindow fx.cv >>= flip Ref.write fx.view
 clear :: AttackFx -> Effect Unit
 clear fx = do
   Ref.write [] fx.shots
+  Ref.write true fx.blank
   v <- Ref.read fx.view
   C.clearRect v.ctx 0.0 0.0 v.w v.h
 
@@ -108,10 +111,17 @@ update fx dt = do
 
 draw :: AttackFx -> Theme -> Effect Unit
 draw fx theme = do
+  shots0 <- Ref.read fx.shots
+  blank <- Ref.read fx.blank
+  unless (blank && A.null shots0) (drawShots fx theme)
+
+drawShots :: AttackFx -> Theme -> Effect Unit
+drawShots fx theme = do
   v <- Ref.read fx.view
   let c = v.ctx
   C.clearRect c 0.0 0.0 v.w v.h
   shots <- Ref.read fx.shots
+  Ref.write (A.null shots) fx.blank
   updated <- for shots \s ->
     if s.t < 0.0 then pure s
     else do

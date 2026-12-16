@@ -98,3 +98,5 @@ export const fontsReady = f => () => { document.fonts && document.fonts.ready.th
 export const storeGetImpl = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても続行 */ } };
 export const byIdN = id => () => document.getElementById(id);
+// 同じもの（同じ参照）か。描き直しが要るかを見るのに使う
+export const same = a => b => a === b;

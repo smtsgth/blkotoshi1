@@ -25,6 +25,7 @@ import Blk.Themes as T
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.FoldableWithIndex (forWithIndex_)
+import Data.TraversableWithIndex (forWithIndex)
 import Data.Int (ceil, floor, toNumber)
 import Data.Int.Bits ((.|.))
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
@@ -105,9 +106,13 @@ type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String 
 type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int) }
 
 -- | 盤面ごとのキャンバス
-type View = { cv :: D.Element, side :: D.Element, ctx :: Maybe C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number }
+-- | layer：盤面の止まっている部分の作り置き（R.drawBoard が使う）
+type View = { cv :: D.Element, side :: D.Element, ctx :: Maybe C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
 
-type ZView = { ctx :: C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number }
+type ZView = { ctx :: C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
+
+-- | 前に描いたときの様子。変わっていなければ描き直さない（描くのがいちばん重いため）
+type Painted = { g :: Maybe Game, busy :: Boolean, tag :: String }
 
 -- | いまのゲームの決まりごと（mode は1人のときだけ。対戦は "vs"）
 type Match = { n :: Int, mode :: String, target :: Int, rule :: Rule }
@@ -125,6 +130,8 @@ type App =
   , views :: Ref (Array View)
   , zoomIdx :: Ref (Maybe Int)
   , zoomViews :: Ref (Array ZView)
+  , painted :: Ref (Array (Maybe Painted))
+  , zpainted :: Ref (Array (Maybe Painted))
   , running :: Ref Boolean
   , paused :: Ref Boolean
   , last :: Ref Number
@@ -394,7 +401,8 @@ buildPanes app n = do
     views <- for (upTo 0 (n - 1)) \i -> do
       cv <- el (if i > 0 then "cv" <> show i else "p1")
       side <- el ("side" <> show i)
-      pure { cv, side, ctx: Nothing, sctx: Nothing, cell: 0.0, u: 0.0 }
+      layer <- Ref.new Nothing
+      pure { cv, side, ctx: Nothing, sctx: Nothing, cell: 0.0, u: 0.0, layer }
     Ref.write views app.views
 
 traverse_ :: forall a. (a -> Effect Unit) -> Array a -> Effect Unit
@@ -591,7 +599,8 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
       sctx <- if hasSide then Just <$> C.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
       co <- D.byIdN ("zco" <> show p.i)
       placeCallout app (toMaybe co) cell u hasSide
-      pure { ctx, sctx, cell, u }
+      layer <- Ref.new Nothing
+      pure { ctx, sctx, cell, u, layer }
     Ref.write zv app.zoomViews
     cw <- D.clientWidth z
     D.setScrollLeft z (toNumber zi * cw)
@@ -752,8 +761,20 @@ resetCallouts = D.queryAll ".callout" >>= traverse_ \e -> D.setHtml e "" *> D.to
 
 -- ===== 描画 =====
 
+-- | 全部を描き直す（設定や配置が変わったとき）
 draw :: App -> Effect Unit
 draw app = do
+  Ref.write [] app.painted
+  Ref.write [] app.zpainted
+  -- 色や見た目が変わったかもしれないので、作り置きも作り直す
+  Ref.read app.views >>= traverse_ \v -> Ref.write Nothing v.layer
+  Ref.read app.zoomViews >>= traverse_ \v -> Ref.write Nothing v.layer
+  paint app
+
+-- | 毎フレーム：前に描いたときから変わったところだけ描き直す
+-- | （盤面：置かれたブロック・落ちているブロック・おじゃまの帯・演出、横の帯：HOLD と NEXT、名前欄：数字）
+paint :: App -> Effect Unit
+paint app = do
   vs <- Ref.read app.views
   ps <- Ref.read app.players
   th <- Ref.read app.theme
@@ -761,22 +782,70 @@ draw app = do
   s <- Ref.read app.set
   sz <- Ref.read app.size
   hc <- holdCount app
-  forWithIndex_ vs \i v -> for_ v.ctx \ctx -> do
+  prev <- Ref.read app.painted
+  now <- forWithIndex vs \i v -> for v.ctx \ctx -> do
     let p = idx ps i
     g <- for p \q -> Ref.read q.game
-    R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p))
-    for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc
-    setTagFor app i false
-  -- 拡大表示は、見ている盤面と両隣だけ描く
+    busy <- maybe' (pure false) (\q -> F.busy q.fx) p
+    tag <- tagKey app i g
+    let old = join (idx prev i)
+    unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old) do
+      R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p)) v.layer
+    unless (maybe' false (\o -> sameSide o.g g) old) do
+      for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc
+    unless (maybe' false (\o -> o.tag == tag) old) (setTagFor app i false)
+    pure { g, busy, tag }
+  Ref.write now app.painted
+  -- 拡大表示は、見ている盤面と両隣だけ描く（描かなかった盤面は、次に見えたとき描き直す）
   zi <- Ref.read app.zoomIdx
   zv <- Ref.read app.zoomViews
-  forWithIndex_ zv \i v -> for_ (idx ps i) \p -> when (maybe' false (\z -> absI (i - z) <= 1) zi) do
-    g <- Ref.read p.game
-    R.drawBoard v.ctx (toNullable (Just g)) sz.cols sz.rows v.cell th sk false (toNullable (Just p.fx))
-    for_ v.sctx \sc -> R.drawSide sc (toNullable (Just g)) v.u th sk s.next g.cfg.holdCount
-    setTagFor app i true
+  zprev <- Ref.read app.zpainted
+  znow <- forWithIndex zv \i v -> case idx ps i of
+    Just p | maybe' false (\z -> absI (i - z) <= 1) zi -> do
+      g <- Ref.read p.game
+      busy <- F.busy p.fx
+      tag <- tagKey app i (Just g)
+      let old = join (idx zprev i)
+      unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g (Just g)) old) do
+        R.drawBoard v.ctx (toNullable (Just g)) sz.cols sz.rows v.cell th sk false (toNullable (Just p.fx)) v.layer
+      unless (maybe' false (\o -> sameSide o.g (Just g)) old) do
+        for_ v.sctx \sc -> R.drawSide sc (toNullable (Just g)) v.u th sk s.next g.cfg.holdCount
+      unless (maybe' false (\o -> o.tag == tag) old) (setTagFor app i true)
+      pure (Just { g: Just g, busy, tag })
+    _ -> pure Nothing
+  Ref.write znow app.zpainted
   where
   absI x = if x < 0 then -x else x
+
+-- | 盤面の絵が同じか（置かれたブロック・落ちているブロック・おじゃまの帯・終わったか）
+sameBoard :: Maybe Game -> Maybe Game -> Boolean
+sameBoard (Just a) (Just b) =
+  D.same a.board b.board && D.same a.piece b.piece && a.over == b.over
+    && E.pending a == E.pending b && E.pendingReady a == E.pendingReady b
+sameBoard Nothing Nothing = true
+sameBoard _ _ = false
+
+-- | HOLD・NEXT の帯が同じか
+sameSide :: Maybe Game -> Maybe Game -> Boolean
+sameSide (Just a) (Just b) = D.same a.queue b.queue && D.same a.holds b.holds && a.canHold == b.canHold
+sameSide Nothing Nothing = true
+sameSide _ _ = false
+
+-- | 名前欄に出す数字（同じなら書き直さない）。名前・AI の強さ・モードは変わったら draw で全部描き直す
+tagKey :: App -> Int -> Maybe Game -> Effect String
+tagKey app i g = do
+  ps <- Ref.read app.players
+  rank <- maybe' (pure Nothing) (\p -> Ref.read p.rank) (idx ps i)
+  pt <- Ref.read app.playTime
+  m <- viewMode app
+  let
+    time = if isJust g then pt else 0.0
+    shown = case m.mode of
+      "sprint" -> S.fmtTime time 1
+      "ultra" -> S.fmtTime (toNumber m.target * 60000.0 - time) 1
+      _ -> ""
+  pure $ maybe' "-" (\x -> show x.score <> "|" <> show x.lines <> "|" <> show x.level) g
+    <> "|" <> maybe' "" show rank <> "|" <> shown
 
 -- ===== 進行 =====
 
@@ -943,7 +1012,7 @@ loop app now = do
       Ref.write (Just (A.length alive - A.length out + 1)) p.rank
       unless p.human (sfx app "out")
     left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
-    draw app
+    paint app
     m <- Ref.read app.match
     pt <- Ref.read app.playTime
     me <- for (A.head ps) \p -> { p, g: _, r: _ } <$> Ref.read p.game <*> Ref.read p.rank
@@ -1468,6 +1537,8 @@ main = do
   views <- Ref.new []
   zoomIdx <- Ref.new Nothing
   zoomViews <- Ref.new []
+  painted <- Ref.new []
+  zpainted <- Ref.new []
   running <- Ref.new false
   paused <- Ref.new false
   last <- Ref.new 0.0
@@ -1484,7 +1555,7 @@ main = do
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
   let
     app =
-      { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, running, paused, last
+      { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, painted, zpainted, running, paused, last
       , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis }
     whenIdle f = do
       game <- inGame app

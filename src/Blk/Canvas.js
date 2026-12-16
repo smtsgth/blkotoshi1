@@ -66,3 +66,21 @@ export const fitWindowImpl = cv => {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   return { ctx, w, h };
 };
+// 画面に出さないキャンバス（盤面の止まっている部分を作り置きするため）。sizeCanvas と同じ画素の並びにする
+export const layerImpl = (w, h) => {
+  const d = window.devicePixelRatio || 1;
+  const img = document.createElement('canvas');
+  img.width = Math.round(w * d);
+  img.height = Math.round(h * d);
+  const ctx = img.getContext('2d');
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return { img, ctx };
+};
+// 作り置きを、今の位置に画素をそろえてそのまま写す（拡大・縮小しないので、直接描いたのと同じ絵になる）
+export const pasteImpl = (c, img) => {
+  const t = c.getTransform();
+  c.save();
+  c.setTransform(1, 0, 0, 1, t.e, t.f);
+  c.drawImage(img, 0, 0);
+  c.restore();
+};

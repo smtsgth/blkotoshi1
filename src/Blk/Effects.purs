@@ -10,6 +10,7 @@ module Blk.Effects
   , tiers
   , fxOptions
   , attackShake
+  , busy
   , defaultFx
   , setOpt
   , getOpt
@@ -272,6 +273,10 @@ update fx dt = Ref.modify_ step fx.st
           in
             it { k = Conf d { vy = vy, x = d.x + (d.vx + sin (it.t / 200.0 + d.phase) * 1.5) * sec, y = d.y + vy * sec, rot = d.rot + d.vr * sec } }
         _ -> it
+
+-- | 演出が動いているか（止まっていれば、盤面を描き直さなくてよい）
+busy :: Fx -> Effect Boolean
+busy fx = Ref.read fx.st <#> \s -> not (A.null s.items) || s.shakeT > 0.0
 
 -- | 画面のゆれ（ピクセル）
 offset :: Fx -> Number -> Effect { x :: Number, y :: Number }

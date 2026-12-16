@@ -94,6 +94,9 @@ foreign import watchVisible :: (Number -> Number -> Effect Unit) -> Effect Unit
 foreign import onResizeObs :: Element -> Effect Unit -> Effect Unit
 foreign import fontsReady :: Effect Unit -> Effect Unit
 
+-- | 同じもの（同じ参照）か
+foreign import same :: forall a. a -> a -> Boolean
+
 foreign import storeGetImpl :: String -> Effect (Nullable Json)
 foreign import storeSet :: forall a. String -> a -> Effect Unit
 
