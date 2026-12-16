@@ -65,6 +65,7 @@ newAttackFx cv = do
   view <- Ref.new v
   shots <- Ref.new []
   blank <- Ref.new true
+  C.setShown cv false
   pure { cv, view, shots, blank }
 
 resize :: AttackFx -> Effect Unit
@@ -74,6 +75,7 @@ clear :: AttackFx -> Effect Unit
 clear fx = do
   Ref.write [] fx.shots
   Ref.write true fx.blank
+  C.setShown fx.cv false
   v <- Ref.read fx.view
   C.clearRect v.ctx 0.0 0.0 v.w v.h
 
@@ -122,6 +124,7 @@ drawShots fx theme = do
   C.clearRect c 0.0 0.0 v.w v.h
   shots <- Ref.read fx.shots
   Ref.write (A.null shots) fx.blank
+  C.setShown fx.cv (not (A.null shots))
   updated <- for shots \s ->
     if s.t < 0.0 then pure s
     else do

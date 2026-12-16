@@ -538,7 +538,7 @@ layout app = do
     let
       cell = max 2.0 (N.floor (fromMaybe 2.0 (idx res.cells i))) -- 画面に入る大きさを優先
       u = if hasSide then cell * f / 4.6 else 0.0
-    ctx <- C.sizeCanvas (D.toCanvas v.cv) (cols * cell) (rows * cell)
+    ctx <- C.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
     D.setHidden v.side (not hasSide)
     sctx <- if hasSide then Just <$> C.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
     -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
@@ -593,7 +593,7 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
     zv <- for ps \p -> do
       let u = cell * f / 4.6
       cv <- el ("zcv" <> show p.i)
-      ctx <- C.sizeCanvas (D.toCanvas cv) (cols * cell) (rows * cell)
+      ctx <- C.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
       side <- el ("zside" <> show p.i)
       D.setHidden side (not hasSide)
       sctx <- if hasSide then Just <$> C.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + 2.0) else pure Nothing

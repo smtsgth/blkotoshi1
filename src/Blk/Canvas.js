@@ -37,16 +37,19 @@ export const textBaselineImpl = (c, s) => { c.textBaseline = s; };
 export const pixelRatio = () => window.devicePixelRatio || 1;
 
 // キャンバスを表示サイズに合わせ、高解像度画面でもくっきり描けるようにする
-export const sizeCanvasImpl = (cv, w, h) => {
+// opaque：毎回全体を塗る盤面は不透明にする（後ろと重ね合わせずにすみ、Firefox などで軽くなる）。最初に呼んだときだけ効く
+export const sizeCanvasImpl = (cv, w, h, opaque) => {
   const d = window.devicePixelRatio || 1;
   cv.style.width = w + 'px';
   cv.style.height = h + 'px';
   cv.width = Math.round(w * d);
   cv.height = Math.round(h * d);
-  const ctx = cv.getContext('2d');
+  const ctx = cv.getContext('2d', { alpha: !opaque });
   ctx.setTransform(d, 0, 0, d, 0, 0);
   return ctx;
 };
+// 画面に重ねるキャンバスを、描くものがないときは隠す（隠しておけば重ね合わせの手間がかからない）
+export const setShownImpl = (cv, shown) => { cv.style.visibility = shown ? 'visible' : 'hidden'; };
 
 // 画面に出さない小さなキャンバス（ブロック1マスの絵を作り置きするため）。s は表示の大きさ、d は画素の倍率
 export const spriteImpl = (s, d) => {

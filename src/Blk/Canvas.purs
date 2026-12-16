@@ -46,7 +46,8 @@ foreign import strokeTextImpl :: EffectFn4 Ctx String Number Number Unit
 foreign import textAlignImpl :: EffectFn2 Ctx String Unit
 foreign import textBaselineImpl :: EffectFn2 Ctx String Unit
 foreign import pixelRatio :: Effect Number
-foreign import sizeCanvasImpl :: EffectFn3 Canvas Number Number Ctx
+foreign import sizeCanvasImpl :: EffectFn4 Canvas Number Number Boolean Ctx
+foreign import setShownImpl :: EffectFn2 Canvas Boolean Unit
 foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
 
 -- ===== PureScript から使う形 =====
@@ -153,7 +154,15 @@ textBaseline :: Ctx -> String -> Effect Unit
 textBaseline = runEffectFn2 textBaselineImpl
 
 sizeCanvas :: Canvas -> Number -> Number -> Effect Ctx
-sizeCanvas = runEffectFn3 sizeCanvasImpl
+sizeCanvas cv w h = runEffectFn4 sizeCanvasImpl cv w h false
+
+-- | 盤面用：毎回全体を塗るので不透明にする（そのキャンバスで最初に呼んだときだけ効く）
+sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
+sizeOpaque cv w h = runEffectFn4 sizeCanvasImpl cv w h true
+
+-- | 見せる・隠す
+setShown :: Canvas -> Boolean -> Effect Unit
+setShown = runEffectFn2 setShownImpl
 
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
