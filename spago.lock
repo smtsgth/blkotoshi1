@@ -8,6 +8,7 @@
             "arrays",
             "effect",
             "foldable-traversable",
+            "foreign",
             "foreign-object",
             "functions",
             "integers",
@@ -21,7 +22,8 @@
             "refs",
             "st",
             "strings",
-            "tuples"
+            "tuples",
+            "unsafe-coerce"
           ],
           "build_plan": [
             "arrays",
@@ -33,8 +35,10 @@
             "effect",
             "either",
             "enums",
+            "exceptions",
             "exists",
             "foldable-traversable",
+            "foreign",
             "foreign-object",
             "functions",
             "functors",
@@ -60,6 +64,7 @@
             "st",
             "strings",
             "tailrec",
+            "transformers",
             "tuples",
             "type-equality",
             "typelevel-prelude",
@@ -866,6 +871,17 @@
         "unfoldable"
       ]
     },
+    "exceptions": {
+      "type": "registry",
+      "version": "6.1.1",
+      "integrity": "sha256-mCm25teQNOv3z0MnIMCZFr5MkQKjJOI3aeB6ovcNjlc=",
+      "dependencies": [
+        "effect",
+        "either",
+        "maybe",
+        "prelude"
+      ]
+    },
     "exists": {
       "type": "registry",
       "version": "6.0.1",
@@ -890,6 +906,22 @@
         "orders",
         "prelude",
         "tuples"
+      ]
+    },
+    "foreign": {
+      "type": "registry",
+      "version": "7.0.1",
+      "integrity": "sha256-g9B+pe+2gOcf3PVrSkgG5y9tZ1WtTygbtwprlT6fBbg=",
+      "dependencies": [
+        "either",
+        "functions",
+        "integers",
+        "lists",
+        "maybe",
+        "prelude",
+        "strings",
+        "transformers",
+        "unsafe-coerce"
       ]
     },
     "foreign-object": {
@@ -1202,6 +1234,28 @@
         "partial",
         "prelude",
         "refs"
+      ]
+    },
+    "transformers": {
+      "type": "registry",
+      "version": "6.1.1",
+      "integrity": "sha256-QWevjKsADsjLelKXZ86kdcp259wI1hV5FhPFT1uGNis=",
+      "dependencies": [
+        "control",
+        "distributive",
+        "effect",
+        "either",
+        "exceptions",
+        "foldable-traversable",
+        "identity",
+        "lazy",
+        "maybe",
+        "newtype",
+        "prelude",
+        "st",
+        "tailrec",
+        "tuples",
+        "unfoldable"
       ]
     },
     "tuples": {

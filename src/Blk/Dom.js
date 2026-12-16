@@ -95,20 +95,6 @@ export const onResizeObs = el => f => () => { if ('ResizeObserver' in window) ne
 export const fontsReady = f => () => { document.fonts && document.fonts.ready.then(() => f()); };
 
 // ===== 端末への保存（blk- で始まるキー。使えない環境でも動くように） =====
-export const storeGet = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
+export const storeGetImpl = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても続行 */ } };
-// 保存してあった値を読むとき：型が合うものだけ使う
-export const asNumber = v => (typeof v === 'number' && isFinite(v) ? v : null);
-export const asString = v => (typeof v === 'string' ? v : null);
-export const asBool = v => (typeof v === 'boolean' ? v : null);
-export const asArray = v => (Array.isArray(v) ? v : null);
-export const field = v => k => (v && typeof v === 'object' && k in v ? v[k] : null);
-// 初期値の記録に、保存してあった値のうち同じ型の項目だけを重ねる（後から増えた項目は初期値のまま）
-export const mergeTyped = def => v => {
-  const out = { ...def };
-  if (v && typeof v === 'object') for (const k of Object.keys(def)) if (k in v && typeof v[k] === typeof def[k] && (typeof v[k] !== 'number' || isFinite(v[k]))) out[k] = v[k];
-  return out;
-};
 export const byIdN = id => () => document.getElementById(id);
-// 保存してあった値をそのまま渡す（受け取る側で足りない項目を補う）
-export const fromJson = v => v;

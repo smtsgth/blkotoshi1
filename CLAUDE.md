@@ -13,7 +13,7 @@
 
 ## PureScript
 
-- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口の2行だけ（`js/main.js` が `Blk.Main` の `main` を、`js/aiworker.js` が `Blk.AI` の `decide` を呼ぶ）。
+- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口の2行だけ（`js/main.js` が `Blk.Main` の、`js/aiworker.js` が `Blk.Worker` の `main` を呼ぶ）。
 - ブラウザの機能（DOM・Canvas・Web Audio・Worker・localStorage）は、`*.js` の薄い橋渡し（FFI）から使う。橋渡しには判断を書かず、中身は PureScript に書く。
 
 ## ビルドと確認
@@ -33,12 +33,13 @@
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
 | `js/main.js` / `js/aiworker.js` | 入口（中身は PureScript）。ワーカーは AI を別処理で考えさせる |
-| `src/Blk/Main.purs` | 全体のつなぎ役（メニュー、進行、対戦、配置、画面の高さ、設定の読み書き） |
-| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage を使うための薄い橋渡し |
+| `src/Blk/Main.purs` | 全体のつなぎ役（メニュー、進行、対戦、配置、画面の高さ、設定の読み書き）。おじゃまの調整は `garbageRules` の表から作る |
+| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
 | `src/Blk/Shapes.purs` | ブロックの形・色・回転 |
 | `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
 | `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビット盤面のビームサーチ）。`AI.js` は配列を速く読むための1行の橋渡し |
+| `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
 | `src/Blk/Stats.purs`（＋`Stats.js`） | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`）。`Stats.js` は日時の表示だけ |
 | `src/Blk/Canvas.purs`（＋`Canvas.js`） | Canvas 2D を使うための薄い橋渡し |
@@ -52,6 +53,6 @@
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
-- 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。
+- 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う。

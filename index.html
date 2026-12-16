@@ -77,12 +77,7 @@
       <p class="hint" id="sizeNote" hidden>大きさの変更は「最初から」で反映されます。</p>
     </div>
     <div class="field"><span class="label">おじゃま（次のゲームから）</span>
-      <div class="vols">
-        <div class="vol"><span>遅れ<output id="delayOut">0.00秒</output></span><input type="range" id="delayIn" min="0" max="5000" step="10" aria-label="おじゃまの遅れ">
-          <div class="fine"><button type="button" data-adj="garbageDelay" data-d="-10" aria-label="0.01秒へらす">−</button><button type="button" data-adj="garbageDelay" data-d="10" aria-label="0.01秒ふやす">＋</button></div></div>
-        <div class="vol"><span>連続の倍率<output id="comboOut">×0.50</output></span><input type="range" id="comboIn" min="0" max="3" step="0.01" aria-label="連続消去の倍率">
-          <div class="fine"><button type="button" data-adj="comboRate" data-d="-0.01" aria-label="0.01へらす">−</button><button type="button" data-adj="comboRate" data-d="0.01" aria-label="0.01ふやす">＋</button></div></div>
-      </div>
+      <div class="vols" id="garbageVols"></div>
       <p class="hint" id="comboEx"></p>
       <p class="hint">遅れ：受け取ったおじゃまが、せり上がれるようになるまでの時間。盤面左の帯は、濃い部分がすぐせり上がる段、薄い部分が待っている段です。</p>
     </div>

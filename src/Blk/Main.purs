@@ -65,11 +65,25 @@ gap = 10.0
 calloutUnits :: Number
 calloutUnits = 8.2
 
--- | おじゃまの −／＋ボタンで変えられる範囲
-garbageRange :: String -> { lo :: Number, hi :: Number }
-garbageRange = case _ of
-  "garbageDelay" -> { lo: 0.0, hi: 5000.0 }
-  _ -> { lo: 0.0, hi: 3.0 }
+-- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
+-- | （key は保存のキー、id は画面の部品の名前の頭、fine は −／＋ボタン1回ぶん）
+type GarbageRule =
+  { key :: String, id :: String, label :: String, aria :: String
+  , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String
+  , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
+  }
+
+garbageRules :: Array GarbageRule
+garbageRules =
+  [ { key: "garbageDelay", id: "delay", label: "遅れ", aria: "おじゃまの遅れ"
+    , lo: 0.0, hi: 5000.0, step: 10.0, fine: 10.0, fineName: "0.01秒"
+    , get: _.garbageDelay, set: \v s -> s { garbageDelay = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
+    }
+  , { key: "comboRate", id: "combo", label: "連続の倍率", aria: "連続消去の倍率"
+    , lo: 0.0, hi: 3.0, step: 0.01, fine: 0.01, fineName: "0.01"
+    , get: _.comboRate, set: \v s -> s { comboRate = v }, fmt: \v -> "×" <> fixed2 v
+    }
+  ]
 
 -- | 消した行数ごとの振動
 buzz :: Array (Array Int)
@@ -152,31 +166,31 @@ attrBool b = if b then "true" else "false"
 -- ===== 端末に保存 =====
 
 getN :: String -> Number -> Effect Number
-getN k d = D.storeGet k <#> \v -> fromMaybe d (toMaybe v >>= toMaybe <<< D.asNumber)
+getN k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asNumber)
 
 getI :: String -> Int -> Effect Int
 getI k d = getN k (toNumber d) <#> \n -> floor (n + 0.5)
 
 getS :: String -> String -> Effect String
-getS k d = D.storeGet k <#> \v -> fromMaybe d (toMaybe v >>= toMaybe <<< D.asString)
+getS k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asString)
 
 getB :: String -> Boolean -> Effect Boolean
-getB k d = D.storeGet k <#> \v -> fromMaybe d (toMaybe v >>= toMaybe <<< D.asBool)
+getB k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asBool)
 
 -- | AI 設定は4人分を持つ（P1 が AI のときは0番を使う）
 loadAIs :: Effect (Array AIParams)
 loadAIs = do
   saved <- D.storeGet "ais"
-  let arr = fromMaybe [] (toMaybe saved >>= toMaybe <<< D.asArray)
+  let arr = fromMaybe [] (saved >>= D.asArray)
   pure $ map (one <<< idx arr) (upTo 0 (maxPlayers - 1))
   where
-  has raw k = isJust (toMaybe (D.field raw k))
+  has raw k = isJust (D.field raw k)
   one Nothing = AC.makeConfig "normal"
   one (Just raw) =
     let
-      cfg0 = D.mergeTyped (AC.makeConfig "normal") (toNullable (Just raw))
+      cfg0 = D.mergeTyped (AC.makeConfig "normal") (Just raw)
       -- 旧版の「先読みオン・オフ」を手数に置き換える
-      cfg1 = case toMaybe (D.field raw "look") >>= toMaybe <<< D.asBool of
+      cfg1 = case D.field raw "look" >>= D.asBool of
         Just look | not (has raw "depth") -> cfg0 { depth = if look then 1.0 else 0.0 }
         _ -> cfg0
       -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
@@ -1334,27 +1348,38 @@ renderSound app = do
 
 -- ===== おじゃまのルール（次のゲームから） =====
 
+-- | スライダーと −／＋ボタンの HTML（表から作る）
+garbageHtml :: GarbageRule -> String
+garbageHtml r =
+  "<div class=\"vol\"><span>" <> r.label <> "<output id=\"" <> r.id <> "Out\"></output></span>"
+    <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
+    <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
+    <> "<div class=\"fine\">" <> btn (-r.fine) "−" "へらす" <> btn r.fine "＋" "ふやす" <> "</div></div>"
+  where
+  btn d sym word = "<button type=\"button\" data-adj=\"" <> r.key <> "\" data-d=\"" <> jsNum d
+    <> "\" aria-label=\"" <> r.fineName <> word <> "\">" <> sym <> "</button>"
+
 renderGarbage :: App -> Effect Unit
 renderGarbage app = do
   s <- Ref.read app.set
-  el "delayIn" >>= flip D.setValue (jsNum s.garbageDelay)
-  el "delayOut" >>= flip D.setText (fixed2 (s.garbageDelay / 1000.0) <> "秒")
-  el "comboIn" >>= flip D.setValue (jsNum s.comboRate)
-  el "comboOut" >>= flip D.setText ("×" <> fixed2 s.comboRate)
+  for_ garbageRules \r -> do
+    el (r.id <> "In") >>= flip D.setValue (jsNum (r.get s))
+    el (r.id <> "Out") >>= flip D.setText (r.fmt (r.get s))
   let ex = Str.joinWith "・" (map (\c -> show c <> "連続 +" <> show (floor (s.comboRate * toNumber (c - 1) + 1.0e-9))) [ 2, 3, 4, 5 ])
   el "comboEx" >>= flip D.setText ("消した行のぶんに加えて送る段数：" <> ex)
 
--- | −／＋ボタン：0.01（秒）ずつ
-adjust :: App -> String -> Number -> Effect Unit
-adjust app key d = do
-  s <- Ref.read app.set
-  let
-    r = garbageRange key
-    cur = if key == "garbageDelay" then s.garbageDelay else s.comboRate
-    v = N.round (min r.hi (max r.lo (cur + d)) * 100.0) / 100.0
-  if key == "garbageDelay" then Ref.write s { garbageDelay = v } app.set else Ref.write s { comboRate = v } app.set
-  D.storeSet key v
+-- | 値を変えて保存し、表示を直す
+setGarbage :: App -> GarbageRule -> Number -> Effect Unit
+setGarbage app r v = do
+  Ref.modify_ (r.set v) app.set
+  D.storeSet r.key v
   renderGarbage app
+
+-- | −／＋ボタン：表の fine ずつ（範囲内、0.01 に丸める）
+adjust :: App -> GarbageRule -> Number -> Effect Unit
+adjust app r d = do
+  s <- Ref.read app.set
+  setGarbage app r (N.round (min r.hi (max r.lo (r.get s + d)) * 100.0) / 100.0)
 
 -- | 盤面の大きさ：プレイ中は次のゲームから。ゲーム前ならすぐ見た目に反映
 changeSize :: App -> Int -> Int -> Effect Unit
@@ -1707,19 +1732,12 @@ main = do
       let slot = R.holdSlotAt (D.clientY e - r.top) v.u hc
       when (slot >= 0) (D.preventDefault e *> act app "hold" slot)
 
-  -- おじゃまのルール
-  el "delayIn" >>= \input -> D.on input "input" \_ -> do
-    v <- numOf <$> D.getValue input
-    Ref.modify_ (_ { garbageDelay = v }) app.set
-    D.storeSet "garbageDelay" v
-    renderGarbage app
-  el "comboIn" >>= \input -> D.on input "input" \_ -> do
-    v <- numOf <$> D.getValue input
-    Ref.modify_ (_ { comboRate = v }) app.set
-    D.storeSet "comboRate" v
-    renderGarbage app
+  -- おじゃまのルール（表から部品を作る）
+  el "garbageVols" >>= flip D.setHtml (A.foldMap garbageHtml garbageRules)
+  for_ garbageRules \r -> el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
+    D.getValue input >>= setGarbage app r <<< numOf
   -- −／＋ボタン：押しっぱなしで続けて変わる
-  D.queryAll "[data-adj]" >>= traverse_ \b -> do
+  for_ garbageRules \r -> D.queryAll ("[data-adj=\"" <> r.key <> "\"]") >>= traverse_ \b -> do
     t1 <- Ref.new Nothing
     t2 <- Ref.new Nothing
     let
@@ -1728,9 +1746,8 @@ main = do
         Ref.read t2 >>= for_ <@> D.clearInterval_
     D.on b "pointerdown" \e -> do
       D.preventDefault e
-      key <- fromMaybe "" <$> dataOf b "adj"
       d <- maybe' 0.0 numOf <$> dataOf b "d"
-      let go = adjust app key d
+      let go = adjust app r d
       go
       t <- D.setTimeout_ 400 (D.setInterval_ 60 go >>= \i -> Ref.write (Just i) t2)
       Ref.write (Just t) t1

@@ -4,20 +4,22 @@ package:
     - arrays
     - effect
     - foldable-traversable
+    - foreign
     - foreign-object
     - functions
     - integers
     - maybe
     - nullable
-    - refs
-    - strings
     - numbers
     - ordered-collections
     - partial
     - prelude
     - random
+    - refs
     - st
+    - strings
     - tuples
+    - unsafe-coerce
 workspace:
   packageSet:
     registry: 87.1.0

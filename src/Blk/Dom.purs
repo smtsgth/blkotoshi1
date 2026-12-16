@@ -4,14 +4,19 @@ module Blk.Dom where
 import Prelude
 
 import Blk.Canvas (Canvas)
-import Data.Nullable (Nullable)
+import Data.Maybe (Maybe(..), isJust)
+import Data.Nullable (Nullable, toMaybe, toNullable)
+import Data.Number (isFinite)
+import Foreign (Foreign, isArray, isNull, typeOf, unsafeFromForeign)
+import Foreign.Object as O
+import Unsafe.Coerce (unsafeCoerce)
 import Effect (Effect)
 
 foreign import data Element :: Type
 foreign import data Event :: Type
 foreign import data Timer :: Type
 -- | 端末に保存してあった値（JSON）。読むときは asNumber などで型を確かめる
-foreign import data Json :: Type
+type Json = Foreign
 
 type Rect = { left :: Number, top :: Number, width :: Number, height :: Number }
 
@@ -89,16 +94,51 @@ foreign import watchVisible :: (Number -> Number -> Effect Unit) -> Effect Unit
 foreign import onResizeObs :: Element -> Effect Unit -> Effect Unit
 foreign import fontsReady :: Effect Unit -> Effect Unit
 
-foreign import storeGet :: String -> Effect (Nullable Json)
+foreign import storeGetImpl :: String -> Effect (Nullable Json)
 foreign import storeSet :: forall a. String -> a -> Effect Unit
-foreign import asNumber :: Json -> Nullable Number
-foreign import asString :: Json -> Nullable String
-foreign import asBool :: Json -> Nullable Boolean
-foreign import asArray :: Json -> Nullable (Array Json)
-foreign import field :: Json -> String -> Nullable Json
-foreign import mergeTyped :: forall r. Record r -> Nullable Json -> Record r
 
 -- | 無いかもしれない要素
 foreign import byIdN :: String -> Effect (Nullable Element)
+
+-- ===== 保存してあった値を読む：型が合うものだけ使う =====
+
+-- | 保存してあった値（無い・読めないときは Nothing）
+storeGet :: String -> Effect (Maybe Json)
+storeGet k = toMaybe <$> storeGetImpl k
+
+asNumber :: Json -> Maybe Number
+asNumber v
+  | typeOf v == "number", isFinite (unsafeFromForeign v) = Just (unsafeFromForeign v)
+  | otherwise = Nothing
+
+asString :: Json -> Maybe String
+asString v = if typeOf v == "string" then Just (unsafeFromForeign v) else Nothing
+
+asBool :: Json -> Maybe Boolean
+asBool v = if typeOf v == "boolean" then Just (unsafeFromForeign v) else Nothing
+
+asArray :: Json -> Maybe (Array Json)
+asArray v = if isArray v then Just (unsafeFromForeign v) else Nothing
+
+-- | 記録（オブジェクト）として見る。null は除く
+asObject :: Json -> Maybe (O.Object Json)
+asObject v = if typeOf v == "object" && not (isNull v) then Just (unsafeFromForeign v) else Nothing
+
+-- | 記録の項目
+field :: Json -> String -> Maybe Json
+field v k = asObject v >>= O.lookup k
+
+-- | 初期値の記録に、保存してあった値のうち同じ型の項目だけを重ねる（後から増えた項目は初期値のまま）
+mergeTyped :: forall r. Record r -> Maybe Json -> Record r
+mergeTyped def saved = case saved >>= asObject of
+  Nothing -> def
+  Just o -> unsafeCoerce (O.mapWithKey (pick o) (unsafeCoerce def :: O.Object Json))
+  where
+  pick o k d = case O.lookup k o of
+    Just v | sameType v d -> v
+    _ -> d
+  sameType v d = typeOf v == typeOf d && (typeOf v /= "number" || isJust (asNumber v))
+
 -- | 保存してあった値をそのまま渡す（受け取る側が、足りない項目を補う前提）
-foreign import fromJson :: forall a. Nullable Json -> Nullable a
+fromJson :: forall a. Maybe Json -> Nullable a
+fromJson = unsafeCoerce <<< toNullable
