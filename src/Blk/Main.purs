@@ -136,6 +136,8 @@ type App =
   , size :: Ref Size
   , clearArmed :: Ref Number
   , lastTag :: Ref String
+  -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
+  , measuring :: Ref Boolean
   , vis :: Ref { winH :: Number, top :: Number, h :: Number }
   }
 
@@ -451,8 +453,11 @@ layout app = do
           Just te ->
             if wide then D.offsetWidth te <#> \x -> { th: 0.0, tw: x + 10.0 }
             else D.offsetHeight te <#> \x -> { th: x + 6.0, tw: 0.0 }
-  -- 中身を入れてから測る
+  -- 中身を入れてから測る。文字はいちばん大きいままで測る（今の幅に合わせて縮めた大きさで測ると、
+  -- 前の配置しだいで結果が変わり、盤面の幅が揺れるため）
+  Ref.write true app.measuring
   forWithIndex_ views0 \i _ -> setTagFor app i false
+  Ref.write false app.measuring
   big <- measure (join (idx panes 0))
   small <- if n > 1 then measure (join (idx panes 1)) else pure big
   let
@@ -630,19 +635,23 @@ goZoom app d = do
 -- ===== 名前欄 =====
 
 -- | 数字が枠からはみ出すときは、入るまで文字を小さくする
-fitText :: D.Element -> String -> Int -> Effect Unit
-fitText e text mx = do
+fitText :: Boolean -> D.Element -> String -> Int -> Effect Unit
+fitText measuring e text mx = do
   D.setData e "fit" "1"
-  cur <- D.getText e
-  unless (cur == text) do
-    D.setText e text
-    shrink e mx 9
+  if measuring then D.setText e text *> D.setStyle e "fontSize" (show mx <> "px")
+  else do
+    cur <- D.getText e
+    unless (cur == text) do
+      D.setText e text
+      shrink e mx 9
 
-fitHTML :: D.Element -> String -> Int -> Effect Unit
-fitHTML e html mx = do
+fitHTML :: Boolean -> D.Element -> String -> Int -> Effect Unit
+fitHTML measuring e html mx = do
   D.setData e "fit" "1"
-  changed <- D.setHtmlCached e html
-  when changed (shrink e mx 10)
+  if measuring then D.clearCache e *> D.setHtml e html *> D.setStyle e "fontSize" (show mx <> "px")
+  else do
+    changed <- D.setHtmlCached e html
+    when changed (shrink e mx 10)
 
 shrink :: D.Element -> Int -> Int -> Effect Unit
 shrink e size lo = do
@@ -668,7 +677,8 @@ setTag app i who sub big lvEl = do
   mini <- if big then pure false else maybe' (pure false) (\p -> D.hasClass p "mini") pane
   nm <- nameOf app i
   label <- aiLabel app i
-  fitText who (if human then nm else nm <> "・" <> label) (if big then 22 else if mini then 13 else 17)
+  measuring <- Ref.read app.measuring
+  fitText measuring who (if human then nm else nm <> "・" <> label) (if big then 22 else if mini then 13 else 17)
   g <- for (idx ps i) \p -> Ref.read p.game
   rank <- maybe' (pure Nothing) (\p -> Ref.read p.rank) (idx ps i)
   pt <- Ref.read app.playTime
@@ -685,7 +695,7 @@ setTag app i who sub big lvEl = do
         <> "<div class=\"r\"><span>行数</span><b>" <> S.num (maybe' 0 _.lines g) <> "<small>/" <> show m.target <> "</small></b></div>"
       "ultra" -> score <> "<div class=\"r\"><span>残り</span><b>" <> S.fmtTime (toNumber m.target * 60000.0 - time) 1 <> "</b></div>"
       _ -> score <> lines
-  fitHTML sub html (if big then 20 else if mini then 12 else 16)
+  fitHTML measuring sub html (if big then 20 else if mini then 12 else 16)
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
   let lv = "Lv<b>" <> show (maybe' 1 _.level g) <> "</b><small>" <> fixed2 (maybe' 800.0 E.speed g / 1000.0) <> "秒/段</small>"
   void (D.setHtmlCached lvEl lv)
@@ -1470,11 +1480,12 @@ main = do
   size <- Ref.new (E.clampSize s0.cols s0.rows)
   clearArmed <- Ref.new 0.0
   lastTag <- Ref.new ""
+  measuring <- Ref.new false
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
   let
     app =
       { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, running, paused, last
-      , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, vis }
+      , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis }
     whenIdle f = do
       game <- inGame app
       unless game f
