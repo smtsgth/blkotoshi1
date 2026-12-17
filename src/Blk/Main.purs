@@ -749,9 +749,11 @@ callout i cleared combo = do
     hidden <- D.getHidden e
     unless hidden do
       D.setHtml e html
-      D.toggleClass e "show" false
-      D.reflow e -- アニメーションを最初からやり直す
-      D.toggleClass e "show" true
+      -- アニメーションを最初からやり直す：同じ動きで名前だけ違う show と show2 を入れ替える
+      -- （前は class を外して配置を計算させてから付け直していたが、消すたびに配置の計算が走って重かった）
+      a <- D.hasClass e "show"
+      D.toggleClass e "show" (not a)
+      D.toggleClass e "show2" a
 
 traverse' :: forall a b. (a -> Effect b) -> Array a -> Effect (Array b)
 traverse' f xs = for xs f
@@ -773,7 +775,7 @@ placeCallout app me cell u hasSide = for_ me \e -> do
     D.setStyle e "width" (px (R.sideWidth u))
 
 resetCallouts :: Effect Unit
-resetCallouts = D.queryAll ".callout" >>= traverse_ \e -> D.setHtml e "" *> D.toggleClass e "show" false
+resetCallouts = D.queryAll ".callout" >>= traverse_ \e -> D.setHtml e "" *> D.toggleClass e "show" false *> D.toggleClass e "show2" false
 
 -- ===== 描画 =====
 
@@ -808,7 +810,7 @@ paint app = do
     unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old) do
       R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p)) v.layer
     unless (maybe' false (\o -> sameSide o.g g) old) do
-      for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc
+      for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
     unless (maybe' false (\o -> o.tag == tag) old) (setTagFor app i false)
     pure { g, busy, tag }
   Ref.write now app.painted
@@ -825,7 +827,7 @@ paint app = do
       unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g (Just g)) old) do
         R.drawBoard v.ctx (toNullable (Just g)) sz.cols sz.rows v.cell th sk false (toNullable (Just p.fx)) v.layer
       unless (maybe' false (\o -> sameSide o.g (Just g)) old) do
-        for_ v.sctx \sc -> R.drawSide sc (toNullable (Just g)) v.u th sk s.next g.cfg.holdCount
+        for_ v.sctx \sc -> R.drawSide sc (toNullable (Just g)) v.u th sk s.next g.cfg.holdCount (isNothing old)
       unless (maybe' false (\o -> o.tag == tag) old) (setTagFor app i true)
       pure (Just { g: Just g, busy, tag })
     _ -> pure Nothing
@@ -992,9 +994,8 @@ loop app now = do
     let dt = min 100.0 (now - last)
     Ref.write now app.last
     Ref.modify_ (_ + dt) app.playTime
-    th <- Ref.read app.theme
     AF.update app.attack dt
-    AF.draw app.attack th
+    AF.draw app.attack
     -- AI は普段はワーカーで同時に考える。ワーカーが使えない環境では画面側で考え、
     -- 1フレームで考えすぎないよう、長く待っている AI から順に考える（必ず1人は考える）
     t0 <- D.perfNow
@@ -1551,7 +1552,7 @@ main = do
   theme <- Ref.new (unsafeHead T.themes)
   sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft })
   attackEl <- el "fxLayer"
-  attackFx <- AF.newAttackFx (D.toCanvas attackEl)
+  attackFx <- AF.newAttackFx attackEl
   players <- Ref.new []
   views <- Ref.new []
   zoomIdx <- Ref.new Nothing
@@ -1930,7 +1931,6 @@ main = do
   applyTheme app s1.theme
   showOverlay app "menu" "ブロック落とし" ""
   layout app
-  D.onWindow "resize" (AF.resize attackFx)
   D.onResizeObs arena (layout app)
   -- 名前欄の高さが変わったら（文字の読み込みや文字の大きさの設定）配置し直す
   pane0 <- D.closest p1 ".pane"
@@ -1941,4 +1941,4 @@ main = do
       let key = jsNum w <> "x" <> jsNum h
       lastKey <- Ref.read app.lastTag
       unless (key == lastKey) (Ref.write key app.lastTag *> layout app)
-  D.fontsReady (layout app)
+  D.fontsReady (F.clearTextCache *> R.clearLabelCache *> layout app)

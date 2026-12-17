@@ -1,6 +1,7 @@
 -- | 描画だけを扱う（ゲームの状態は読むだけで変えない）
 module Blk.Render
   ( drawBoard
+  , clearLabelCache
   , Layer
   , drawSide
   , sideUnits
@@ -71,8 +72,9 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
     rows = toNumber rowsI
     w = cols * cell
     h = rows * cell
+  -- 1 ずつ大きく塗る：画素の倍率が端数のとき、端の画素まで塗りきる（盤面のキャンバスは不透明なので、塗り残すと黒が混ざる）
   C.fillStyle ctx theme.board
-  C.fillRect ctx 0.0 0.0 w h
+  C.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
   C.save ctx
   o <- case fx of
     Just f -> Fx.offset f cell
@@ -127,7 +129,7 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   -- 背景・方眼・置かれたブロック
   base c board = do
     C.fillStyle c theme.board
-    C.fillRect c 0.0 0.0 w' h'
+    C.fillRect c 0.0 0.0 (w' + 1.0) (h' + 1.0)
     C.strokeStyle c (theme.ink <> "12")
     C.lineWidth c 1.0
     C.beginPath c
@@ -198,13 +200,14 @@ drawMini ctx t x y u theme skin a = do
     for_ cells \c -> cellImage ctx sk (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k col
     C.alpha ctx 1.0
 
--- | HOLD と NEXT の帯
-drawSide :: C.Ctx -> Nullable Game -> Number -> Theme -> Skin -> Int -> Int -> Effect Unit
-drawSide ctx gameN u theme skin next hold = do
+-- | HOLD と NEXT の帯。full：見出しも描く（false なら枠の中だけ描き直す。見出しはゲーム中変わらないうえ、
+-- | 文字の設定（font）が重いので、配置や見た目が変わったときだけ描く）
+drawSide :: C.Ctx -> Nullable Game -> Number -> Theme -> Skin -> Int -> Int -> Boolean -> Effect Unit
+drawSide ctx gameN u theme skin next hold full = do
   let
     game = toMaybe gameN
     w = boxW * u
-  C.clearRect ctx 0.0 0.0 w (sideUnits next hold * u + 2.0)
+  when full (C.clearRect ctx 0.0 0.0 (w + 1.0) (sideUnits next hold * u + 2.0))
   -- 見出しは枠の幅に入る大きさに（細い帯でも「HOLD」「NEXT」が切れないように）
   let
     widest fs = do
@@ -214,11 +217,20 @@ drawSide ctx gameN u theme skin next hold = do
       pure (max a b)
     fit fs = do
       m <- widest fs
-      if fs > 6.0 && m > w - 3.0 then fit (fs - 0.5) else pure m
-  m <- fit (max 10.0 (u * 0.95))
-  let showLabel = m <= w - 2.0 -- 入りきらないほど小さい盤面では見出しを出さない
-  C.textBaseline ctx "middle"
-  C.textAlign ctx "left"
+      if fs > 6.0 && m > w - 3.0 then fit (fs - 0.5) else pure { fs, m }
+  -- 文字の大きさを決めるのに何回も測るので、帯の幅ごとに作り置きする（字体が読み込まれたら clearLabelCache で捨てる）
+  cache <- Ref.read labelFits
+  lf <- if not full then pure { fs: 0.0, m: 0.0 } else case O.lookup (show u) cache of
+    Just x -> pure x
+    Nothing -> do
+      x <- fit (max 10.0 (u * 0.95))
+      Ref.write (O.insert (show u) x (if O.size cache > 40 then O.empty else cache)) labelFits
+      pure x
+  when full do
+    C.font ctx (C.roundedFont lf.fs)
+    C.textBaseline ctx "middle"
+    C.textAlign ctx "left"
+  let showLabel = full && lf.m <= w - 2.0 -- 入りきらないほど小さい盤面では見出しを出さない
   yRef <- Ref.new 0.0
   let
     label text = do
@@ -229,6 +241,13 @@ drawSide ctx gameN u theme skin next hold = do
       Ref.write (y + labelH * u) yRef
     slot t a = do
       y <- Ref.read yRef
+      -- 描き直すときは枠のところだけ消す。画素の境目まで広げ、上の見出しの字にはかからないようにする
+      unless full do
+        d <- C.pixelRatio
+        let
+          y0 = toNumber (floor (y * d)) / d
+          y1 = y + (boxH - 0.3) * u
+        C.clearRect ctx 0.0 y0 (w + 1.0) (y1 - y0 + 1.0 / d)
       drawMini ctx t 0.0 y u theme skin a
       Ref.write (y + boxH * u) yRef
   when (hold > 0) do
@@ -263,3 +282,11 @@ drawSample5 cv skin theme = do
     skin.draw ctx (p.x * 12.0) (p.y * 12.0) 12.0 col
   where
   sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 1.0 /\ 0.0 /\ "F", 2.0 /\ 0.0 /\ "F", 0.0 /\ 1.0 /\ "F", 1.0 /\ 1.0 /\ "F", 1.0 /\ 2.0 /\ "F", 0.0 /\ 3.0 /\ "I5", 1.0 /\ 3.0 /\ "I5", 2.0 /\ 3.0 /\ "I5", 3.0 /\ 3.0 /\ "I5", 4.0 /\ 3.0 /\ "I5" ]
+
+-- | HOLD・NEXT の見出しの文字の大きさ（帯の幅ごと）と、そのときの幅
+labelFits :: Ref.Ref (O.Object { fs :: Number, m :: Number })
+labelFits = unsafePerformEffect (Ref.new O.empty)
+
+-- | 字体が変わったとき（読み込みが終わったとき）に捨てる
+clearLabelCache :: Effect Unit
+clearLabelCache = Ref.write O.empty labelFits

@@ -46,7 +46,7 @@
 | `src/Blk/Color.purs` / `Themes.purs` / `Skins.purs` / `Look.purs` | 色の計算、色のテーマ（`themes`）、ブロックの見た目（`skins`）、5マスの色・見た目の切り替え |
 | `src/Blk/Backgrounds.purs` | 画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る） |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
-| `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`） |
+| `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
 | `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用 |

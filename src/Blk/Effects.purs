@@ -26,19 +26,21 @@ module Blk.Effects
   , update
   , offset
   , draw
+  , clearTextCache
   ) where
 
 import Prelude
 
 import Data.Array as A
 import Data.Foldable (for_, maximum, minimum)
-import Data.Int (floor, toNumber)
+import Data.Int (ceil, floor, toNumber)
 import Data.FoldableWithIndex (forWithIndex_)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (abs, cos, pi, sin)
 import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
+import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Blk.Canvas as C
 import Blk.Engine (LockInfo)
@@ -390,19 +392,63 @@ draw fx c cell theme colsI rowsI = do
           else if t < 220.0 then 0.85 + 0.15 * ((t - 120.0) / 100.0)
           else 1.0
         cx = cols * cell / 2.0
+      -- 縁取りした文字を描くのは重いので、作り置きの絵を写す
+      spr <- textSprite d.text px (if d.acc then theme.acc else theme.ink)
       C.save c
       C.translate c cx y
       C.scale c k k
-      C.translate c (-cx) (-y)
       C.alpha c (if p < 0.7 then 1.0 else (1.0 - p) / 0.3)
+      C.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
+      C.restore c
+      C.alpha c 1.0
+
+-- ===== 文字の絵の作り置き =====
+-- 縁取りした文字は描くのが重い（とくに Firefox）ので、同じ文字・大きさ・色は1回だけ描いて、あとは写す
+
+type TextSprite = { img :: C.Image, w :: Number, h :: Number }
+
+textSprites :: Ref.Ref (O.Object TextSprite)
+textSprites = unsafePerformEffect (Ref.new O.empty)
+
+-- | 文字の幅を測るための小さなキャンバス（最初に使うときに作る）
+measurer :: Ref.Ref (Maybe C.Ctx)
+measurer = unsafePerformEffect (Ref.new Nothing)
+
+-- | 文字の読み込みが終わったときなどに捨てる（前の字体で作った絵を使わないように）
+clearTextCache :: Effect Unit
+clearTextCache = Ref.write O.empty textSprites
+
+textSprite :: String -> Number -> String -> Effect TextSprite
+textSprite text px color = do
+  d <- C.pixelRatio
+  let key = text <> "|" <> show px <> "|" <> color <> "|" <> show d
+  cache <- Ref.read textSprites
+  case O.lookup key cache of
+    Just s -> pure s
+    Nothing -> do
+      m <- Ref.read measurer >>= case _ of
+        Just ctx -> pure ctx
+        Nothing -> do
+          l <- C.layer 1.0 1.0
+          Ref.write (Just l.ctx) measurer
+          pure l.ctx
+      C.font m (C.roundedFont px)
+      tw <- C.measure m text
+      let
+        lw = px * 0.22
+        w = toNumber (ceil (tw + lw + 4.0))
+        h = toNumber (ceil (px * 1.6 + lw))
+      sp <- C.layer w h
+      let c = sp.ctx
       C.font c (C.roundedFont px)
       C.textAlign c "center"
       C.textBaseline c "middle"
       C.lineJoin c "round"
-      C.lineWidth c (px * 0.22)
+      C.lineWidth c lw
       C.strokeStyle c "#fff"
-      C.strokeText c d.text cx y
-      C.fillStyle c (if d.acc then theme.acc else theme.ink)
-      C.fillText c d.text cx y
-      C.restore c
-      C.alpha c 1.0
+      C.strokeText c text (w / 2.0) (h / 2.0)
+      C.fillStyle c color
+      C.fillText c text (w / 2.0) (h / 2.0)
+      let s = { img: sp.img, w, h }
+      Ref.write (O.insert key s (if O.size cache > 60 then O.empty else cache)) textSprites
+      pure s

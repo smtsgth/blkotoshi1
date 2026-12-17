@@ -1,15 +1,18 @@
--- | おじゃまを送ったときの演出。画面全体に重ねたキャンバスに、送った盤面から受け取る盤面へ飛ぶものを描く。
--- | 種類を足すときは styles に1行足し、draw の中に描き方を書く
+-- | おじゃまを送ったときの演出。送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
+-- | 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
+-- | 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
+-- | 種類を足すときは styles に1行足し、parts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
 module Blk.AttackFx
   ( AttackFx
   , Rect
   , Shot
+  , Parts
   , P
   , styles
   , maxShots
   , flyTime
+  , trailLen
   , newAttackFx
-  , resize
   , clear
   , send
   , update
@@ -18,16 +21,16 @@ module Blk.AttackFx
 
 import Prelude
 
+import Blk.Dom as D
 import Data.Array as A
-import Data.Foldable (sequence_)
+import Data.Foldable (for_, sequence_)
 import Data.FoldableWithIndex (forWithIndex_)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..))
-import Data.Number (abs, pow)
+import Data.Number (abs, atan2, pow, sqrt)
+import Data.Traversable (for)
 import Effect (Effect)
 import Effect.Ref as Ref
-import Blk.Canvas as C
-import Blk.Themes (Theme)
 
 styles :: Array { id :: String, name :: String }
 styles =
@@ -46,38 +49,61 @@ maxShots = 40
 flyTime :: Number
 flyTime = 520.0
 
+-- | 流れ星の尾の点の数
+trailLen :: Int
+trailLen = 16
+
 -- | 盤面の画面上の位置（getBoundingClientRect と同じ形）
 type Rect = { left :: Number, top :: Number, width :: Number, height :: Number }
 
 type P = { x :: Number, y :: Number }
 
+-- | 1つの弾の部品：head 光の玉、trail 流れ星の尾、ring 届いたときの輪、beam 光線（外側と芯）
+type Parts = { head :: Array D.Element, trail :: Array D.Element, ring :: Array D.Element, beam :: Array D.Element }
+
 type Shot =
   { style :: String, a :: P, b :: P, mid :: P, n :: Int, t :: Number, life :: Number
-  , hit :: Maybe (Effect Unit), trail :: Array P
+  , hit :: Maybe (Effect Unit), trail :: Array P, parts :: Parts
   }
 
--- | blank：何も描いていない（何も飛んでいなければ、毎回消し直さなくてよい）
-type AttackFx = { cv :: C.Canvas, view :: Ref.Ref { ctx :: C.Ctx, w :: Number, h :: Number }, shots :: Ref.Ref (Array Shot), blank :: Ref.Ref Boolean }
+type AttackFx = { layer :: D.Element, shots :: Ref.Ref (Array Shot) }
 
-newAttackFx :: C.Canvas -> Effect AttackFx
-newAttackFx cv = do
-  v <- C.fitWindow cv
-  view <- Ref.new v
+newAttackFx :: D.Element -> Effect AttackFx
+newAttackFx layer = do
   shots <- Ref.new []
-  blank <- Ref.new true
-  C.setShown cv false
-  pure { cv, view, shots, blank }
+  pure { layer, shots }
 
-resize :: AttackFx -> Effect Unit
-resize fx = C.fitWindow fx.cv >>= flip Ref.write fx.view
-
+-- | 全部消す
 clear :: AttackFx -> Effect Unit
 clear fx = do
+  Ref.read fx.shots >>= traverse_ removeParts
   Ref.write [] fx.shots
-  Ref.write true fx.blank
-  C.setShown fx.cv false
-  v <- Ref.read fx.view
-  C.clearRect v.ctx 0.0 0.0 v.w v.h
+
+removeParts :: Shot -> Effect Unit
+removeParts s = traverse_ D.remove (s.parts.head <> s.parts.trail <> s.parts.ring <> s.parts.beam)
+
+traverse_ :: forall a. (a -> Effect Unit) -> Array a -> Effect Unit
+traverse_ = flip for_
+
+-- | 弾の大きさ（送った段数で大きくなる）
+sizeOf :: Int -> Number
+sizeOf n = 7.0 + toNumber (min n 8) * 2.2
+
+-- | 部品を作る（出番まで見えないようにしておく）
+parts :: D.Element -> String -> Number -> Effect Parts
+parts layer style size = do
+  let
+    mk cls = do
+      e <- D.appendDiv layer cls
+      D.setStyle e "opacity" "0"
+      pure e
+    sized r e = D.setStyle e "width" (px (2.0 * r)) *> D.setStyle e "height" (px (2.0 * r)) *> pure e
+  -- 先に作ったものが下になるので、尾 → 玉 の順に作る
+  trail <- if style == "comet" then for (A.range 1 trailLen) \_ -> mk "dot" >>= sized size else pure []
+  head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * 1.8))
+  ring <- if style == "beam" then pure [] else A.singleton <$> mk "ring"
+  beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
+  pure { head, trail, ring, beam }
 
 -- | 送る。onHit は届いたときに呼ばれる
 send :: AttackFx -> String -> Rect -> Rect -> Int -> Effect Unit -> Effect Unit
@@ -91,13 +117,15 @@ send fx style from to n onHit = do
       -- 弧を描いて飛ぶよう、途中の点を横にずらす
       mid = { x: (a.x + b.x) / 2.0 + (b.y - a.y) * 0.25, y: (a.y + b.y) / 2.0 - abs (b.x - a.x) * 0.25 - 40.0 }
       count = if style == "orb" then min n 6 else 1
-      shot k =
+    new <- for (A.range 0 (count - 1)) \k -> do
+      ps <- parts fx.layer style (sizeOf n)
+      pure
         { style, a, b, mid, n, t: -(toNumber k) * 70.0, life: if style == "beam" then 420.0 else flyTime
-        , hit: if k == count - 1 then Just onHit else Nothing, trail: []
+        , hit: if k == count - 1 then Just onHit else Nothing, trail: [], parts: ps
         }
-    Ref.write (shots <> map shot (A.range 0 (count - 1))) fx.shots
+    Ref.write (shots <> new) fx.shots
 
--- | 時間を進める（届いたら onHit を呼ぶ）
+-- | 時間を進める（届いたら onHit を呼ぶ。終わった弾の部品は片づける）
 update :: AttackFx -> Number -> Effect Unit
 update fx dt = do
   shots <- Ref.read fx.shots
@@ -108,83 +136,84 @@ update fx dt = do
       Nothing -> false
     hits = A.mapMaybe (\s -> if arrived s then s.hit else Nothing) moved
     next = map (\s -> if arrived s then s { hit = Nothing } else s) moved
-  Ref.write (A.filter (\s -> s.t < s.life + 220.0) next) fx.shots
+    done s = s.t >= s.life + 220.0
+  traverse_ removeParts (A.filter done next)
+  Ref.write (A.filter (not <<< done) next) fx.shots
   sequence_ hits
 
-draw :: AttackFx -> Theme -> Effect Unit
-draw fx theme = do
-  shots0 <- Ref.read fx.shots
-  blank <- Ref.read fx.blank
-  unless (blank && A.null shots0) (drawShots fx theme)
-
-drawShots :: AttackFx -> Theme -> Effect Unit
-drawShots fx theme = do
-  v <- Ref.read fx.view
-  let c = v.ctx
-  C.clearRect c 0.0 0.0 v.w v.h
+-- | 部品を今の位置・濃さにする
+draw :: AttackFx -> Effect Unit
+draw fx = do
   shots <- Ref.read fx.shots
-  Ref.write (A.null shots) fx.blank
-  C.setShown fx.cv (not (A.null shots))
-  updated <- for shots \s ->
-    if s.t < 0.0 then pure s
-    else do
-      let
-        p = min 1.0 (s.t / s.life)
-        size = 7.0 + toNumber (min s.n 8) * 2.2
-      if s.style == "beam" then do
-        -- まっすぐな光線：一瞬で伸び、太さが増してから消える
-        let
-          grow = min 1.0 (s.t / 120.0)
-          fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - 120.0) / (s.life - 120.0))
-          x = s.a.x + (s.b.x - s.a.x) * grow
-          y = s.a.y + (s.b.y - s.a.y) * grow
-        C.lineCap c "round"
-        C.alpha c (0.45 * fade)
-        C.strokeStyle c theme.acc
-        C.lineWidth c (size * 1.6)
-        line c s.a x y
-        C.alpha c (0.95 * fade)
-        C.strokeStyle c "#fff"
-        C.lineWidth c (size * 0.45)
-        line c s.a x y
-        C.alpha c 1.0
-        pure s
-      else if s.t > s.life then do
-        -- 届いたあと：小さくはじける輪
-        let q = (s.t - s.life) / 220.0
-        C.alpha c (1.0 - q)
-        C.strokeStyle c theme.acc
-        C.lineWidth c (3.0 * (1.0 - q) + 1.0)
-        C.beginPath c
-        C.circle c s.b.x s.b.y (size * (1.0 + q * 2.5))
-        C.stroke c
-        C.alpha c 1.0
-        pure s
-      else do
-        let pt = bezier s.a s.mid s.b (ease p)
-        s' <-
-          if s.style == "comet" then do
-            -- 流れ星：通った跡が尾になる
-            let trail = A.takeEnd 16 (A.snoc s.trail pt)
-            forWithIndex_ trail \i q -> do
-              let k = toNumber (i + 1) / toNumber (A.length trail)
-              C.alpha c (k * 0.6)
-              C.fillStyle c theme.acc
-              C.beginPath c
-              C.circle c q.x q.y (size * k)
-              C.fill c
-            C.alpha c 1.0
-            pure s { trail = trail }
-          else pure s
-        glow c pt.x pt.y size theme.acc
-        pure s'
-  -- 流れ星の尾を覚えておく（描いている間に増えた弾は残す）
+  updated <- for shots \s -> if s.t < 0.0 then pure s else showShot s
+  -- 流れ星の尾を覚えておく（動かしている間に増えた弾は残す）
   Ref.modify_ (\now -> updated <> A.drop (A.length updated) now) fx.shots
-  where
-  for xs f = A.foldM (\acc x -> A.snoc acc <$> f x) [] xs
 
-line :: C.Ctx -> P -> Number -> Number -> Effect Unit
-line c a x y = C.beginPath c *> C.moveTo c a.x a.y *> C.lineTo c x y *> C.stroke c
+showShot :: Shot -> Effect Shot
+showShot s
+  | s.style == "beam" = do
+      -- まっすぐな光線：一瞬で伸び、太さが増してから消える
+      let
+        size = sizeOf s.n
+        grow = min 1.0 (s.t / 120.0)
+        fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - 120.0) / (s.life - 120.0))
+        x = s.a.x + (s.b.x - s.a.x) * grow
+        y = s.a.y + (s.b.y - s.a.y) * grow
+      forWithIndex_ s.parts.beam \i e ->
+        if i == 0 then line e s.a x y (size * 1.6) (0.45 * fade) else line e s.a x y (size * 0.45) (0.95 * fade)
+      pure s
+  | s.t > s.life = do
+      -- 届いたあと：小さくはじける輪
+      let
+        q = (s.t - s.life) / 220.0
+        bw = 3.0 * (1.0 - q) + 1.0
+        r = sizeOf s.n * (1.0 + q * 2.5) + bw / 2.0
+      traverse_ hide (s.parts.head <> s.parts.trail)
+      for_ s.parts.ring \e -> do
+        D.setStyle e "width" (px (2.0 * r))
+        D.setStyle e "height" (px (2.0 * r))
+        D.setStyle e "borderWidth" (px bw)
+        D.setStyle e "transform" (translate (s.b.x - r) (s.b.y - r))
+        D.setStyle e "opacity" (show (1.0 - q))
+      pure s
+  | otherwise = do
+      let
+        size = sizeOf s.n
+        pt = bezier s.a s.mid s.b (ease (min 1.0 (s.t / s.life)))
+        trail = if s.style == "comet" then A.takeEnd trailLen (A.snoc s.trail pt) else []
+        len = toNumber (A.length trail)
+      -- 流れ星：通った跡が尾になる（新しい点ほど大きく濃い）
+      forWithIndex_ s.parts.trail \i e -> case A.index trail i of
+        Just q -> do
+          let k = toNumber (i + 1) / len
+          D.setStyle e "transform" (translate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
+          D.setStyle e "opacity" (show (k * 0.6))
+        Nothing -> hide e
+      for_ s.parts.head \e -> do
+        D.setStyle e "transform" (translate (pt.x - size * 1.8) (pt.y - size * 1.8))
+        D.setStyle e "opacity" "1"
+      pure s { trail = trail }
+
+-- | a から (x, y) への線（端は丸い）。太さ w、濃さ alpha
+line :: D.Element -> P -> Number -> Number -> Number -> Number -> Effect Unit
+line e a x y w alpha = do
+  let
+    dx = x - a.x
+    dy = y - a.y
+  D.setStyle e "width" (px (sqrt (dx * dx + dy * dy) + w))
+  D.setStyle e "height" (px w)
+  D.setStyle e "transformOrigin" (px (w / 2.0) <> " " <> px (w / 2.0))
+  D.setStyle e "transform" (translate (a.x - w / 2.0) (a.y - w / 2.0) <> " rotate(" <> show (atan2 dy dx) <> "rad)")
+  D.setStyle e "opacity" (show alpha)
+
+hide :: D.Element -> Effect Unit
+hide e = D.setStyle e "opacity" "0"
+
+px :: Number -> String
+px n = show n <> "px"
+
+translate :: Number -> Number -> String
+translate x y = "translate(" <> px x <> "," <> px y <> ")"
 
 ease :: Number -> Number
 ease p = 1.0 - pow (1.0 - p) 3.0
@@ -195,15 +224,3 @@ bezier a m b t =
     u = 1.0 - t
   in
     { x: u * u * a.x + 2.0 * u * t * m.x + t * t * b.x, y: u * u * a.y + 2.0 * u * t * m.y + t * t * b.y }
-
-glow :: C.Ctx -> Number -> Number -> Number -> String -> Effect Unit
-glow c x y r color = do
-  g <- C.radialGradient c x y 0.0 x y (r * 1.8)
-  C.addStop g 0.0 "#fff"
-  C.addStop g 0.35 color
-  C.addStop g 1.0 "rgba(255,255,255,0)"
-  C.fillGradient c g
-  C.beginPath c
-  C.circle c x y (r * 1.8)
-  C.fill c
-

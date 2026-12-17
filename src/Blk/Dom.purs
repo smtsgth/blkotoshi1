@@ -32,6 +32,8 @@ foreign import getText :: Element -> Effect String
 foreign import setHtml :: Element -> String -> Effect Unit
 foreign import appendHtml :: Element -> String -> Effect Unit
 foreign import remove :: Element -> Effect Unit
+-- | 子の div（class つき）を足して返す
+foreign import appendDiv :: Element -> String -> Effect Element
 foreign import setHidden :: Element -> Boolean -> Effect Unit
 foreign import getHidden :: Element -> Effect Boolean
 foreign import toggleClass :: Element -> String -> Boolean -> Effect Unit

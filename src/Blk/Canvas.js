@@ -47,8 +47,6 @@ export const sizeCanvasImpl = (cv, w, h, opaque, d) => {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   return ctx;
 };
-// 画面に重ねるキャンバスを、描くものがないときは隠す（隠しておけば重ね合わせの手間がかからない）
-export const setShownImpl = (cv, shown) => { cv.style.visibility = shown ? 'visible' : 'hidden'; };
 
 // 画面に出さない小さなキャンバス（ブロック1マスの絵を作り置きするため）。s は表示の大きさ、d は画素の倍率
 export const spriteImpl = (s, d) => {
@@ -59,15 +57,6 @@ export const spriteImpl = (s, d) => {
   return { img, ctx };
 };
 export const lineCapImpl = (c, s) => { c.lineCap = s; };
-// 画面全体に重ねるキャンバスを、窓の大きさに合わせる
-export const fitWindowImpl = (cv, d) => {
-  const w = window.innerWidth, h = window.innerHeight;
-  cv.width = Math.round(w * d);
-  cv.height = Math.round(h * d);
-  const ctx = cv.getContext('2d');
-  ctx.setTransform(d, 0, 0, d, 0, 0);
-  return { ctx, w, h };
-};
 // 画面に出さないキャンバス（盤面の止まっている部分を作り置きするため）。sizeCanvas と同じ画素の並びにする
 export const layerImpl = (w, h, d) => {
   const img = document.createElement('canvas');

@@ -61,7 +61,6 @@ foreign import textAlignImpl :: EffectFn2 Ctx String Unit
 foreign import textBaselineImpl :: EffectFn2 Ctx String Unit
 foreign import devicePixelRatio :: Effect Number
 foreign import sizeCanvasImpl :: EffectFn5 Canvas Number Number Boolean Number Ctx
-foreign import setShownImpl :: EffectFn2 Canvas Boolean Unit
 foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
 
 -- ===== PureScript から使う形 =====
@@ -174,9 +173,6 @@ sizeCanvas cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h false
 sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
 sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 
--- | 見せる・隠す
-setShown :: Canvas -> Boolean -> Effect Unit
-setShown = runEffectFn2 setShownImpl
 
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
@@ -186,14 +182,10 @@ roundedFont :: Number -> String
 roundedFont px = "800 " <> show px <> "px \"M PLUS Rounded 1c\", system-ui, sans-serif"
 
 foreign import lineCapImpl :: EffectFn2 Ctx String Unit
-foreign import fitWindowImpl :: EffectFn2 Canvas Number { ctx :: Ctx, w :: Number, h :: Number }
 
 lineCap :: Ctx -> String -> Effect Unit
 lineCap = runEffectFn2 lineCapImpl
 
--- | 画面全体に重ねるキャンバスを、窓の大きさに合わせる
-fitWindow :: Canvas -> Effect { ctx :: Ctx, w :: Number, h :: Number }
-fitWindow cv = pixelRatio >>= runEffectFn2 fitWindowImpl cv
 
 foreign import layerImpl :: EffectFn3 Number Number Number { img :: Image, ctx :: Ctx }
 foreign import pasteImpl :: EffectFn2 Ctx Image Unit
