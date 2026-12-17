@@ -23,14 +23,17 @@ module Blk.AIControl
   , update
   , stop
   , request
+  , died
   ) where
 
 import Prelude
 
 import Blk.AI as AI
+import Blk.Bits as Bits
 import Blk.Dom as D
 import Blk.Engine (Game)
 import Blk.Engine as E
+import Blk.Net as N
 import Blk.Perf as Perf
 import Data.Array as A
 import Data.Foldable (all, for_)
@@ -43,7 +46,7 @@ import Effect.Ref as Ref
 -- | 調整できる値（端末に「blk-ais」として保存する形と同じ）
 type AIParams =
   { step :: Number, think :: Number, noise :: Number, depth :: Number, width :: Number
-  , useHold :: Boolean, drop :: Boolean
+  , useHold :: Boolean, drop :: Boolean, useNet :: Boolean
   , wHeight :: Number, wLines :: Number, wTetris :: Number, wPenta :: Number, wHoles :: Number, wBump :: Number
   }
 
@@ -67,6 +70,7 @@ params =
   , slider "width" "先読みの幅" 1.0 32.0 1.0 "" "1手ごとに残す候補の数。大きいほど強いが計算が重くなる。先読みを深くするときは幅も大きくしないと、かえって弱くなることがある" "" _.width (\v c -> c { width = v })
   , { key: "useHold", label: "HOLDを使う", hint: "HOLDしたほうが良い形になるときはHOLDする（HOLDありのルールのとき）", group: "", kind: Toggle { get: _.useHold, set: \v c -> c { useHold = v } } }
   , { key: "drop", label: "最後は一気に落とす", hint: "オフだと1段ずつ下ろす", group: "", kind: Toggle { get: _.drop, set: \v c -> c { drop = v } } }
+  , { key: "useNet", label: "ニューラルネットで評価", hint: "盤面の良さをニューラルネット（学習した重み）で決める。オンのとき、下の「置き方の好み」は使わない。学習はメニューの「ニューラルCPUの学習」で", group: "", kind: Toggle { get: _.useNet, set: \v c -> c { useNet = v } } }
   , slider "wHeight" "高く積むのを嫌う" 0.0 1.5 0.01 "" "盤面全体の高さへの減点" g _.wHeight (\v c -> c { wHeight = v })
   , slider "wLines" "ライン消しを狙う" 0.0 1.5 0.01 "" "消したライン数への加点" g _.wLines (\v c -> c { wLines = v })
   , slider "wTetris" "4行消しを狙う" 0.0 15.0 0.5 "" "4行まとめて消すと加点。大きいほど1列あけて積み、4行消しを狙う" g _.wTetris (\v c -> c { wTetris = v })
@@ -89,7 +93,7 @@ pentaBonus = { easy: 0.0, normal: 2.0, hard: 6.0, max: 12.0 }
 
 base :: AIParams
 base =
-  { step: 170.0, think: 170.0, noise: 0.15, depth: 0.0, width: 4.0, useHold: true, drop: true
+  { step: 170.0, think: 170.0, noise: 0.15, depth: 0.0, width: 4.0, useHold: true, drop: true, useNet: false
   , wHeight: 0.51, wLines: 0.76, wHoles: 0.36, wBump: 0.18, wTetris: 0.0, wPenta: 0.0
   }
 
@@ -99,6 +103,7 @@ presets =
   , { id: "normal", name: "ふつう", cfg: base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal } }
   , { id: "hard", name: "つよい", cfg: base { step = 50.0, think = 40.0, noise = 0.0, depth = 2.0, width = 6.0, wTetris = tetrisBonus.hard, wPenta = pentaBonus.hard } }
   , { id: "max", name: "さいきょう", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 6.0, width = 8.0, wTetris = tetrisBonus.max, wPenta = pentaBonus.max } }
+  , { id: "neural", name: "ニューラル", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 3.0, width = 6.0, useNet = true } }
   ]
 
 makeConfig :: String -> AIParams
@@ -138,7 +143,8 @@ foreign import terminate :: Worker -> Effect Unit
 -- | waitSince：画面側で考える場合の順番待ち（公平に回すため）
 type CtlState =
   { forId :: Int, asked :: Int, askedAt :: Number, plan :: Maybe { r :: Int, x :: Int }
-  , t :: Number, steps :: Int, waitSince :: Number }
+  , t :: Number, steps :: Int, waitSince :: Number
+  , prev :: Maybe (Array Number) } -- prev：遊びながら学習するとき、前に置いたあとの盤面の特徴
 
 -- | cfg はそのつど読むので、プレイ中に設定を変えてもすぐ反映される
 type Ctl = { h :: Handle, cfg :: Effect AIParams, worker :: Ref.Ref (Maybe Worker), st :: Ref.Ref CtlState }
@@ -146,7 +152,7 @@ type Ctl = { h :: Handle, cfg :: Effect AIParams, worker :: Ref.Ref (Maybe Worke
 -- | AI を1人ぶん作る。useWorker なら専用のワーカーで考える（作れなければ画面側で考える）
 newCtl :: Handle -> Effect AIParams -> Boolean -> Effect Ctl
 newCtl h cfg useWorker = do
-  st <- Ref.new { forId: -1, asked: -1, askedAt: 0.0, plan: Nothing, t: 0.0, steps: 0, waitSince: 0.0 }
+  st <- Ref.new { forId: -1, asked: -1, askedAt: 0.0, plan: Nothing, t: 0.0, steps: 0, waitSince: 0.0, prev: Nothing }
   w <- if useWorker then toMaybe <$> newWorker else pure Nothing
   worker <- Ref.new w
   let ctl = { h, cfg, worker, st }
@@ -168,8 +174,8 @@ needsPlan ctl = do
   pure (not g.over && s.forId /= g.pieceId && s.asked /= g.pieceId)
 
 -- | 考えてもらうときに渡すもの
-request :: Game -> AIParams -> AI.Request
-request g c =
+request :: Maybe N.Weights -> Game -> AIParams -> AI.Request
+request net g c =
   let
     hp = E.holdPreview g
     alt = if c.useHold && g.cfg.holdCount > 0 && g.canHold && hp.kind /= "" then Just (A.cons hp.kind hp.rest) else Nothing
@@ -185,12 +191,12 @@ request g c =
       "pento" -> 0.0
       _ -> 1.0
   in
-    { bits: AI.toBits g.board
+    { bits: Bits.toBits g.board
     , queue: A.cons g.piece.kind g.queue
     , alt: toNullable alt
     , cfg:
         { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
-        , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk }
+        , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk, net: toNullable net }
     , cols: g.cfg.cols
     , rows: g.cfg.rows
     }
@@ -205,9 +211,40 @@ receive ctl id res = do
     if res.hold && g.canHold then void ctl.h.hold -- HOLDして、次のブロックで考え直す
     else do
       c <- ctl.cfg
+      learnFrom ctl c res
       now <- D.perfNow
       -- 考えるのにかかった時間は「考える時間」に含める
       Ref.modify_ (\s -> s { forId = id, plan = (\p -> { r: p.r, x: p.x }) <$> toMaybe res.plan, steps = 0, t = c.step - c.think + (now - s.askedAt) }) ctl.st
+
+-- | 遊びながらの学習：置いたあとの盤面の価値を、前の盤面の価値の目標にする（Blk.Train と同じ TD 学習）
+learnFrom :: Ctl -> AIParams -> AI.Result -> Effect Unit
+learnFrom ctl c res = do
+  on <- Ref.read N.learnOn
+  when (on && c.useNet) do
+    case toMaybe res.plan >>= \p -> toMaybe p.feat <#> \f -> { f, rew: p.rew } of
+      Just next -> do
+        w <- N.current
+        s <- Ref.read ctl.st
+        for_ s.prev \pf -> do
+          void (N.learn w pf (next.rew + N.gamma * N.value w next.f) onlineRate)
+          Ref.modify_ (_ + 1) N.updates
+        Ref.modify_ (_ { prev = Just next.f }) ctl.st
+      Nothing -> pure unit
+
+-- | 遊びながら学習するときの学習の細かさ（自己対戦より小さく、動きが急に変わらないように）
+onlineRate :: Number
+onlineRate = 0.0007
+
+-- | この人のゲームが終わった（負けた）。前の盤面の価値を「ゲームオーバー」に近づける
+died :: Ctl -> Effect Unit
+died ctl = do
+  on <- Ref.read N.learnOn
+  s <- Ref.read ctl.st
+  for_ s.prev \pf -> when on do
+    w <- N.current
+    void (N.learn w pf N.deathValue onlineRate)
+    Ref.modify_ (_ + 1) N.updates
+  Ref.modify_ (_ { prev = Nothing }) ctl.st
 
 -- | 時間を進める。canThink=false（画面側で考える場合の順番待ち）のときは、次のフレームに回す
 update :: Ctl -> Number -> Boolean -> Effect Unit
@@ -223,11 +260,12 @@ update ctl dt canThink = do
           let id = g.pieceId
           now <- D.perfNow
           Ref.modify_ (_ { askedAt = now }) ctl.st
+          net <- if c.useNet then Just <$> N.current else pure Nothing
           w <- Ref.read ctl.worker
           case w of
             Just wk -> do
               Ref.modify_ (_ { asked = id }) ctl.st
-              postAsk wk id (request g c)
+              postAsk wk id (request net g c)
               pure false
             Nothing
               | not canThink -> do
@@ -235,7 +273,7 @@ update ctl dt canThink = do
                   pure false
               | otherwise -> do
                   Ref.modify_ (_ { waitSince = 0.0 }) ctl.st
-                  AI.decide (request g c) >>= receive ctl id
+                  AI.decide (request net g c) >>= receive ctl id
                   g' <- ctl.h.game
                   s' <- Ref.read ctl.st
                   if s'.forId /= g'.pieceId then pure false

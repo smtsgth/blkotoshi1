@@ -1,0 +1,218 @@
+-- | ニューラルネットの学習用の自己対戦。画面には何も描かず、盤面をビットの並びで持って、
+-- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
+-- | 2人が同じ重みで対戦し、消したラインで相手におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
+-- | 1人だけで積み上げる練習もできる。重みは配列のままその場で書き換える
+module Blk.Train
+  ( Config
+  , defaultConfig
+  , GameStat
+  , playGame
+  , Bench
+  , benchmark
+  ) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (foldM, foldl, sum)
+import Data.Int (floor, round, toNumber)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Tuple (Tuple(..))
+import Effect (Effect)
+import Effect.Random (random, randomInt)
+import Blk.Bits (Env, Place, mkEnv, placements, riseGarbage)
+import Blk.Engine (attackTable)
+import Blk.Net (Weights)
+import Blk.Net as N
+import Blk.Shapes (pento, tetro)
+
+-- | pieces：出てくるブロック（tetro／mix／pento。any ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
+-- | versus：2人で対戦する（false なら1人で積み上げる）、delay：おじゃまがせり上がれるまでの手数
+-- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
+type Config =
+  { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
+  , versus :: Boolean, delay :: Int, comboRate :: Number
+  , lr :: Number, eps :: Number, maxPieces :: Int
+  }
+
+defaultConfig :: Config
+defaultConfig =
+  { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
+  , versus: true, delay: 2, comboRate: 1.0
+  , lr: 0.002, eps: 0.05, maxPieces: 400
+  }
+
+type Garb = { n :: Int, age :: Int }
+
+type Side =
+  { bits :: Array Int, bag :: Array String, incoming :: Array Garb, combo :: Int
+  , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
+
+newSide :: Env -> Side
+newSide env = { bits: A.replicate env.rows 0, bag: [], incoming: [], combo: 0, prev: Nothing, alive: true, lines: 0, moves: 0 }
+
+-- ===== ブロックの袋 =====
+
+shuffle :: forall a. Array a -> Effect (Array a)
+shuffle xs = do
+  keyed <- foldM (\acc x -> random <#> \u -> A.snoc acc (Tuple u x)) [] xs
+  pure (map (\(Tuple _ x) -> x) (A.sortBy (\(Tuple a _) (Tuple b _) -> compare a b) keyed))
+
+-- 1袋ぶん（エンジンと同じ：4マスは7個、5マスは18個、混ぜるときは20個のうち割合ぶんを5マス）
+newBag :: Config -> Effect (Array String)
+newBag c = case c.pieces of
+  "pento" -> shuffle pento
+  "mix" -> do
+    let n5 = round (20.0 * c.pentoRatio)
+    a <- shuffle (pento <> pento)
+    b <- shuffle (tetro <> tetro <> tetro)
+    shuffle (A.take n5 a <> A.take (20 - n5) b)
+  _ -> shuffle tetro
+
+takePiece :: Config -> Side -> Effect { kind :: String, side :: Side }
+takePiece c s = do
+  bag <- if A.null s.bag then newBag c else pure s.bag
+  case A.uncons bag of
+    Just { head, tail } -> pure { kind: head, side: s { bag = tail } }
+    Nothing -> pure { kind: "I", side: s { bag = [] } }
+
+-- ===== 攻撃とおじゃま =====
+
+attackOf :: Config -> Int -> Int -> Int
+attackOf c cleared combo =
+  if cleared <= 0 then 0
+  else fromMaybe 0 (A.index attackTable (min cleared 5)) + floor (c.comboRate * toNumber (combo - 1) + 1.0e-9)
+
+-- 攻撃で、溜まったおじゃまを古い順に打ち消す。残りの攻撃を返す
+offsetBy :: Int -> Array Garb -> { left :: Int, incoming :: Array Garb }
+offsetBy a xs = case A.uncons xs of
+  Just { head, tail } | a > 0 ->
+    let k = min a head.n
+    in if head.n - k == 0 then offsetBy (a - k) tail else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
+  _ -> { left: a, incoming: xs }
+
+pendingOf :: Array Garb -> Int
+pendingOf = foldl (\t g -> t + g.n) 0
+
+-- せり上がれるおじゃまを、古い順に8段まで取り出す
+takeReady :: Int -> Array Garb -> { n :: Int, rest :: Array Garb }
+takeReady delay xs = go 0 xs
+  where
+  go m ys = case A.uncons ys of
+    Just { head, tail } | m < 8 && head.age >= delay ->
+      let k = min (8 - m) head.n
+      in if head.n - k == 0 then go (m + k) tail else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
+    _ -> { n: m, rest: ys }
+
+-- ===== 1手 =====
+
+type Cand = { p :: Place, atk :: Int, f :: Array Number, q :: Number }
+
+-- | 1手：置き場所を選んで、前の盤面の価値を学習する。戻り値は（自分、相手に送る段数、学習した誤差の大きさ）
+move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int, err :: Number }
+move c env w s0 = do
+  t <- takePiece c s0
+  let
+    s = t.side
+    cands0 = placements env s.bits t.kind
+    pend = pendingOf s.incoming
+    cands = map
+      ( \p ->
+          let
+            combo' = if p.cleared > 0 then s.combo + 1 else 0
+            atk = attackOf c p.cleared combo'
+            pendAfter = max 0 (pend - atk)
+            f = N.features env p.b pendAfter
+          in
+            { p, atk, f, q: N.moveReward p.cleared atk + N.gamma * N.value w f }
+      )
+      cands0
+  if A.null cands then do
+    -- 置ける場所がない：前の盤面は負けにつながった
+    e <- learnPrev s N.deathValue
+    pure { me: s { alive = false }, send: 0, err: e }
+  else do
+    let
+      best = foldl (\b x -> if x.q > b.q then x else b) (fromMaybe (unsafeHead cands) (A.head cands)) cands
+    e <- learnPrev s best.q
+    -- ときどきランダムに置く（いろいろな盤面を経験するため）
+    u <- random
+    chosen <- if u < c.eps then (\i -> fromMaybe best (A.index cands i)) <$> randomInt 0 (A.length cands - 1) else pure best
+    let
+      combo' = if chosen.p.cleared > 0 then s.combo + 1 else 0
+      cancel = offsetBy chosen.atk s.incoming
+      ready = takeReady c.delay cancel.incoming
+    -- 消せなかったときは、せり上がれるおじゃまがせり上がる
+    rising <-
+      if chosen.p.cleared == 0 && ready.n > 0 then do
+        hole <- randomInt 0 (c.cols - 1)
+        pure (Tuple ready.n (riseGarbage env chosen.p.b ready.n hole))
+      else pure (Tuple 0 (Just chosen.p.b))
+    let
+      incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
+      base = s { combo = combo', incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f }
+    case rising of
+      Tuple _ Nothing -> do
+        -- せり上がりで積み上がりきった
+        e2 <- learnPrev base N.deathValue
+        pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left, err: e + e2 }
+      Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left, err: e }
+  where
+  unsafeHead xs = case A.head xs of
+    Just x -> x
+    Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0 }
+  learnPrev s target = case s.prev of
+    Just pf -> abs' <$> N.learn w pf target c.lr
+    Nothing -> pure 0.0
+  abs' x = if x < 0.0 then -x else x
+
+-- | 1回の対戦（1人なら積み上げ）の結果
+type GameStat = { moves :: Int, lines :: Int, winner :: Int, err :: Number }
+
+-- | 1ゲーム遊んで学習する。winner：1か2が勝ち、0は引き分け（手数の上限）か1人用
+playGame :: Config -> Weights -> Effect GameStat
+playGame c0 w = do
+  c <- resolve c0
+  let env = mkEnv c.cols c.rows
+  loop c env (newSide env) (newSide env) 0.0 0
+  where
+  loop c env a b err n
+    | n >= c.maxPieces * (if c.versus then 2 else 1) = pure { moves: a.moves, lines: a.lines, winner: 0, err: err / toNumber (max 1 n) }
+    | otherwise = do
+        -- A の手、B の手を交互に
+        ra <- move c env w a
+        let
+          a1 = ra.me
+          b1 = b { incoming = if ra.send > 0 && c.versus then A.snoc b.incoming { n: ra.send, age: 0 } else b.incoming }
+        if not a1.alive then pure { moves: a1.moves, lines: a1.lines, winner: if c.versus then 2 else 0, err: err / toNumber (max 1 n) }
+        else if not c.versus then loop c env a1 b1 (err + ra.err) (n + 1)
+        else do
+          rb <- move c env w b1
+          let
+            b2 = rb.me
+            a2 = a1 { incoming = if rb.send > 0 then A.snoc a1.incoming { n: rb.send, age: 0 } else a1.incoming }
+          if not b2.alive then pure { moves: a2.moves, lines: a2.lines + b2.lines, winner: 1, err: err / toNumber (max 1 n) }
+          else loop c env a2 b2 (err + ra.err + rb.err) (n + 2)
+
+-- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
+resolve :: Config -> Effect Config
+resolve c
+  | c.pieces == "any" = do
+      i <- randomInt 0 2
+      r <- randomInt 2 8
+      pure c { pieces = fromMaybe "tetro" (A.index [ "tetro", "mix", "pento" ] i), pentoRatio = toNumber r / 10.0 }
+  | otherwise = pure c
+
+-- ===== 腕前の測定 =====
+
+type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived :: Number }
+
+-- | 学習なし・ランダムなし・おじゃまなしで1人で積み上げて、平均の消したライン数と手数を測る
+benchmark :: Config -> Weights -> Int -> Effect Bench
+benchmark c0 w games = do
+  let c = c0 { eps = 0.0, lr = 0.0, versus = false, maxPieces = c0.maxPieces }
+  rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
+  let
+    n = toNumber games
+    surv = toNumber (A.length (A.filter (\r -> r.moves >= c.maxPieces) rs)) / n
+  pure { games, avgLines: toNumber (sum (map _.lines rs)) / n, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: surv }

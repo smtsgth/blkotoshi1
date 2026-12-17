@@ -14,6 +14,9 @@ import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Size, Step)
 import Blk.Engine as E
 import Blk.Input as Input
+import Blk.Settings (GarbageRule, Settings, garbageRules, getB, getI, getN, loadAIs, loadSettings, modeOf, ruleNow, targetOf)
+import Blk.Util (attrBool, closestN, dataOf, el, fixed2, idx, intOf, jsNum, numOf, px, upTo)
+import Blk.Learn as Learn
 import Blk.Perf as Perf
 import Blk.Look as Look
 import Blk.Render as R
@@ -32,7 +35,6 @@ import Data.Int.Bits ((.|.))
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
 import Data.Nullable (toMaybe, toNullable)
 import Data.Number as N
-import Data.Number.Format (fixed, toStringWith)
 import Data.String as Str
 import Data.Traversable (for)
 import Data.Tuple.Nested ((/\))
@@ -44,9 +46,6 @@ import Effect.Ref as Ref
 import Foreign.Object as O
 
 -- ===== 調整できる値 =====
-
-maxPlayers :: Int
-maxPlayers = 4
 
 -- | 1フレームで AI が考えてよい時間(ms)。超えたら次のフレームに回す
 aiBudget :: Number
@@ -73,39 +72,11 @@ calloutUnits = 8.2
 firefoxMaxRatio :: Number
 firefoxMaxRatio = 2.0
 
--- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
--- | （key は保存のキー、id は画面の部品の名前の頭、fine は −／＋ボタン1回ぶん）
-type GarbageRule =
-  { key :: String, id :: String, label :: String, aria :: String
-  , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String
-  , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
-  }
-
-garbageRules :: Array GarbageRule
-garbageRules =
-  [ { key: "garbageDelay", id: "delay", label: "遅れ", aria: "おじゃまの遅れ"
-    , lo: 0.0, hi: 5000.0, step: 10.0, fine: 10.0, fineName: "0.01秒"
-    , get: _.garbageDelay, set: \v s -> s { garbageDelay = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
-    }
-  , { key: "comboRate", id: "combo", label: "連続の倍率", aria: "連続消去の倍率"
-    , lo: 0.0, hi: 3.0, step: 0.01, fine: 0.01, fineName: "0.01"
-    , get: _.comboRate, set: \v s -> s { comboRate = v }, fmt: \v -> "×" <> fixed2 v
-    }
-  ]
-
 -- | 消した行数ごとの振動
 buzz :: Array (Array Int)
 buzz = [ [ 0 ], [ 15 ], [ 30 ], [ 30, 40, 30 ], [ 40, 50, 40, 50, 90 ] ]
 
 -- ===== 状態 =====
-
--- | メニューの設定（端末に「blk-」のキーで1つずつ保存する）
-type Settings =
-  { count :: Int, mode :: String, sprintLines :: Int, ultraMin :: Int
-  , next :: Int, hold :: Int, pieces :: String, pentoRatio :: Int, pentoColor :: Boolean, skin5 :: String
-  , garbageDelay :: Number, comboRate :: Number, cols :: Int, rows :: Int, p1 :: String
-  , theme :: String, bg :: String, skin :: String, attackFx :: String
-  }
 
 -- | 音の設定（soft：効果音のやわらかさ 0〜1）
 type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String }
@@ -155,124 +126,7 @@ type App =
   , vis :: Ref { winH :: Number, top :: Number, h :: Number }
   }
 
--- ===== 小さな道具 =====
-
-el :: String -> Effect D.Element
-el = D.byId
-
--- | 数を JavaScript と同じ書き方で（16.0 ではなく 16）
-jsNum :: Number -> String
-jsNum n = let s = show n in fromMaybe s (Str.stripSuffix (Str.Pattern ".0") s)
-
-px :: Number -> String
-px n = jsNum n <> "px"
-
-fixed2 :: Number -> String
-fixed2 = toStringWith (fixed 2)
-
-idx :: forall a. Array a -> Int -> Maybe a
-idx = A.index
-
-upTo :: Int -> Int -> Array Int
-upTo a b = if b < a then [] else A.range a b
-
-attrBool :: Boolean -> String
-attrBool b = if b then "true" else "false"
-
--- ===== 端末に保存 =====
-
-getN :: String -> Number -> Effect Number
-getN k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asNumber)
-
-getI :: String -> Int -> Effect Int
-getI k d = getN k (toNumber d) <#> \n -> floor (n + 0.5)
-
-getS :: String -> String -> Effect String
-getS k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asString)
-
-getB :: String -> Boolean -> Effect Boolean
-getB k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asBool)
-
--- | AI 設定は4人分を持つ（P1 が AI のときは0番を使う）
-loadAIs :: Effect (Array AIParams)
-loadAIs = do
-  saved <- D.storeGet "ais"
-  let arr = fromMaybe [] (saved >>= D.asArray)
-  pure $ map (one <<< idx arr) (upTo 0 (maxPlayers - 1))
-  where
-  has raw k = isJust (D.field raw k)
-  one Nothing = AC.makeConfig "normal"
-  one (Just raw) =
-    let
-      cfg0 = D.mergeTyped (AC.makeConfig "normal") (Just raw)
-      -- 旧版の「先読みオン・オフ」を手数に置き換える
-      cfg1 = case D.field raw "look" >>= D.asBool of
-        Just look | not (has raw "depth") -> cfg0 { depth = if look then 1.0 else 0.0 }
-        _ -> cfg0
-      -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
-      added = A.filter (not <<< has raw) [ "wTetris", "wPenta" ]
-      same p a b = case p.kind of
-        Slider s -> s.get a == s.get b
-        Toggle t -> t.get a == t.get b
-      match = A.find (\pr -> all (\p -> A.elem p.key added || same p pr.cfg cfg1) AC.params) AC.presets
-      fill c k = case k of
-        "wTetris" -> c { wTetris = maybe 0.0 (_.cfg.wTetris) match }
-        _ -> c { wPenta = maybe 0.0 (_.cfg.wPenta) match }
-    in
-      A.foldl fill cfg1 added
-  maybe d f = case _ of
-    Nothing -> d
-    Just x -> f x
-
-loadSettings :: Effect Settings
-loadSettings = do
-  count <- getI "count" 2
-  mode0 <- getS "mode" "endless"
-  sprint0 <- getI "sprintLines" (modeDef "sprint")
-  ultra0 <- getI "ultraMin" (modeDef "ultra")
-  next <- getI "next" 1
-  hold <- getI "hold" 1
-  pieces <- getS "pieces" "tetro"
-  pentoRatio <- getI "pentoRatio" 50
-  pentoColor <- getB "pentoColor" true
-  skin5 <- getS "skin5" "retro"
-  garbageDelay <- getN "garbageDelay" 0.0
-  comboRate <- getN "comboRate" 0.5
-  cols <- getI "cols" 10
-  rows <- getI "rows" 20
-  p1 <- getS "p1" "human"
-  theme <- getS "theme" "soda"
-  bg <- getS "bg" "plain"
-  skin <- getS "skin" "gloss"
-  attackFx <- getS "attackFx" "orb"
-  -- 古い保存データや、表に無い値になっていたら初期値に戻す
-  let
-    mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else "endless"
-    sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
-    ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
-  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, cols, rows, p1, theme, bg, skin, attackFx }
-
-modeOf :: String -> S.Mode
-modeOf id = fromMaybe { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "" } (A.find (\m -> m.id == id) S.modes)
-
-modeDef :: String -> Int
-modeDef = _.def <<< modeOf
-
-modeTargets :: String -> Array Int
-modeTargets = _.targets <<< modeOf
-
 -- ===== いまの様子 =====
-
--- | いま選んでいる一人用モードの目標（エンドレスは 0）
-targetOf :: Settings -> String -> Int
-targetOf s = case _ of
-  "sprint" -> s.sprintLines
-  "ultra" -> s.ultraMin
-  _ -> 0
-
--- | ルール（記録を分ける単位）。5マスの棒（幅5）が入るよう、5マスを使うときは幅を5以上にする
-ruleNow :: Settings -> Rule
-ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max 5 s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
 
 aiCfg :: App -> Int -> Effect AIParams
 aiCfg app i = Ref.read app.ais <#> \a -> fromMaybe (AC.makeConfig "normal") (idx a i)
@@ -1034,6 +888,7 @@ loop app now = do
     for_ out \p -> do
       Ref.write (Just (A.length alive - A.length out + 1)) p.rank
       unless p.human (sfx app "out")
+      Ref.read p.ai >>= for_ <@> AC.died
     left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
     p0 <- D.perfNow
     -- 試し（?half）：描くのを2フレームに1回にする
@@ -1093,6 +948,7 @@ saveStats app = Ref.read app.stats >>= D.storeSet "stats"
 finish :: App -> Boolean -> Effect Unit
 finish app done = do
   Ref.write false app.running
+  Learn.finished
   ps <- Ref.read app.players
   let n = A.length ps
   left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
@@ -1533,26 +1389,12 @@ fitAppHeight app = do
 
 -- ===== 起動 =====
 
--- | ボタンの data-○○ を読む（無ければ Nothing）
-dataOf :: D.Element -> String -> Effect (Maybe String)
-dataOf e k = D.getData e k <#> \v -> case toMaybe v of
-  Just "" -> Nothing
-  x -> x
-
-numOf :: String -> Number
-numOf s = fromMaybe 0.0 (N.fromString s)
-
-intOf :: String -> Int
-intOf s = floor (numOf s)
-
-closestN :: D.Element -> String -> Effect (Maybe D.Element)
-closestN e sel = toMaybe <$> D.closest e sel
-
 main :: Effect Unit
 main = do
   ua <- D.userAgent
   when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio *> Perf.setBitmap true)
   Perf.init -- ?perf で計測表示、?dpr=数 で倍率の上限
+  Learn.init -- ニューラルネットの重み（保存してあるもの）を読む
   getB "perf" false >>= \on -> unless (not on) (Perf.setShown true)
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
@@ -1655,6 +1497,7 @@ main = do
       atk <- d "atk"
       fx <- d "fx"
       perf <- d "perf"
+      learn <- d "learn"
       let
         restart = whenIdle (clearPlayers app *> layout app)
       case unit of
@@ -1733,6 +1576,12 @@ main = do
               Ref.modify_ (_ { attackFx = v }) app.set
               D.storeSet "attackFx" v
               renderMenu app
+          | Just v <- learn -> do
+              s <- Ref.read app.set
+              sz <- Ref.read app.size
+              Learn.action v
+                { cols: sz.cols, rows: sz.rows, pieces: s.pieces, pentoRatio: toNumber s.pentoRatio / 100.0
+                , comboRate: s.comboRate, delayMs: s.garbageDelay }
           | Just _ <- perf -> do
               on <- not <$> Perf.shown
               Perf.setShown on
@@ -1750,6 +1599,10 @@ main = do
               renderMenu app
           | otherwise -> pure unit
   el "startBtn" >>= \b -> D.on b "click" \_ -> start app
+  -- ニューラルCPUの学習：開いたときに中身を作る
+  learnBox <- el "learnBox"
+  D.on learnBox "toggle" \_ -> Learn.render
+  Learn.render
   -- 成績：開いたときに中身を作る。「すべて消す」は押し間違えないよう2回押しで
   statsBox <- el "statsBox"
   D.on statsBox "toggle" \_ -> do

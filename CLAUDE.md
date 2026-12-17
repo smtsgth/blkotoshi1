@@ -18,13 +18,13 @@
 
 ## ビルドと確認
 
-- ビルドが必要：`npm install` のあと `npm run build`（`spago build` で `output/` に PureScript をコンパイルし、`build.mjs`（esbuild）で `dist/app.js` と `dist/aiworker.js` にまとめる）。`index.html` は `dist/app.js` を読む。
+- ビルドが必要：`npm install` のあと `npm run build`（`spago build` で `output/` に PureScript をコンパイルし、`build.mjs`（esbuild）で `dist/app.js`・`dist/aiworker.js`・`dist/trainworker.js` にまとめる）。`index.html` は `dist/app.js` を読む。
 - GitHub Pages は `main` をそのまま公開しているので、**`dist/` もコミットする**（ビルドし忘れると古いまま公開される）。`output/`・`node_modules/`・`.spago/` はコミットしない。
 - このクラウド環境では、spago がパッケージを取るのに `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` が要る（packages.registry.purescript.org を許可した環境「blkotoshi1」を使う）。
 - 開いて動かすときは `python3 -m http.server`（`file://` では動かない）。
 - 変更した JavaScript は `node --check js/<ファイル>.js`、PureScript は `npx spago build` で警告なしを確かめる。
 - 見た目を変えたら、スマホ幅（縦向き 360〜412px、横向き）で、盤面・名前欄・操作ボタンがはみ出したり重なったりしないかを確かめる。持ち主は Android の Claude アプリでも開くので、ページが見えている範囲より高い枠に入っている場合（`--app-h` / `--app-top`）も考える。
-- AI を変えたら、ビルドのあと `node tools/aisim.mjs` でエンジンと AI を Node で動かして、詰まらないか・極端に遅くないかを確かめる。
+- AI を変えたら、ビルドのあと `node tools/aisim.mjs` でエンジンと AI を Node で動かして、詰まらないか・極端に遅くないかを確かめる。ニューラルの特徴・形（`Net.purs`）を変えたら、重みの数が変わって保存してある重みが使えなくなるので、`tools/train.mjs` で学習し直して `tools/mkinit.mjs` で `NetInit.purs` を作り直す（`Net.replace` は数が合わない重みを受け付けない）。
 
 ## 作り
 
@@ -38,7 +38,14 @@
 | `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
 | `src/Blk/Shapes.purs` | ブロックの形・色・回転 |
 | `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
-| `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビット盤面のビームサーチ）。`AI.js` は配列を速く読むための1行の橋渡し |
+| `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット） |
+| `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む1行の橋渡し |
+| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きだけ |
+| `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
+| `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
+| `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／bench を受けて、60msずつ学習して知らせる |
+| `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`） |
+| `src/Blk/Settings.purs` / `Util.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標／画面まわりの小さな道具 |
 | `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
 | `src/Blk/Stats.purs`（＋`Stats.js`） | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`）。`Stats.js` は日時の表示だけ |
@@ -50,11 +57,13 @@
 | `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap`・`&half` で原因を切り分ける） |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
-| `tools/aisim.mjs` | AI を Node で動かす確かめ用 |
+| `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
+| `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |
+| `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Main.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
 - 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
-- 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う。
+- 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。
