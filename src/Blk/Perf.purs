@@ -5,6 +5,7 @@ module Blk.Perf
   ( init
   , frame
   , aiAnswer
+  , flag
   ) where
 
 import Prelude
@@ -38,16 +39,27 @@ hud = unsafePerformEffect (Ref.new Nothing)
 acc :: Ref.Ref Acc
 acc = unsafePerformEffect (Ref.new (empty 0.0))
 
+-- | アドレスの ? のあとの部分（& で区切ったもの）
+params :: Array String
+params = unsafePerformEffect do
+  q <- D.locationSearch
+  pure (Str.split (Str.Pattern "&") (Str.drop 1 q))
+
+-- | 原因を切り分けるための切り替え（?perf&nodraw など）。
+-- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
+flag :: String -> Boolean
+flag k = A.elem k params
+
 -- | アドレスの ?perf と ?dpr=数 を読む
 init :: Effect Unit
 init = do
-  q <- D.locationSearch
   let
-    parts = Str.split (Str.Pattern "&") (Str.drop 1 q)
+    parts = params
     value k = A.findMap (\p -> Str.stripPrefix (Str.Pattern (k <> "=")) p) parts
   for_ (value "dpr" >>= N.fromString) \r -> when (r > 0.0) (C.setMaxRatio r)
   when (A.any (\p -> p == "perf" || Str.take 5 p == "perf=") parts) do
     b <- D.body
+    when (flag "flat") (D.toggleClass b "flat" true)
     e <- D.appendDiv b "perfhud"
     D.setText e "計測中…"
     Ref.write (Just e) hud
@@ -70,11 +82,13 @@ frame gap work paint = Ref.read hud >>= for_ <@> \e -> do
       ms x = show (toNumber (round (x * 10.0)) / 10.0)
       ai = if a.ai == 0 then "-" else ms (a.aiSum / toNumber a.ai) <> "ms（最大" <> ms a.aiMax <> "）"
     D.setText e
-      ( show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
+      ( (if A.null on then "" else "[" <> Str.joinWith " " on <> "] ") <> show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
           <> "処理 平均 " <> ms (a.work / n) <> "ms（うち描画 " <> ms (a.paint / n) <> "）最大 " <> ms a.workMax <> "ms\n"
           <> "AI 1手 " <> ai <> "　倍率 " <> ms r <> "/" <> ms d
       )
     Ref.write (empty now) acc
+  where
+  on = A.filter flag [ "nodraw", "notag", "flat" ]
 
 -- | AI に問い合わせてから答えが来るまでの時間
 aiAnswer :: Number -> Effect Unit

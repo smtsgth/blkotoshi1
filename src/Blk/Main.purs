@@ -808,11 +808,11 @@ paint app = do
     busy <- maybe' (pure false) (\q -> F.busy q.fx) p
     tag <- tagKey app i g
     let old = join (idx prev i)
-    unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old) do
+    unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old || (Perf.flag "nodraw" && isJust old)) do
       R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p)) v.layer
-    unless (maybe' false (\o -> sameSide o.g g) old) do
+    unless (maybe' false (\o -> sameSide o.g g) old || (Perf.flag "nodraw" && isJust old)) do
       for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
-    unless (maybe' false (\o -> o.tag == tag) old) (setTagFor app i false)
+    unless (maybe' false (\o -> o.tag == tag) old || (Perf.flag "notag" && isJust old)) (setTagFor app i false)
     pure { g, busy, tag }
   Ref.write now app.painted
   -- 拡大表示は、見ている盤面と両隣だけ描く（描かなかった盤面は、次に見えたとき描き直す）
