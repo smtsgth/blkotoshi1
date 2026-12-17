@@ -95,7 +95,13 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
           sp <- case cur of
             Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
             _ -> C.layer w h
-          base sp.ctx g.board
+          -- 前の作り置きがあれば、変わった行だけ描き直す（置いただけなら数行）。なければ全部描く
+          -- （画素の倍率が端数のときは、行のつなぎ目に細い筋が出るので、全部描く）
+          dpr <- C.pixelRatio
+          case cur of
+            Just l | l.w == w && l.h == h && A.length l.board == A.length g.board && toNumber (floor dpr) == dpr ->
+              forWithIndex_ g.board \y row -> when (A.index l.board y /= Just row) (baseRow sp.ctx g.board y)
+            _ -> base sp.ctx g.board
           Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
           bm <- Perf.bitmapOn
           when bm $ C.toBitmap sp.img \b ->
@@ -149,6 +155,22 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
         sk <- skinFor skin t
         col <- colorOf theme t
         cellImage c sk (toNumber x * cell) (toNumber y * cell) cell col
+  -- 1行だけ描き直す（背景・方眼・その行のブロック）。変わった行だけ直すとき用
+  baseRow c board y = do
+    let y0 = toNumber y * cell
+    C.fillStyle c theme.board
+    C.fillRect c 0.0 y0 (w' + 1.0) (cell + (if y == rowsI - 1 then 1.0 else 0.0))
+    C.strokeStyle c (theme.ink <> "12")
+    C.lineWidth c 1.0
+    C.beginPath c
+    for_ (upTo (colsI - 1)) \x -> C.moveTo c (toNumber x * cell + 0.5) y0 *> C.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
+    when (y >= 1) (C.moveTo c 0.0 (y0 + 0.5) *> C.lineTo c w' (y0 + 0.5))
+    C.stroke c
+    forWithIndex_ (fromMaybe [] (A.index board y)) \x t ->
+      when (t /= "") do
+        sk <- skinFor skin t
+        col <- colorOf theme t
+        cellImage c sk (toNumber x * cell) y0 cell col
 
 upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n
