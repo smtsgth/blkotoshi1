@@ -47,6 +47,7 @@ params = unsafePerformEffect do
 
 -- | 原因を切り分けるための切り替え（?perf&nodraw など）。
 -- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
+-- |  bitmap：作り置きの絵を ImageBitmap にする  half：盤面などを2フレームに1回だけ描く
 flag :: String -> Boolean
 flag k = A.elem k params
 
@@ -88,7 +89,7 @@ frame gap work paint = Ref.read hud >>= for_ <@> \e -> do
       )
     Ref.write (empty now) acc
   where
-  on = A.filter flag [ "nodraw", "notag", "flat" ]
+  on = A.filter flag [ "nodraw", "notag", "flat", "bitmap", "half" ]
 
 -- | AI に問い合わせてから答えが来るまでの時間
 aiAnswer :: Number -> Effect Unit

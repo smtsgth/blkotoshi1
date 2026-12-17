@@ -38,6 +38,7 @@ import Data.Traversable (for)
 import Data.Tuple.Nested ((/\))
 import Effect (Effect)
 import Effect.Random (random)
+import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Foreign.Object as O
@@ -986,6 +987,9 @@ start app = do
   D.perfNow >>= flip Ref.write app.last
   D.raf (loop app)
 
+halfCount :: Ref Int
+halfCount = unsafePerformEffect (Ref.new 0)
+
 loop :: App -> Number -> Effect Unit
 loop app now = do
   running <- Ref.read app.running
@@ -1032,7 +1036,9 @@ loop app now = do
       unless p.human (sfx app "out")
     left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
     p0 <- D.perfNow
-    paint app
+    -- 試し（?half）：描くのを2フレームに1回にする
+    odd <- Ref.modify (_ + 1) halfCount
+    unless (Perf.flag "half" && odd `mod` 2 == 1) (paint app)
     p1 <- D.perfNow
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
     m <- Ref.read app.match

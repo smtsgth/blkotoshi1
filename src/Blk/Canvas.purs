@@ -197,3 +197,9 @@ layer w h = pixelRatio >>= runEffectFn3 layerImpl w h
 -- | 作り置きを今の位置にそのまま写す
 paste :: Ctx -> Image -> Effect Unit
 paste = runEffectFn2 pasteImpl
+
+foreign import toBitmapImpl :: EffectFn2 Image (Image -> Effect Unit) Unit
+
+-- | 絵を ImageBitmap にして、できたら渡す（Firefox ではキャンバスから写すより軽いことがある）
+toBitmap :: Image -> (Image -> Effect Unit) -> Effect Unit
+toBitmap = runEffectFn2 toBitmapImpl

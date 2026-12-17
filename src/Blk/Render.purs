@@ -33,6 +33,7 @@ import Blk.Dom (same)
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady)
 import Blk.Look (colorOf, skinFor)
+import Blk.Perf as Perf
 import Blk.Shapes (cellsOf)
 import Blk.Skins (Skin)
 import Blk.Themes (Theme)
@@ -54,12 +55,15 @@ cellImage ctx skin x y s color = do
       skin.draw sp.ctx 0.0 0.0 s color
       -- 増えすぎたら作り直す
       Ref.write (O.insert key sp.img (if O.size cache > 600 then O.empty else cache)) sprites
+      -- 試し（?bitmap）：できあがったら ImageBitmap に差し替える
+      when (Perf.flag "bitmap") $ C.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
       pure sp.img
   C.drawImage ctx img x y s s
 
 -- | 盤面の止まっている部分（背景・方眼・置かれたブロック）の作り置き。
 -- | 置かれたブロックが変わったとき（置いた・消した・せり上がった）だけ描き直し、ふだんは1枚の絵として写す
-type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: C.Image, ctx :: C.Ctx }
+-- | img：写す絵（cv そのもの、または ?bitmap のときは cv から作った ImageBitmap）、cv と ctx：描き直す先
+type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: C.Image, cv :: C.Image, ctx :: C.Ctx }
 
 -- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか。
 -- | layer：止まっている部分の作り置き（色や見た目を変えたら、呼ぶ側が Nothing にして作り直させる）
@@ -88,10 +92,12 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
         Just l | same l.board g.board && l.w == w && l.h == h -> pure l.img
         _ -> do
           sp <- case cur of
-            Just l | l.w == w && l.h == h -> pure { img: l.img, ctx: l.ctx }
+            Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
             _ -> C.layer w h
           base sp.ctx g.board
-          Ref.write (Just { board: g.board, w, h, img: sp.img, ctx: sp.ctx }) layerRef
+          Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
+          when (Perf.flag "bitmap") $ C.toBitmap sp.img \b ->
+            Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
           pure sp.img
       C.paste ctx img
   for_ game \g -> do

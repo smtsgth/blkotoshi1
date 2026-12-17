@@ -74,3 +74,5 @@ export const pasteImpl = (c, img) => {
   c.drawImage(img, 0, 0);
   c.restore();
 };
+// 画面に出さないキャンバスの絵を ImageBitmap にする（できたら k に渡す。使えないブラウザでは何もしない）
+export const toBitmapImpl = (img, k) => { if (window.createImageBitmap) createImageBitmap(img).then(b => k(b)(), () => {}); };
