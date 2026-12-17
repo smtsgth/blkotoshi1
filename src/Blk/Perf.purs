@@ -8,6 +8,8 @@ module Blk.Perf
   , flag
   , bitmapOn
   , setBitmap
+  , shown
+  , setShown
   ) where
 
 import Prelude
@@ -64,6 +66,28 @@ setBitmap = flip Ref.write bitmapRef
 bitmapOn :: Effect Boolean
 bitmapOn = (\r -> r || flag "bitmap") <$> Ref.read bitmapRef
 
+-- | 表示しているか（メニューの切り替え。アドレスに ?perf があれば、保存に関わらず出す）
+shown :: Effect Boolean
+shown = Ref.read shownRef
+
+shownRef :: Ref.Ref Boolean
+shownRef = unsafePerformEffect (Ref.new false)
+
+-- | 計測表示を出す／消す（部品は最初に出すときに作る）
+setShown :: Boolean -> Effect Unit
+setShown on = do
+  Ref.write on shownRef
+  cur <- Ref.read hud
+  case cur, on of
+    Just e, _ -> D.setHidden e (not on)
+    Nothing, true -> do
+      b <- D.body
+      e <- D.appendDiv b "perfhud"
+      D.setText e "計測中…"
+      Ref.write (Just e) hud
+      D.perfNow >>= \t -> Ref.write (empty t) acc
+    Nothing, false -> pure unit
+
 -- | アドレスの ?perf と ?dpr=数 を読む
 init :: Effect Unit
 init = do
@@ -71,17 +95,12 @@ init = do
     parts = params
     value k = A.findMap (\p -> Str.stripPrefix (Str.Pattern (k <> "=")) p) parts
   for_ (value "dpr" >>= N.fromString) \r -> when (r > 0.0) (C.setMaxRatio r)
-  when (A.any (\p -> p == "perf" || Str.take 5 p == "perf=") parts) do
-    b <- D.body
-    when (flag "flat") (D.toggleClass b "flat" true)
-    e <- D.appendDiv b "perfhud"
-    D.setText e "計測中…"
-    Ref.write (Just e) hud
-    D.perfNow >>= \t -> Ref.write (empty t) acc
+  when (flag "flat") (D.body >>= \b -> D.toggleClass b "flat" true)
+  when (A.any (\p -> p == "perf" || Str.take 5 p == "perf=") parts) (setShown true)
 
 -- | 1フレームぶん。gap：前のフレームからの間隔、work：このフレームの処理時間、paint：そのうち描画
 frame :: Number -> Number -> Number -> Effect Unit
-frame gap work paint = Ref.read hud >>= for_ <@> \e -> do
+frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>= for_ <@> \e -> do
   Ref.modify_ (\a -> a
     { frames = a.frames + 1, work = a.work + work, workMax = max a.workMax work, paint = a.paint + paint
     , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
@@ -96,13 +115,13 @@ frame gap work paint = Ref.read hud >>= for_ <@> \e -> do
       ms x = show (toNumber (round (x * 10.0)) / 10.0)
       ai = if a.ai == 0 then "-" else ms (a.aiSum / toNumber a.ai) <> "ms（最大" <> ms a.aiMax <> "）"
     D.setText e
-      ( (if A.null on then "" else "[" <> Str.joinWith " " on <> "] ") <> show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
+      ( (if A.null flags then "" else "[" <> Str.joinWith " " flags <> "] ") <> show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
           <> "処理 平均 " <> ms (a.work / n) <> "ms（うち描画 " <> ms (a.paint / n) <> "）最大 " <> ms a.workMax <> "ms\n"
           <> "AI 1手 " <> ai <> "　倍率 " <> ms r <> "/" <> ms d
       )
     Ref.write (empty now) acc
   where
-  on = A.filter flag [ "nodraw", "notag", "flat", "bitmap", "half" ]
+  flags = A.filter flag [ "nodraw", "notag", "flat", "bitmap", "half" ]
 
 -- | AI に問い合わせてから答えが来るまでの時間
 aiAnswer :: Number -> Effect Unit

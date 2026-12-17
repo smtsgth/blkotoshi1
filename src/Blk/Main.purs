@@ -1332,6 +1332,9 @@ renderMenu app = do
   el "atkShakeSeg" >>= flip D.setHtml (seg F.attackShake \k ->
     "<button type=\"button\" data-atk-shake=\"" <> jsNum k.v <> "\" aria-pressed=\"" <> attrBool (k.v == o.atkShake) <> "\">" <> k.name <> "</button>")
 
+  pf <- Perf.shown
+  el "perfSeg" >>= flip D.setHtml ("<button type=\"button\" class=\"chip\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">" <> (if pf then "出している" else "出さない") <> "</button>")
+
   el "atkSeg" >>= flip D.setHtml (seg AF.styles \k ->
     "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")
 
@@ -1550,6 +1553,7 @@ main = do
   ua <- D.userAgent
   when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio *> Perf.setBitmap true)
   Perf.init -- ?perf で計測表示、?dpr=数 で倍率の上限
+  getB "perf" false >>= \on -> unless (not on) (Perf.setShown true)
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
   fxo <- (D.mergeTyped (F.defaultFx reduce) <$> D.storeGet "fx") >>= Ref.new
@@ -1650,6 +1654,7 @@ main = do
       atkShake <- d "atkShake"
       atk <- d "atk"
       fx <- d "fx"
+      perf <- d "perf"
       let
         restart = whenIdle (clearPlayers app *> layout app)
       case unit of
@@ -1727,6 +1732,11 @@ main = do
           | Just v <- atk -> do
               Ref.modify_ (_ { attackFx = v }) app.set
               D.storeSet "attackFx" v
+              renderMenu app
+          | Just _ <- perf -> do
+              on <- not <$> Perf.shown
+              Perf.setShown on
+              D.storeSet "perf" on
               renderMenu app
           | Just v <- fx -> do
               o <- Ref.read app.fxo
