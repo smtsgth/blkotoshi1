@@ -100,3 +100,5 @@ export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k,
 export const byIdN = id => () => document.getElementById(id);
 // 同じもの（同じ参照）か。描き直しが要るかを見るのに使う
 export const same = a => b => a === b;
+// ブラウザの名前など（Firefox かどうかを見るのに使う）
+export const userAgent = () => navigator.userAgent;

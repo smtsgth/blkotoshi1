@@ -34,12 +34,11 @@ export const fillTextImpl = (c, t, x, y) => c.fillText(t, x, y);
 export const strokeTextImpl = (c, t, x, y) => c.strokeText(t, x, y);
 export const textAlignImpl = (c, s) => { c.textAlign = s; };
 export const textBaselineImpl = (c, s) => { c.textBaseline = s; };
-export const pixelRatio = () => window.devicePixelRatio || 1;
+export const devicePixelRatio = () => window.devicePixelRatio || 1;
 
 // キャンバスを表示サイズに合わせ、高解像度画面でもくっきり描けるようにする
 // opaque：毎回全体を塗る盤面は不透明にする（後ろと重ね合わせずにすみ、Firefox などで軽くなる）。最初に呼んだときだけ効く
-export const sizeCanvasImpl = (cv, w, h, opaque) => {
-  const d = window.devicePixelRatio || 1;
+export const sizeCanvasImpl = (cv, w, h, opaque, d) => {
   cv.style.width = w + 'px';
   cv.style.height = h + 'px';
   cv.width = Math.round(w * d);
@@ -61,8 +60,8 @@ export const spriteImpl = (s, d) => {
 };
 export const lineCapImpl = (c, s) => { c.lineCap = s; };
 // 画面全体に重ねるキャンバスを、窓の大きさに合わせる
-export const fitWindowImpl = cv => {
-  const d = window.devicePixelRatio || 1, w = window.innerWidth, h = window.innerHeight;
+export const fitWindowImpl = (cv, d) => {
+  const w = window.innerWidth, h = window.innerHeight;
   cv.width = Math.round(w * d);
   cv.height = Math.round(h * d);
   const ctx = cv.getContext('2d');
@@ -70,8 +69,7 @@ export const fitWindowImpl = cv => {
   return { ctx, w, h };
 };
 // 画面に出さないキャンバス（盤面の止まっている部分を作り置きするため）。sizeCanvas と同じ画素の並びにする
-export const layerImpl = (w, h) => {
-  const d = window.devicePixelRatio || 1;
+export const layerImpl = (w, h, d) => {
   const img = document.createElement('canvas');
   img.width = Math.round(w * d);
   img.height = Math.round(h * d);

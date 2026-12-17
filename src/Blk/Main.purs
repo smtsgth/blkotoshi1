@@ -66,6 +66,11 @@ gap = 10.0
 calloutUnits :: Number
 calloutUnits = 8.2
 
+-- | Firefox ではキャンバスの画素の倍率をここまでにする（スマホの Firefox はキャンバスを CPU で描いて画面へ写すので、
+-- | 画素が多いと重い。ブロックの絵なので 2 倍でも見た目はほとんど変わらない）
+firefoxMaxRatio :: Number
+firefoxMaxRatio = 2.0
+
 -- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
 -- | （key は保存のキー、id は画面の部品の名前の頭、fine は −／＋ボタン1回ぶん）
 type GarbageRule =
@@ -549,7 +554,7 @@ layout app = do
     pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
   Ref.write views app.views
   -- 枠が変わったので文字の大きさを測り直す
-  D.queryAll "[data-fit]" >>= traverse_ \e -> D.setText e "" *> D.clearCache e
+  D.queryAll "[data-fit]" >>= traverse_ \e -> D.setText e "" *> D.clearCache e *> D.setData e "shape" ""
   layoutZoom app
   draw app
 
@@ -654,13 +659,24 @@ fitText measuring e text mx = do
       D.setText e text
       shrink e mx 9
 
+-- | 数字だけが変わったときは測り直さない（数字はどれも同じ幅（tabular-nums）なので、はみ出し方は変わらない。
+-- | 測ると画面の配置計算が毎回走って重い。得点は落とすたびに変わるため）
 fitHTML :: Boolean -> D.Element -> String -> Int -> Effect Unit
 fitHTML measuring e html mx = do
   D.setData e "fit" "1"
-  if measuring then D.clearCache e *> D.setHtml e html *> D.setStyle e "fontSize" (show mx <> "px")
+  if measuring then D.clearCache e *> D.setData e "shape" "" *> D.setHtml e html *> D.setStyle e "fontSize" (show mx <> "px")
   else do
     changed <- D.setHtmlCached e html
-    when changed (shrink e mx 10)
+    when changed do
+      let shape = digitShape html
+      old <- D.getData e "shape"
+      unless (old == toNullable (Just shape)) do
+        D.setData e "shape" shape
+        shrink e mx 10
+
+-- | 数字をすべて 0 にした形（幅が変わりうるかを見る）
+digitShape :: String -> String
+digitShape = Str.fromCodePointArray <<< map (\c -> if c >= Str.codePointFromChar '0' && c <= Str.codePointFromChar '9' then Str.codePointFromChar '0' else c) <<< Str.toCodePointArray
 
 shrink :: D.Element -> Int -> Int -> Effect Unit
 shrink e size lo = do
@@ -1208,7 +1224,8 @@ act app a slot = do
         "drop" -> runStep app me (E.hardDrop g)
         "hold" -> tryStep me (E.hold slot) >>= flip when (sfx app "hold")
         _ -> pure unit
-      draw app
+      -- 描くのは毎フレームの paint に任せる（キャンバスは次のフレームで画面に出るので、ここで描いても早くならない。
+      -- 前はここで全部描き直していて、ソフトドロップの連打などで重かった）
 
 -- ===== メニュー =====
 
@@ -1518,6 +1535,8 @@ closestN e sel = toMaybe <$> D.closest e sel
 
 main :: Effect Unit
 main = do
+  ua <- D.userAgent
+  when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio)
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
   fxo <- (D.mergeTyped (F.defaultFx reduce) <$> D.storeGet "fx") >>= Ref.new

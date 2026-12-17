@@ -4,12 +4,26 @@ module Blk.Canvas where
 import Prelude
 
 import Effect (Effect)
+import Effect.Ref as Ref
+import Effect.Unsafe (unsafePerformEffect)
 import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, EffectFn5, EffectFn6, EffectFn7, runEffectFn1, runEffectFn2, runEffectFn3, runEffectFn4, runEffectFn5, runEffectFn6, runEffectFn7)
 
 foreign import data Ctx :: Type
 foreign import data Canvas :: Type
 foreign import data Image :: Type
 foreign import data Gradient :: Type
+
+-- | キャンバスの画素の倍率の上限（画面の倍率がこれより高くても、ここまでにする）
+maxRatio :: Ref.Ref Number
+maxRatio = unsafePerformEffect (Ref.new 100.0)
+
+-- | 上限を決める（起動のとき、絵を描く前に呼ぶ）
+setMaxRatio :: Number -> Effect Unit
+setMaxRatio r = Ref.write r maxRatio
+
+-- | キャンバスの画素の倍率（画面の倍率と上限の小さいほう）
+pixelRatio :: Effect Number
+pixelRatio = min <$> devicePixelRatio <*> Ref.read maxRatio
 
 foreign import fillStyleImpl :: EffectFn2 Ctx String Unit
 foreign import fillGradientImpl :: EffectFn2 Ctx Gradient Unit
@@ -45,8 +59,8 @@ foreign import fillTextImpl :: EffectFn4 Ctx String Number Number Unit
 foreign import strokeTextImpl :: EffectFn4 Ctx String Number Number Unit
 foreign import textAlignImpl :: EffectFn2 Ctx String Unit
 foreign import textBaselineImpl :: EffectFn2 Ctx String Unit
-foreign import pixelRatio :: Effect Number
-foreign import sizeCanvasImpl :: EffectFn4 Canvas Number Number Boolean Ctx
+foreign import devicePixelRatio :: Effect Number
+foreign import sizeCanvasImpl :: EffectFn5 Canvas Number Number Boolean Number Ctx
 foreign import setShownImpl :: EffectFn2 Canvas Boolean Unit
 foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
 
@@ -154,11 +168,11 @@ textBaseline :: Ctx -> String -> Effect Unit
 textBaseline = runEffectFn2 textBaselineImpl
 
 sizeCanvas :: Canvas -> Number -> Number -> Effect Ctx
-sizeCanvas cv w h = runEffectFn4 sizeCanvasImpl cv w h false
+sizeCanvas cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h false
 
 -- | 盤面用：毎回全体を塗るので不透明にする（そのキャンバスで最初に呼んだときだけ効く）
 sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
-sizeOpaque cv w h = runEffectFn4 sizeCanvasImpl cv w h true
+sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 
 -- | 見せる・隠す
 setShown :: Canvas -> Boolean -> Effect Unit
@@ -172,21 +186,21 @@ roundedFont :: Number -> String
 roundedFont px = "800 " <> show px <> "px \"M PLUS Rounded 1c\", system-ui, sans-serif"
 
 foreign import lineCapImpl :: EffectFn2 Ctx String Unit
-foreign import fitWindowImpl :: EffectFn1 Canvas { ctx :: Ctx, w :: Number, h :: Number }
+foreign import fitWindowImpl :: EffectFn2 Canvas Number { ctx :: Ctx, w :: Number, h :: Number }
 
 lineCap :: Ctx -> String -> Effect Unit
 lineCap = runEffectFn2 lineCapImpl
 
 -- | 画面全体に重ねるキャンバスを、窓の大きさに合わせる
 fitWindow :: Canvas -> Effect { ctx :: Ctx, w :: Number, h :: Number }
-fitWindow = runEffectFn1 fitWindowImpl
+fitWindow cv = pixelRatio >>= runEffectFn2 fitWindowImpl cv
 
-foreign import layerImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
+foreign import layerImpl :: EffectFn3 Number Number Number { img :: Image, ctx :: Ctx }
 foreign import pasteImpl :: EffectFn2 Ctx Image Unit
 
 -- | 画面に出さないキャンバス（表示の大きさ w×h。画素の並びは sizeCanvas と同じ）
 layer :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
-layer = runEffectFn2 layerImpl
+layer w h = pixelRatio >>= runEffectFn3 layerImpl w h
 
 -- | 作り置きを今の位置にそのまま写す
 paste :: Ctx -> Image -> Effect Unit

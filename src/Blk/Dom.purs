@@ -97,6 +97,8 @@ foreign import fontsReady :: Effect Unit -> Effect Unit
 -- | 同じもの（同じ参照）か
 foreign import same :: forall a. a -> a -> Boolean
 
+foreign import userAgent :: Effect String
+
 foreign import storeGetImpl :: String -> Effect (Nullable Json)
 foreign import storeSet :: forall a. String -> a -> Effect Unit
 
