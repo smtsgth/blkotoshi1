@@ -31,6 +31,7 @@ import Blk.AI as AI
 import Blk.Dom as D
 import Blk.Engine (Game)
 import Blk.Engine as E
+import Blk.Perf as Perf
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.Int (floor)
@@ -197,6 +198,7 @@ request g c =
 -- | 判断の結果を受け取る。考えている間にブロックが変わっていたら捨てる
 receive :: Ctl -> Int -> AI.Result -> Effect Unit
 receive ctl id res = do
+  D.perfNow >>= \now -> Ref.read ctl.st >>= \s -> Perf.aiAnswer (now - s.askedAt)
   Ref.modify_ (\s -> if s.asked == id then s { asked = -1 } else s) ctl.st
   g <- ctl.h.game
   unless (g.over || id /= g.pieceId) do

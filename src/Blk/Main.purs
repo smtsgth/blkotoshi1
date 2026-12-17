@@ -14,6 +14,7 @@ import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Size, Step)
 import Blk.Engine as E
 import Blk.Input as Input
+import Blk.Perf as Perf
 import Blk.Look as Look
 import Blk.Render as R
 import Blk.Skins as Sk
@@ -990,6 +991,7 @@ loop app now = do
   running <- Ref.read app.running
   paused <- Ref.read app.paused
   when (running && not paused) do
+    t0f <- D.perfNow
     last <- Ref.read app.last
     let dt = min 100.0 (now - last)
     Ref.write now app.last
@@ -1029,7 +1031,10 @@ loop app now = do
       Ref.write (Just (A.length alive - A.length out + 1)) p.rank
       unless p.human (sfx app "out")
     left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+    p0 <- D.perfNow
     paint app
+    p1 <- D.perfNow
+    Perf.frame (now - last) (p1 - t0f) (p1 - p0)
     m <- Ref.read app.match
     pt <- Ref.read app.playTime
     me <- for (A.head ps) \p -> { p, g: _, r: _ } <$> Ref.read p.game <*> Ref.read p.rank
@@ -1538,6 +1543,7 @@ main :: Effect Unit
 main = do
   ua <- D.userAgent
   when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio)
+  Perf.init -- ?perf で計測表示、?dpr=数 で倍率の上限
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
   fxo <- (D.mergeTyped (F.defaultFx reduce) <$> D.storeGet "fx") >>= Ref.new

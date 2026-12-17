@@ -102,6 +102,7 @@ export const byIdN = id => () => document.getElementById(id);
 export const same = a => b => a === b;
 // ブラウザの名前など（Firefox かどうかを見るのに使う）
 export const userAgent = () => navigator.userAgent;
+export const locationSearch = () => location.search;
 // 子の div を足して返す（演出の小さな部品を作るため）
 export const appendDiv = parent => cls => () => {
   const e = document.createElement('div');

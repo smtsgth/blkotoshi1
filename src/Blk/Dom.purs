@@ -100,6 +100,7 @@ foreign import fontsReady :: Effect Unit -> Effect Unit
 foreign import same :: forall a. a -> a -> Boolean
 
 foreign import userAgent :: Effect String
+foreign import locationSearch :: Effect String
 
 foreign import storeGetImpl :: String -> Effect (Nullable Json)
 foreign import storeSet :: forall a. String -> a -> Effect Unit

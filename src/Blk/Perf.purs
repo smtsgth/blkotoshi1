@@ -1,0 +1,82 @@
+-- | 速さの計測表示。ページのアドレスに ?perf を付けると、画面の隅に1秒ごとの数字を出す
+-- | （この環境では動かせないブラウザ、たとえばスマホの Firefox で、遅い原因を持ち主に測ってもらうため）。
+-- | ?dpr=1 などで、キャンバスの画素の倍率の上限も変えられる（倍率で速さが変わるかを試す）
+module Blk.Perf
+  ( init
+  , frame
+  , aiAnswer
+  ) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (for_)
+import Data.Int (round, toNumber)
+import Data.Maybe (Maybe(..))
+import Data.Number as N
+import Data.String as Str
+import Effect (Effect)
+import Effect.Ref as Ref
+import Effect.Unsafe (unsafePerformEffect)
+import Blk.Canvas as C
+import Blk.Dom as D
+
+-- | この間隔(ms)をこえたフレームを「遅れ」と数える（60fps の2フレームぶん）
+lateMs :: Number
+lateMs = 34.0
+
+type Acc =
+  { frames :: Int, work :: Number, workMax :: Number, paint :: Number, gapMax :: Number, late :: Int, since :: Number
+  , ai :: Int, aiSum :: Number, aiMax :: Number }
+
+empty :: Number -> Acc
+empty since = { frames: 0, work: 0.0, workMax: 0.0, paint: 0.0, gapMax: 0.0, late: 0, since, ai: 0, aiSum: 0.0, aiMax: 0.0 }
+
+hud :: Ref.Ref (Maybe D.Element)
+hud = unsafePerformEffect (Ref.new Nothing)
+
+acc :: Ref.Ref Acc
+acc = unsafePerformEffect (Ref.new (empty 0.0))
+
+-- | アドレスの ?perf と ?dpr=数 を読む
+init :: Effect Unit
+init = do
+  q <- D.locationSearch
+  let
+    parts = Str.split (Str.Pattern "&") (Str.drop 1 q)
+    value k = A.findMap (\p -> Str.stripPrefix (Str.Pattern (k <> "=")) p) parts
+  for_ (value "dpr" >>= N.fromString) \r -> when (r > 0.0) (C.setMaxRatio r)
+  when (A.any (\p -> p == "perf" || Str.take 5 p == "perf=") parts) do
+    b <- D.body
+    e <- D.appendDiv b "perfhud"
+    D.setText e "計測中…"
+    Ref.write (Just e) hud
+    D.perfNow >>= \t -> Ref.write (empty t) acc
+
+-- | 1フレームぶん。gap：前のフレームからの間隔、work：このフレームの処理時間、paint：そのうち描画
+frame :: Number -> Number -> Number -> Effect Unit
+frame gap work paint = Ref.read hud >>= for_ <@> \e -> do
+  Ref.modify_ (\a -> a
+    { frames = a.frames + 1, work = a.work + work, workMax = max a.workMax work, paint = a.paint + paint
+    , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
+  now <- D.perfNow
+  a <- Ref.read acc
+  when (now - a.since >= 1000.0 && a.frames > 0) do
+    d <- C.devicePixelRatio
+    r <- C.pixelRatio
+    let
+      n = toNumber a.frames
+      sec = (now - a.since) / 1000.0
+      ms x = show (toNumber (round (x * 10.0)) / 10.0)
+      ai = if a.ai == 0 then "-" else ms (a.aiSum / toNumber a.ai) <> "ms（最大" <> ms a.aiMax <> "）"
+    D.setText e
+      ( show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
+          <> "処理 平均 " <> ms (a.work / n) <> "ms（うち描画 " <> ms (a.paint / n) <> "）最大 " <> ms a.workMax <> "ms\n"
+          <> "AI 1手 " <> ai <> "　倍率 " <> ms r <> "/" <> ms d
+      )
+    Ref.write (empty now) acc
+
+-- | AI に問い合わせてから答えが来るまでの時間
+aiAnswer :: Number -> Effect Unit
+aiAnswer t = Ref.read hud >>= for_ <@> \_ ->
+  Ref.modify_ (\a -> a { ai = a.ai + 1, aiSum = a.aiSum + t, aiMax = max a.aiMax t }) acc
