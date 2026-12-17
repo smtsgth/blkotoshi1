@@ -55,7 +55,7 @@
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
 | `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
 | `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |
-| `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap`・`&half` で原因を切り分ける） |
+| `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
 | `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |

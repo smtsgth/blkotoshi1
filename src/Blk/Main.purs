@@ -310,7 +310,7 @@ layout app = do
   -- どの盤面を小さな名前欄にするか決めてから、名前欄の実際の大きさを測る（文字の大きさの設定で変わるため）
   views0 <- Ref.read app.views
   panes <- for views0 \v -> D.closest v.cv ".pane" <#> toMaybe
-  let mini i = n > 1 && (if human then i > 0 else n >= 3)
+  let mini = isMini n human
   forWithIndex_ panes \i p -> for_ p \pe -> D.toggleClass pe "mini" (mini i)
   let
     measure mp = case mp of
@@ -643,12 +643,13 @@ draw app = do
   -- 色や見た目が変わったかもしれないので、作り置きも作り直す
   Ref.read app.views >>= traverse_ \v -> Ref.write Nothing v.layer
   Ref.read app.zoomViews >>= traverse_ \v -> Ref.write Nothing v.layer
-  paint app
+  paint app false
 
 -- | 毎フレーム：前に描いたときから変わったところだけ描き直す
 -- | （盤面：置かれたブロック・落ちているブロック・おじゃまの帯・演出、横の帯：HOLD と NEXT、名前欄：数字）
-paint :: App -> Effect Unit
-paint app = do
+-- | skipMini：小さい盤面は、すでに描いてあれば今回は描かない
+paint :: App -> Boolean -> Effect Unit
+paint app skipMini = do
   vs <- Ref.read app.views
   ps <- Ref.read app.players
   th <- Ref.read app.theme
@@ -663,12 +664,13 @@ paint app = do
     busy <- maybe' (pure false) (\q -> F.busy q.fx) p
     tag <- tagKey app i g
     let old = join (idx prev i)
-    unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old || (Perf.flag "nodraw" && isJust old)) do
-      R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p)) v.layer
-    unless (maybe' false (\o -> sameSide o.g g) old || (Perf.flag "nodraw" && isJust old)) do
-      for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
-    unless (maybe' false (\o -> o.tag == tag) old || (Perf.flag "notag" && isJust old)) (setTagFor app i false)
-    pure { g, busy, tag }
+    if skipMini && isMini (A.length ps) (maybe' false _.human (A.head ps)) i && isJust old then pure (fromMaybe { g, busy, tag } old) else do
+      unless (maybe' false (\o -> not o.busy && not busy && sameBoard o.g g) old || (Perf.flag "nodraw" && isJust old)) do
+        R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe' false _.human p) (toNullable (_.fx <$> p)) v.layer
+      unless (maybe' false (\o -> sameSide o.g g) old || (Perf.flag "nodraw" && isJust old)) do
+        for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
+      unless (maybe' false (\o -> o.tag == tag) old || (Perf.flag "notag" && isJust old)) (setTagFor app i false)
+      pure { g, busy, tag }
   Ref.write now app.painted
   -- 拡大表示は、見ている盤面と両隣だけ描く（描かなかった盤面は、次に見えたとき描き直す）
   zi <- Ref.read app.zoomIdx
@@ -841,8 +843,13 @@ start app = do
   D.perfNow >>= flip Ref.write app.last
   D.raf (loop app)
 
-halfCount :: Ref Int
-halfCount = unsafePerformEffect (Ref.new 0)
+-- | 小さな盤面か（名前欄を小さくする盤面。自分が操作するときは自分以外、観戦のときは3人以上）
+isMini :: Int -> Boolean -> Int -> Boolean
+isMini n human i = n > 1 && (if human then i > 0 else n >= 3)
+
+-- | 描いたフレームの数（小さい盤面を30fpsにするため、奇数・偶数を見る）
+frameCount :: Ref Int
+frameCount = unsafePerformEffect (Ref.new 0)
 
 loop :: App -> Number -> Effect Unit
 loop app now = do
@@ -891,9 +898,10 @@ loop app now = do
       Ref.read p.ai >>= for_ <@> AC.died
     left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
     p0 <- D.perfNow
-    -- 試し（?half）：描くのを2フレームに1回にする
-    odd <- Ref.modify (_ + 1) halfCount
-    unless (Perf.flag "half" && odd `mod` 2 == 1) (paint app)
+    -- 小さい盤面は、設定が30fpsなら2フレームに1回だけ描く（見た目はほとんど変わらず、描く量が減る）
+    frame <- Ref.modify (_ + 1) frameCount
+    fps <- _.miniFps <$> Ref.read app.set
+    paint app (fps == 30 && frame `mod` 2 == 1)
     p1 <- D.perfNow
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
     m <- Ref.read app.match
@@ -1189,6 +1197,7 @@ renderMenu app = do
     "<button type=\"button\" data-atk-shake=\"" <> jsNum k.v <> "\" aria-pressed=\"" <> attrBool (k.v == o.atkShake) <> "\">" <> k.name <> "</button>")
 
   pf <- Perf.shown
+  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") [ 30, 60 ])
   el "perfSeg" >>= flip D.setHtml ("<button type=\"button\" class=\"chip\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">" <> (if pf then "出している" else "出さない") <> "</button>")
 
   el "atkSeg" >>= flip D.setHtml (seg AF.styles \k ->
@@ -1497,6 +1506,7 @@ main = do
       atk <- d "atk"
       fx <- d "fx"
       perf <- d "perf"
+      minifps <- d "minifps"
       learn <- d "learn"
       let
         restart = whenIdle (clearPlayers app *> layout app)
@@ -1582,6 +1592,11 @@ main = do
               Learn.action v
                 { cols: sz.cols, rows: sz.rows, pieces: s.pieces, pentoRatio: toNumber s.pentoRatio / 100.0
                 , comboRate: s.comboRate, delayMs: s.garbageDelay }
+          | Just v <- minifps -> do
+              Ref.modify_ (_ { miniFps = intOf v }) app.set
+              D.storeSet "miniFps" (intOf v)
+              renderMenu app
+              draw app
           | Just _ <- perf -> do
               on <- not <$> Perf.shown
               Perf.setShown on
