@@ -20,7 +20,7 @@ import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
-import Blk.Bits (Env, Place, mkEnv, placements, riseGarbage)
+import Blk.Bits (Env, Place, mkEnvDedup, placements, riseGarbage)
 import Blk.Engine (attackTable)
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -173,7 +173,7 @@ type GameStat = { moves :: Int, lines :: Int, winner :: Int, err :: Number }
 playGame :: Config -> Weights -> Effect GameStat
 playGame c0 w = do
   c <- resolve c0
-  let env = mkEnv c.cols c.rows
+  let env = mkEnvDedup c.cols c.rows
   loop c env (newSide env) (newSide env) 0.0 0
   where
   loop c env a b err n

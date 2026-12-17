@@ -6,6 +6,7 @@ module Blk.Bits
   , Env
   , Place
   , mkEnv
+  , mkEnvDedup
   , toBits
   , ix
   , dropAt
@@ -45,9 +46,18 @@ type Env = { cols :: Int, rows :: Int, full :: Int, colBits :: Array Int, forms 
 
 -- | 盤面の大きさに合わせて、形の表を作る
 mkEnv :: Int -> Int -> Env
-mkEnv cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map (1 `shl` _) (A.range 0 (cols - 1)), forms: O.fromFoldable (map (\t -> Tuple t (formsOf t)) types) }
+mkEnv = mkEnvWith false
+
+-- | 置き場所の重複（回しても同じ形）をなくした表。学習用（置き場所が減って速い。AI の動きは変えないよう、AI は使わない）
+mkEnvDedup :: Int -> Int -> Env
+mkEnvDedup = mkEnvWith true
+
+mkEnvWith :: Boolean -> Int -> Int -> Env
+mkEnvWith dedup cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map (1 `shl` _) (A.range 0 (cols - 1)), forms: O.fromFoldable (map (\t -> Tuple t (formsOf t)) types) }
   where
-  formsOf t = A.mapWithIndex (\r cs -> mkForm r cs) (rotations t)
+  -- dedup のとき、回した形が前と同じ（回転しても重なる形。I・S・Z など）なら、置き場所が重複するので1つにする
+  formsOf t = (if dedup then A.nubByEq (\a b -> norm a == norm b) else identity) (A.mapWithIndex (\r cs -> mkForm r cs) (rotations t))
+  norm f = map (\m -> m `shr` (-f.minX)) f.masks
   -- 回した形を順に（O は回しても同じなので1つだけ）
   rotations t =
     let

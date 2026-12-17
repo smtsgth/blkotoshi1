@@ -26,7 +26,7 @@ module Blk.Net
 import Prelude
 
 import Data.Array as A
-import Data.Function.Uncurried (Fn2, runFn2)
+import Data.Function.Uncurried (Fn2, Fn5, Fn6, runFn2, runFn5, runFn6)
 import Data.Int (toNumber)
 import Data.Int.Bits (shl, shr, (.&.), (.|.), xor)
 import Data.Maybe (fromMaybe)
@@ -161,32 +161,31 @@ scanRows env b top = go top 0 0 0 0 0 0
 
 -- ===== 計算 =====
 
-relu :: Number -> Number
-relu x = if x > 0.0 then x else 0.0
+-- 1つの出力：重み w の o から n 個と入力 x の積の和 + 偏り b
+foreign import dotImpl :: Fn5 (Array Number) (Array Number) Int Int Number Number
 
--- 1つの出力：重み w の o から n 個と入力 x の積の和 + 偏り
-dot :: Array Number -> Array Number -> Int -> Int -> Int -> Number -> Number
-dot w x o i n acc = if i >= n then acc else dot w x o (i + 1) n (acc + runFn2 getN w (o + i) * runFn2 getN x i)
+dot :: Fn5 (Array Number) (Array Number) Int Int Number Number
+dot = dotImpl
 
-layer :: Array Number -> Array Number -> Int -> Int -> Int -> Int -> Array Number
-layer w x oW oB nOut nInp = A.mapWithIndex (\k _ -> relu (dot w x (oW + k * nInp) 0 nInp (runFn2 getN w (oB + k)))) (A.replicate nOut 0.0)
+-- 1つの層：nOut 個の出力を ReLU で作る（oW：重みの位置、oB：偏りの位置、nInp：入力の数）
+foreign import denseImpl :: Fn6 (Array Number) (Array Number) Int Int Int Int (Array Number)
 
 -- | 盤面の価値（これからの見込み）
 value :: Weights -> Array Number -> Number
 value w x =
   let
-    h1 = layer w x 0 oB1 nH1 nIn
-    h2 = layer w h1 oW2 oB2 nH2 nH1
+    h1 = runFn6 denseImpl w x 0 oB1 nH1 nIn
+    h2 = runFn6 denseImpl w h1 oW2 oB2 nH2 nH1
   in
-    dot w h2 oW3 0 nH2 (runFn2 getN w oB3)
+    runFn5 dot w h2 oW3 nH2 (runFn2 getN w oB3)
 
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
 learn :: Weights -> Array Number -> Number -> Number -> Effect Number
 learn w x target lr = do
   let
-    h1 = layer w x 0 oB1 nH1 nIn
-    h2 = layer w h1 oW2 oB2 nH2 nH1
-    v = dot w h2 oW3 0 nH2 (runFn2 getN w oB3)
+    h1 = runFn6 denseImpl w x 0 oB1 nH1 nIn
+    h2 = runFn6 denseImpl w h1 oW2 oB2 nH2 nH1
+    v = runFn5 dot w h2 oW3 nH2 (runFn2 getN w oB3)
     -- 誤差は ±1.5 で切る（急に大きく動かさない）
     err = max (-1.5) (min 1.5 (target - v))
     -- 各素子の誤差（ReLU が0なら伝わらない）。更新の前の重みで、出力側から順に求める

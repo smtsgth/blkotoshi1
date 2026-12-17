@@ -40,7 +40,7 @@
 | `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
 | `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット） |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む1行の橋渡し |
-| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きだけ |
+| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きと、行列計算の素直なループ |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／bench を受けて、60msずつ学習して知らせる |
@@ -59,6 +59,7 @@
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
 | `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |
+| `tools/speed.mjs` | 自己対戦学習の速さ（手/秒）を測る |
 | `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
