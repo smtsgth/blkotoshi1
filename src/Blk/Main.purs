@@ -1548,7 +1548,7 @@ closestN e sel = toMaybe <$> D.closest e sel
 main :: Effect Unit
 main = do
   ua <- D.userAgent
-  when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio)
+  when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio *> Perf.setBitmap true)
   Perf.init -- ?perf で計測表示、?dpr=数 で倍率の上限
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion

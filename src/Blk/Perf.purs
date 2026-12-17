@@ -6,6 +6,8 @@ module Blk.Perf
   , frame
   , aiAnswer
   , flag
+  , bitmapOn
+  , setBitmap
   ) where
 
 import Prelude
@@ -50,6 +52,17 @@ params = unsafePerformEffect do
 -- |  bitmap：作り置きの絵を ImageBitmap にする  half：盤面などを2フレームに1回だけ描く
 flag :: String -> Boolean
 flag k = A.elem k params
+
+-- | 作り置きの絵を ImageBitmap にするか。Firefox ではふだんから使う（キャンバスから写すより軽い）。
+-- | アドレスに &bitmap を付けると、ほかのブラウザでも試せる
+bitmapRef :: Ref.Ref Boolean
+bitmapRef = unsafePerformEffect (Ref.new false)
+
+setBitmap :: Boolean -> Effect Unit
+setBitmap = flip Ref.write bitmapRef
+
+bitmapOn :: Effect Boolean
+bitmapOn = (\r -> r || flag "bitmap") <$> Ref.read bitmapRef
 
 -- | アドレスの ?perf と ?dpr=数 を読む
 init :: Effect Unit

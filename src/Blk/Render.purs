@@ -55,8 +55,9 @@ cellImage ctx skin x y s color = do
       skin.draw sp.ctx 0.0 0.0 s color
       -- 増えすぎたら作り直す
       Ref.write (O.insert key sp.img (if O.size cache > 600 then O.empty else cache)) sprites
-      -- 試し（?bitmap）：できあがったら ImageBitmap に差し替える
-      when (Perf.flag "bitmap") $ C.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
+      -- できあがったら ImageBitmap に差し替える
+      bm <- Perf.bitmapOn
+      when bm $ C.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
       pure sp.img
   C.drawImage ctx img x y s s
 
@@ -96,7 +97,8 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
             _ -> C.layer w h
           base sp.ctx g.board
           Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
-          when (Perf.flag "bitmap") $ C.toBitmap sp.img \b ->
+          bm <- Perf.bitmapOn
+          when bm $ C.toBitmap sp.img \b ->
             Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
           pure sp.img
       C.paste ctx img
