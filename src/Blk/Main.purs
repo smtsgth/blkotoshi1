@@ -387,9 +387,11 @@ layout app = do
         D.setStyle mainEl "gridRow" ""
         for_ others \p -> D.setStyle p "gridColumn" ""
 
+  dpr <- C.pixelRatio
   views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) -> do
     let
-      cell = max 2.0 (N.floor (fromMaybe 2.0 (idx res.cells i))) -- 画面に入る大きさを優先
+      -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
+      cell = max 2.0 (N.floor (fromMaybe 2.0 (idx res.cells i) * dpr) / dpr)
       u = if hasSide then cell * f / 4.6 else 0.0
     ctx <- C.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
     D.setHidden v.side (not hasSide)
@@ -401,10 +403,23 @@ layout app = do
     placeCallout app (toMaybe co) cell u hasSide
     pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
   Ref.write views app.views
+  -- キャンバスの位置が画素の途中（1.25倍で 784.32 など）にならないよう、ずれを打ち消す
+  for_ views \v -> snapToPixel dpr v.cv *> when (isJust v.sctx) (snapToPixel dpr v.side)
   -- 枠が変わったので文字の大きさを測り直す
   D.queryAll "[data-fit]" >>= traverse_ \e -> D.setText e "" *> D.clearCache e *> D.setData e "shape" ""
   layoutZoom app
   draw app
+
+-- | 要素の位置を画素に合わせる（ずれたまま重ねると、ブラウザが絵を半画素ずらして描き、文字や線がぼやける）
+snapToPixel :: Number -> D.Element -> Effect Unit
+snapToPixel dpr e = do
+  D.setStyle e "translate" ""
+  r <- D.rect e
+  let
+    snap x = N.round (x * dpr) / dpr - x
+    dx = snap r.left
+    dy = snap r.top
+  when (dx /= 0.0 || dy /= 0.0) (D.setStyle e "translate" (jsNum dx <> "px " <> jsNum dy <> "px"))
 
 -- ===== 拡大表示：全員の盤面を横に並べ、左右にスクロールして切り替える =====
 
