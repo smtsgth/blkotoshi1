@@ -28,16 +28,15 @@ import Prelude
 import Data.Array as A
 import Data.Function.Uncurried (Fn2, Fn5, Fn6, runFn2, runFn5, runFn6)
 import Data.Int (toNumber)
-import Data.Int.Bits (shl, shr, (.&.), (.|.), xor)
 import Data.Maybe (fromMaybe)
 import Data.Number (sqrt)
 import Data.Ord (abs)
 import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
-import Effect.Uncurried (EffectFn3, runEffectFn3)
+import Effect.Uncurried (EffectFn3, EffectFn5, runEffectFn3, runEffectFn5)
 import Effect.Unsafe (unsafePerformEffect)
-import Blk.Bits (Env, bitCountFrom, bumpFrom, colHeight, ix, sumFrom, topFrom, wellFrom)
+import Blk.Bits (Env)
 
 type Weights = Array Number
 
@@ -105,59 +104,29 @@ moveReward cleared atk = lineReward cleared + attackWeight * toNumber atk
 features :: Env -> Array Int -> Int -> Array Number
 features env b pending =
   let
-    rows = env.rows
-    cols = env.cols
-    top = topFrom rows b 0
-    h = map (\bit -> colHeight rows b bit top) env.colBits
-    total = sumFrom h 0 0
-    maxH = maxOf h
-    minH = A.foldl min rows h
-    fr = toNumber rows
-    fc = toNumber cols
-    scan = scanRows env b top
-    w = wellFrom rows h 0 0 (-1)
-    maxHn = toNumber maxH / fr
+    fr = toNumber env.rows
+    fc = toNumber env.cols
+    st = runFn5 statsImpl b env.rows env.cols env.full env.colBits
+    at i = runFn2 getN st i
+    maxHn = at 1 / fr
   in
-    [ toNumber total / (fc * fr) -- 平均の高さ
+    [ at 0 / (fc * fr) -- 平均の高さ
     , maxHn -- いちばん高い列
-    , toNumber (maxH - minH) / fr -- 高さのばらつき
-    , toNumber scan.holes / fc -- 穴
-    , toNumber scan.holeRows / fr -- 穴のある行
-    , toNumber scan.rowTrans / (fr * 4.0) -- 横の埋まり／空きの切り替わり
-    , toNumber scan.colTrans / (fc * 4.0) -- 縦の切り替わり
-    , toNumber (bumpFrom h 1 0) / (fc * 3.0) -- でこぼこ
-    , toNumber (max 0 w.well) / fr -- いちばん深い井戸
-    , if w.wx == 0 || w.wx == cols - 1 then 1.0 else 0.0 -- 井戸が端にあるか
+    , (at 1 - at 2) / fr -- 高さのばらつき
+    , at 3 / fc -- 穴
+    , at 4 / fr -- 穴のある行
+    , at 5 / (fr * 4.0) -- 横の埋まり／空きの切り替わり
+    , at 6 / (fc * 4.0) -- 縦の切り替わり
+    , at 7 / (fc * 3.0) -- でこぼこ
+    , max 0.0 (at 8) / fr -- いちばん深い井戸
+    , if at 9 == 0.0 || at 9 == fc - 1.0 then 1.0 else 0.0 -- 井戸が端にあるか
     , max 0.0 (maxHn - 0.5) * 2.0 -- 半分より高いところ
-    , toNumber scan.cells / (fc * fr) -- 埋まっているマス
+    , at 10 / (fc * fr) -- 埋まっているマス
     , toNumber pending / fr -- 待っているおじゃま
     ]
-  where
-  maxOf = A.foldl max 0
 
--- 上から順に行を見て、穴・穴のある行・横と縦の切り替わり・埋まったマスを数える
-scanRows :: Env -> Array Int -> Int -> { holes :: Int, holeRows :: Int, rowTrans :: Int, colTrans :: Int, cells :: Int }
-scanRows env b top = go top 0 0 0 0 0 0
-  where
-  rows = env.rows
-  cols = env.cols
-  full = env.full
-  wall = (1 `shl` (cols + 1)) - 1
-  go y covered holes holeRows rowTrans colTrans cells
-    | y >= rows =
-        -- 床：空きの列は「切り替わり」
-        { holes, holeRows, rowTrans, colTrans: colTrans + (if top < rows then bitCountFrom (full `xor` runFn2 ix b (rows - 1)) 0 else 0), cells }
-    | otherwise =
-        let
-          row = runFn2 ix b y
-          hc = bitCountFrom ((full `xor` row) .&. covered) 0
-          -- 左右の壁は埋まっているものとして、横の切り替わりを数える
-          ext = (row `shl` 1) .|. 1 .|. (1 `shl` (cols + 1))
-          rt = bitCountFrom ((ext `xor` (ext `shr` 1)) .&. wall) 0
-          -- 上の行との縦の切り替わり（いちばん上は、何もない空から）
-          ct = bitCountFrom (row `xor` (if y == top then 0 else runFn2 ix b (y - 1))) 0
-        in
-          go (y + 1) (covered .|. row) (holes + hc) (holeRows + (if hc > 0 then 1 else 0)) (rowTrans + rt) (colTrans + ct) (cells + bitCountFrom row 0)
+-- 盤面から特徴のもとになる数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横と縦の切り替わり・でこぼこ・井戸の深さと場所・埋まったマス。計算は Net.js の statsImpl）
+foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Number)
 
 -- ===== 計算 =====
 
@@ -179,35 +148,16 @@ value w x =
   in
     runFn5 dot w h2 oW3 nH2 (runFn2 getN w oB3)
 
+foreign import learnImpl :: EffectFn5 (Array Number) (Array Number) Number Number (Array Int) Number
+
+-- 層の大きさと重みの並びの位置（learnImpl に渡す）
+dims :: Array Int
+dims = [ nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 ]
+
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
+-- | （誤差を ±1.5 で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）
 learn :: Weights -> Array Number -> Number -> Number -> Effect Number
-learn w x target lr = do
-  let
-    h1 = runFn6 denseImpl w x 0 oB1 nH1 nIn
-    h2 = runFn6 denseImpl w h1 oW2 oB2 nH2 nH1
-    v = runFn5 dot w h2 oW3 nH2 (runFn2 getN w oB3)
-    -- 誤差は ±1.5 で切る（急に大きく動かさない）
-    err = max (-1.5) (min 1.5 (target - v))
-    -- 各素子の誤差（ReLU が0なら伝わらない）。更新の前の重みで、出力側から順に求める
-    d2 = A.mapWithIndex (\k h -> if h > 0.0 then err * runFn2 getN w (oW3 + k) else 0.0) h2
-    d1 = A.mapWithIndex (\j h -> if h > 0.0 then back j 0 0.0 else 0.0) h1
-    back j k acc = if k >= nH2 then acc else back j (k + 1) (acc + runFn2 getN d2 k * runFn2 getN w (oW2 + k * nH1 + j))
-  upd oB3 (lr * err)
-  each nH2 \k -> do
-    upd (oW3 + k) (lr * err * runFn2 getN h2 k)
-    let g = lr * runFn2 getN d2 k
-    when (g /= 0.0) do
-      upd (oB2 + k) g
-      each nH1 \j -> upd (oW2 + k * nH1 + j) (g * runFn2 getN h1 j)
-  each nH1 \j -> do
-    let g = lr * runFn2 getN d1 j
-    when (g /= 0.0) do
-      upd (oB1 + j) g
-      each nIn \i -> upd (j * nIn + i) (g * runFn2 getN x i)
-  pure (target - v)
-  where
-  upd i d = runEffectFn3 setN w i (runFn2 getN w i + d)
-  each n f = A.foldl (\acc i -> acc *> f i) (pure unit) (A.range 0 (n - 1))
+learn w x target lr = runEffectFn5 learnImpl w x target lr dims
 
 -- ===== 重みの用意 =====
 
