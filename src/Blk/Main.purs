@@ -1325,9 +1325,10 @@ garbageHtml r =
   "<div class=\"vol\"><span><button type=\"button\" class=\"vlabel\" data-tip=\"" <> r.key <> "\">" <> r.label <> "</button><output id=\"" <> r.id <> "Out\"></output>"
     <> "<button type=\"button\" class=\"rst\" data-reset=\"" <> r.key <> "\">初期値</button></span>"
     <> "<div class=\"tip\" id=\"" <> r.id <> "Tip\" hidden>" <> r.desc <> "</div>"
+    <> "<div class=\"sl\">" <> btn (-r.fine) "−" "へらす"
     <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
     <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
-    <> "<div class=\"fine\">" <> btn (-r.fine) "−" "へらす" <> btn r.fine "＋" "ふやす" <> "</div></div>"
+    <> btn r.fine "＋" "ふやす" <> "</div></div>"
   where
   btn d sym word = "<button type=\"button\" data-adj=\"" <> r.key <> "\" data-d=\"" <> jsNum d
     <> "\" aria-label=\"" <> r.fineName <> word <> "\">" <> sym <> "</button>"

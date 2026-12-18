@@ -336,3 +336,9 @@ body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 .slots .sn { flex: 1; min-width: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
 .slots .chip { white-space: nowrap; padding: 6px 10px; }
 .slots .chip:disabled { opacity: .4; }
+
+/* おじゃまの設定：−／＋はスライダーの左右 */
+.sl { display: flex; align-items: center; gap: 6px; }
+.sl input { flex: 1; min-width: 0; }
+.sl button { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--panel); font-size: 20px; font-weight: 800; touch-action: manipulation; }
+.sl button:active { background: var(--btn); }
