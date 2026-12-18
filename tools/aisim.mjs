@@ -16,6 +16,8 @@ for (const p of (process.env.PRESETS ?? 'normal,hard,max,neural').split(',')) fo
   const run = f => () => { g = f(g).game; };
   const h = { game: () => g, move: dx => tryS(E.move(dx)), rotate: tryS(E.rotate), hold: tryS(E.hold(-1)), hardDrop: run(E.hardDrop), softDrop: run(E.softDrop) };
   const cfg = AC.makeConfig(p);
+  if (process.env.DEPTH) cfg.depth = Number(process.env.DEPTH);
+  if (process.env.WIDTH) cfg.width = Number(process.env.WIDTH);
   const ctl = AC.newCtl(h)(() => cfg)(false)();
   const t0 = Date.now(); let n = 0;
   while (!g.over && g.pieceId < 500 && n < 400000) { AC.update(ctl)(16)(true)(); g = E.update(16)(g).game; n++; }

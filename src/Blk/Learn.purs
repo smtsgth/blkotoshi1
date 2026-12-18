@@ -18,7 +18,7 @@ import Data.Foldable (fold, for_)
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Blk.Stats (fmtDate)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
@@ -43,7 +43,7 @@ type Slot = { name :: String, t :: Number, w :: Array Number }
 
 -- | 保存できる数
 slotMax :: Int
-slotMax = 8
+slotMax = 16
 
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
@@ -144,14 +144,14 @@ render = do
       pressed b = if b then "true" else "false"
       btn attrs label = "<button type=\"button\" " <> attrs <> ">" <> label <> "</button>"
     D.setHtml e $
-      "<div class=\"field\"><span class=\"label\">遊びながら学習</span><div class=\"chips\">"
-        <> btn ("class=\"chip\" data-learn=\"online\" aria-pressed=\"" <> pressed on <> "\"") (if on then "オン" else "オフ")
+      "<div class=\"field\"><span class=\"label\">遊びながら学習</span><div class=\"seg\">"
+        <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") "オン" <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") "オフ"
         <> "</div><p class=\"hint\">ふつうに遊んでいるとき、ニューラルCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラル」を選んだとき）。ゲームが終わると保存します。</p></div>"
         <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
         <> btn ("data-learn=\"mode:versus\" aria-pressed=\"" <> pressed s.versus <> "\"") "対戦"
         <> btn ("data-learn=\"mode:solo\" aria-pressed=\"" <> pressed (not s.versus) <> "\"") "ひとり"
-        <> "</div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"chips\">"
-        <> btn ("class=\"chip\" data-learn=\"awake\" aria-pressed=\"" <> pressed s.awake <> "\"") (if s.awake then "オン" else "オフ")
+        <> "</div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
+        <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") "オン" <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") "オフ"
         <> "</div><p class=\"hint\">オンだと、学習を始めてから止めるまで、画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。</p></div><div class=\"actions\">"
         <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
         <> "</div><p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
@@ -169,6 +169,7 @@ render = do
 slotsHtml :: St -> String
 slotsHtml s =
   "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
+    <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
@@ -229,7 +230,8 @@ onWorker m = do
       now <- D.perfNow
       Ref.modify_ (\s -> s { bench = Just { avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, benchTime = Just now, msg = if s.running then s.msg else "" }) st
     _ -> pure unit
-  render
+  -- 学習中の1秒ごとの知らせでは作り直さない（名前を打っている途中の入力欄が消えないように）
+  when (m.type /= "progress") render
 
 -- 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
 restoreOnline :: Effect Unit
@@ -242,23 +244,24 @@ action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   s <- Ref.read st
   case a of
-    "online" -> do
-      on <- Ref.read N.learnOn
-      unless s.running do
-        Ref.write (not on) N.learnOn
-        D.storeSet "learn" (not on)
-    "awake" -> do
-      Ref.modify_ (_ { awake = not s.awake }) st
-      D.storeSet "learnawake" (not s.awake)
-      when s.running (setWake (not s.awake))
+    _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> unless s.running do
+      Ref.write (v == "on") N.learnOn
+      D.storeSet "learn" (v == "on")
+    _ | Just v <- Str.stripPrefix (Str.Pattern "awake:") a -> do
+      let on = v == "on"
+      Ref.modify_ (_ { awake = on }) st
+      D.storeSet "learnawake" on
+      when s.running (setWake on)
     "slot-save" -> do
+      typed <- toMaybe <$> D.byIdN "slotName" >>= maybe (pure "") D.getValue
       now <- D.dateNow
       cur <- N.current
       let
         lines = case s.bench of
           Just b -> "・" <> fix1 b.avgLines <> "ライン"
           Nothing -> ""
-        name = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
+        auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
+        name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
         slots = A.take slotMax (A.cons { name, t: now, w: N.copyOf cur } s.slots)
       Ref.modify_ (_ { slots = slots, delAsk = Nothing, msg = "今の重みを保存しました" }) st
       saveSlots slots

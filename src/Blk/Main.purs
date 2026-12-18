@@ -1193,7 +1193,7 @@ renderMenu app = do
 
   pf <- Perf.shown
   el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") [ 30, 60 ])
-  el "perfSeg" >>= flip D.setHtml ("<button type=\"button\" class=\"chip\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">" <> (if pf then "出している" else "出さない") <> "</button>")
+  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">出す</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">出さない</button></div>")
 
   el "atkSeg" >>= flip D.setHtml (seg AF.styles \k ->
     "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")
@@ -1595,8 +1595,8 @@ main = do
               D.storeSet "miniFps" (intOf v)
               renderMenu app
               draw app
-          | Just _ <- perf -> do
-              on <- not <$> Perf.shown
+          | Just pv <- perf -> do
+              let on = pv == "1"
               Perf.setShown on
               D.storeSet "perf" on
               renderMenu app
