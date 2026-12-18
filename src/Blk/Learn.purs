@@ -31,6 +31,7 @@ foreign import newWorkerImpl :: Effect (Nullable Worker)
 foreign import postMsg :: forall a. Worker -> a -> Effect Unit
 foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
 foreign import terminate :: Worker -> Effect Unit
+foreign import setWake :: Boolean -> Effect Unit
 
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
@@ -42,13 +43,15 @@ type St =
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
-  , wasOnline :: Boolean, lastSave :: Number }
+  , wasOnline :: Boolean, lastSave :: Number
+  , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
+  }
 
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { worker: Nothing, running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0 }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -66,7 +69,8 @@ init = do
   Ref.write on N.learnOn
   total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
   vs <- D.storeGet "learnmode" <#> \v -> fromMaybe true (v >>= D.asBool)
-  Ref.modify_ (_ { total = total, versus = vs }) st
+  awake <- D.storeGet "learnawake" <#> \v -> fromMaybe true (v >>= D.asBool)
+  Ref.modify_ (_ { total = total, versus = vs, awake = awake }) st
 
 -- | 重みと学習したゲーム数を保存する
 save :: Effect Unit
@@ -129,7 +133,9 @@ render = do
         <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
         <> btn ("data-learn=\"mode:versus\" aria-pressed=\"" <> pressed s.versus <> "\"") "対戦"
         <> btn ("data-learn=\"mode:solo\" aria-pressed=\"" <> pressed (not s.versus) <> "\"") "ひとり"
-        <> "</div><div class=\"actions\">"
+        <> "</div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"chips\">"
+        <> btn ("class=\"chip\" data-learn=\"awake\" aria-pressed=\"" <> pressed s.awake <> "\"") (if s.awake then "オン" else "オフ")
+        <> "</div><p class=\"hint\">オンだと、学習を始めてから止めるまで、画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。</p></div><div class=\"actions\">"
         <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
         <> "</div><p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
         <> "<p class=\"hint\">対戦：同じ重みの2人が、盤面を描かずに高速で対戦します（おじゃまの決まりは本番と同じ）。ひとり：おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
@@ -180,6 +186,7 @@ onWorker m = do
       void (N.replace m.w)
       Ref.modify_ (\s -> s { running = false, total = s.total + (m.games - s.games), msg = "止めました（" <> show m.games <> "ゲーム学習）" }) st
       restoreOnline
+      setWake false
       save
       render
     "bench" -> do
@@ -204,6 +211,10 @@ action a ts = do
       unless s.running do
         Ref.write (not on) N.learnOn
         D.storeSet "learn" (not on)
+    "awake" -> do
+      Ref.modify_ (_ { awake = not s.awake }) st
+      D.storeSet "learnawake" (not s.awake)
+      when s.running (setWake (not s.awake))
     "mode:versus" -> setMode true
     "mode:solo" -> setMode false
     "start" -> unless s.running do
@@ -215,6 +226,7 @@ action a ts = do
           Ref.write false N.learnOn
           cur <- N.current
           Ref.modify_ (_ { running = true, wasOnline = on, games = 0, moves = 0, msg = "" }) st
+          setWake s.awake
           postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts }
     "stop" -> when s.running (for_ s.worker \w -> postMsg w { cmd: "stop" })
     "bench" -> unless s.running do
