@@ -154,6 +154,7 @@ render :: Effect Unit
 render = do
   s <- Ref.read st
   on <- Ref.read N.learnOn
+  curW <- N.current
   box <- toMaybe <$> D.byIdN "learnBody"
   for_ box \e -> do
     let
@@ -177,7 +178,7 @@ render = do
         <> "<p class=\"hint\">対戦：同じ重みの2人が、盤面を描かずに高速で対戦します（おじゃまの決まりは本番と同じ）。ひとり：おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
         <> "<p class=\"record\" id=\"learnBench\">" <> benchText s <> "</p>"
         <> "<p class=\"hint\">これまでに自己対戦で学習したゲーム：" <> show s.total <> "</p>"
-        <> slotsHtml s
+        <> slotsHtml curW s
         <> "<div class=\"chips\">"
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
         <> btn "class=\"chip all\" data-learn=\"initial\"" "最初の重みに戻す"
@@ -190,8 +191,8 @@ targetChip s i name =
     <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
 
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
-slotsHtml :: St -> String
-slotsHtml s =
+slotsHtml :: Array Number -> St -> String
+slotsHtml cur s =
   "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
@@ -200,7 +201,7 @@ slotsHtml s =
   where
   row i sl =
     "<li><span class=\"sn\">" <> sl.name <> "</span>"
-      <> "<button type=\"button\" class=\"chip\" data-learn=\"slot-load:" <> show i <> "\"" <> (if s.running then " disabled" else "") <> ">読み込む</button>"
+      <> "<button type=\"button\" class=\"chip\" data-learn=\"slot-load:" <> show i <> "\" aria-pressed=\"" <> (if sl.w == cur then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> (if sl.w == cur then "使用中" else "使う") <> "</button>"
       <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
           else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">削除</button>")
       <> "</li>"
@@ -293,7 +294,7 @@ action a ts = do
       for_ (A.index s.slots i) \sl -> do
         ok <- N.replace sl.w
         when ok do
-          Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = "保存した重みを読み込みました（" <> sl.name <> "）" }) st
+          Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = "この重みを使います（" <> sl.name <> "）" }) st
           save
     _ | Just i <- idxOf "slot-del:" a ->
       if s.delAsk == Just i then do
