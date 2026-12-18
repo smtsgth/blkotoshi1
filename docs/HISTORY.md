@@ -158,6 +158,8 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 - 音まわりの整理：`Sound.purs` の「音の部品」（`tone`・`noise`・`note`・`bell`・`arp` と `Kit`・`Bus`・`Graph`）を `Audio.purs` に移した。`Sound.purs` は効果音・BGM の組み立てだけ（511→374行）。音は変えていない。
 
+- Main.purs の分割：1869行を、`Screen.purs`（状態の型・レイアウト・拡大表示・名前欄・描画、約720行）、`Menu.purs`（メニュー・AI の調整画面・音・おじゃまの設定、約330行）、`Main.purs`（進行と起動、約890行）の3つにした。呼び出しは Main → Menu → Screen の一方向で、循環しない（`applyTheme` を Menu に、`isMini`・`clearPlayers`・`setSize` を Screen に置いたため）。動きは変えていない。
+
 ## 確認のしかた（これまで使った方法）
 
 - Playwright（Python）で、縦向き 360×640・390×800・412×915、横向き 844×390、パソコン 1280×720 × 2〜4人 × 操作／観戦の全通りについて、各盤面が画面内に収まり、重ならず、名前欄が盤面にかぶらないことを数値で確かめた。

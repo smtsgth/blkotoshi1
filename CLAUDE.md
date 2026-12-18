@@ -33,7 +33,9 @@
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
 | `js/main.js` / `js/aiworker.js` | 入口（中身は PureScript）。ワーカーは AI を別処理で考えさせる |
-| `src/Blk/Main.purs` | 全体のつなぎ役（メニュー、進行、対戦、配置、画面の高さ、設定の読み書き）。おじゃまの調整は `garbageRules` の表から作る |
+| `src/Blk/Main.purs` | ゲームの進行（1手の処理・AI への指示・攻撃・順位・決着）と、起動（ボタンやキーの結びつけ、画面の高さ）。おじゃまの調整は `garbageRules` の表から作る |
+| `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト、拡大表示、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
+| `src/Blk/Menu.purs` | メニュー：テーマの反映、メニューの表示、AI の調整画面、音、おじゃまの設定（表示と値の保存。ボタンの結びつけは Main の起動で行う） |
 | `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
 | `src/Blk/Shapes.purs` | ブロックの形・色・回転 |
@@ -63,7 +65,7 @@
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
-- 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Main.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
+- 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
 - 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。
