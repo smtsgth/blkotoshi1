@@ -30,7 +30,7 @@
 
 | ファイル | 役割 |
 |---|---|
-| `index.html` | ページの骨組み |
+| `index.html` | ページの骨組み（対戦画面の上に操作説明バー `#helpBar`。メニューの「操作説明を対戦画面に出す」で有／無、保存は `blk-help`。キー表示は PC（hover:hover）のときだけ） |
 | `css/style.css` | 見た目 |
 | `js/main.js` / `js/aiworker.js` | 入口（中身は PureScript）。ワーカーは AI を別処理で考えさせる |
 | `src/Blk/Main.purs` | ゲームの進行（1手の処理・AI への指示・攻撃・順位・決着）と、起動（ボタンやキーの結びつけ、画面の高さ）。おじゃまの調整は `garbageRules` の表から作る |

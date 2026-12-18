@@ -718,3 +718,11 @@ setSize app c r = Ref.write (E.clampSize c r) app.size
 -- | 小さな盤面か（名前欄を小さくする盤面。自分が操作するときは自分以外、観戦のときは3人以上）
 isMini :: Int -> Boolean -> Int -> Boolean
 isMini n human i = n > 1 && (if human then i > 0 else n >= 3)
+
+-- | 対戦画面の操作説明（#helpBar）を出す・隠す。高さが変わるので、配置をやり直す
+applyHelp :: App -> Effect Unit
+applyHelp app = do
+  on <- _.help <$> Ref.read app.set
+  bar <- el "helpBar"
+  D.setHidden bar (not on)
+  layout app

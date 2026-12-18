@@ -26,6 +26,7 @@ type Settings =
   , garbageDelay :: Number, comboRate :: Number, rushStart :: Number, rushEvery :: Number, cols :: Int, rows :: Int, p1 :: String
   , theme :: String, bg :: String, skin :: String, attackFx :: String
   , miniFps :: Int -- 小さい盤面を描く速さ（30 か 60）
+  , help :: Boolean -- 操作説明を対戦画面に出すか
   }
 
 
@@ -137,12 +138,13 @@ loadSettings = do
   skin <- getS "skin" "gloss"
   attackFx <- getS "attackFx" "orb"
   miniFps0 <- getI "miniFps" 30
+  help <- getB "help" true
   -- 古い保存データや、表に無い値になっていたら初期値に戻す
   let
     mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else "endless"
     sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
-  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30 }
+  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30, help }
 
 modeOf :: String -> S.Mode
 modeOf id = fromMaybe { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "" } (A.find (\m -> m.id == id) S.modes)

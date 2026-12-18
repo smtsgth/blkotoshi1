@@ -37,7 +37,7 @@ import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.Menu (adjust, applyTheme, changeSize, closeAI, fmtParam, garbageHtml, hideOverlay, modifyAI, openAI, renderAI, renderGarbage, renderMenu, renderPresets, renderRecord, renderSound, saveAIs, saveSound, seg, setGarbage, showOverlay, unsafeHead)
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applySkin5, boardRect, buzz, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, goZoom, heard, holdCount, inGame, isHumanSlot, layout, maybe', nameOf, openZoom, paint, resetCallouts, setSize, sfx, showZoomPos, traverse_, vibrate)
+import Blk.Screen (App, applyHelp, Player, aiBudget, aiCfg, aiLabel, applySkin5, boardRect, buzz, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, goZoom, heard, holdCount, inGame, isHumanSlot, layout, maybe', nameOf, openZoom, paint, resetCallouts, setSize, sfx, showZoomPos, traverse_, vibrate)
 
 -- ===== 進行 =====
 
@@ -540,6 +540,7 @@ main = do
       fx <- d "fx"
       perf <- d "perf"
       minifps <- d "minifps"
+      help <- d "help"
       learn <- d "learn"
       let
         restart = whenIdle (clearPlayers app *> layout app)
@@ -625,6 +626,11 @@ main = do
               Learn.action v
                 { cols: sz.cols, rows: sz.rows, pieces: s.pieces, pentoRatio: toNumber s.pentoRatio / 100.0
                 , comboRate: s.comboRate, delayMs: s.garbageDelay }
+          | Just v <- help -> do
+              Ref.modify_ (_ { help = v == "1" }) app.set
+              D.storeSet "help" (v == "1")
+              applyHelp app
+              renderMenu app
           | Just v <- minifps -> do
               Ref.modify_ (_ { miniFps = intOf v }) app.set
               D.storeSet "miniFps" (intOf v)
@@ -872,6 +878,7 @@ main = do
   b0 <- BG.applyBackground s1.bg bodyEl 1.0 -- 表に無い id なら無地に戻す
   Ref.modify_ (_ { bg = b0.id }) app.set
   applyTheme app s1.theme
+  applyHelp app
   showOverlay app "menu" "ブロック落とし" ""
   layout app
   D.onResizeObs arena (layout app)
