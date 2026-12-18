@@ -146,7 +146,7 @@ renderMenu app = do
 
   pf <- Perf.shown
   el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") [ 30, 60 ])
-  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">出す</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">出さない</button></div>")
+  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">有</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">無</button></div>")
 
   el "atkSeg" >>= flip D.setHtml (seg AF.styles \k ->
     "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")

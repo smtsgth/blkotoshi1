@@ -204,7 +204,7 @@ body:not(.watch) .pane.main { cursor: default; }
 .fine { display: flex; gap: 6px; }
 .fine button { flex: 1; min-height: 40px; border-radius: 10px; background: var(--panel); font-size: 20px; font-weight: 800; touch-action: manipulation; }
 .fine button:active { background: var(--btn); }
-.sfxList summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--dim); }
+.sfxList summary { font-size: 14px; }
 .sfxList .chips { padding-top: 4px; }
 
 /* 順位 */
@@ -308,7 +308,7 @@ body.wide .pane.mini .tag { width: 96px; }
 .stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
 .stats .recent .dt { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
 .stats .recent small { display: block; font-size: 12px; color: var(--dim); }
-.statsBox summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 16px; color: var(--dim); }
+.statsBox summary { font-size: 16px; }
 .statsBox .chips { justify-content: center; padding-top: 8px; }
 .tag .sub b small { font-size: .75em; color: var(--dim); font-weight: 500; }
 #targetSeg[hidden], #modeHint[hidden] { display: none; }
@@ -357,3 +357,11 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .rules li { position: relative; padding-left: 18px; line-height: 1.6; color: var(--dim-d); }
 .rules li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
 .howto .tx { flex: 1; min-width: 0; }
+
+/* 折りたたみ（ニューラルCPUの学習・成績・効果音の試聴）はボタンの見た目にする */
+.statsBox summary, .sfxList summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 14px; background: var(--panel); color: var(--ink); font-weight: 800; box-shadow: 0 3px 0 rgba(0, 0, 0, .1); touch-action: manipulation; user-select: none; }
+.statsBox summary::-webkit-details-marker, .sfxList summary::-webkit-details-marker { display: none; }
+.statsBox summary::after, .sfxList summary::after { content: "▾"; color: var(--acc); transition: transform .2s; }
+.statsBox[open] summary::after, .sfxList[open] summary::after { transform: rotate(180deg); }
+.statsBox summary:active, .sfxList summary:active { background: var(--btn); box-shadow: 0 1px 0 rgba(0, 0, 0, .1); transform: translateY(2px); }
+.statsBox[open] > summary, .sfxList[open] > summary { margin-bottom: 8px; }

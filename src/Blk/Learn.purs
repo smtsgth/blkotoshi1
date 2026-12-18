@@ -181,7 +181,6 @@ render = do
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
-        <> btn "class=\"chip all\" data-learn=\"initial\"" "最初の重みに戻す"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div>"
 
@@ -193,15 +192,20 @@ targetChip s i name =
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
-  "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
+  "<div class=\"field\"><span class=\"label\">使う重み（CPU が使う）</span><div class=\"chips\">"
+    <> useChip (cur == initial) "data-learn=\"initial\"" "最初の重み"
+    <> fold (A.mapWithIndex (\i sl -> useChip (sl.w == cur) ("data-learn=\"slot-load:" <> show i <> "\"") sl.name) s.slots)
+    <> "</div><p class=\"hint\">押した重みを、ニューラルCPUが使います（学習中は変えられません）。</p></div>"
+    <> "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
   where
+  useChip on attr label =
+    "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> label <> "</button>"
   row i sl =
     "<li><span class=\"sn\">" <> sl.name <> "</span>"
-      <> "<button type=\"button\" class=\"chip\" data-learn=\"slot-load:" <> show i <> "\" aria-pressed=\"" <> (if sl.w == cur then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> (if sl.w == cur then "使用中" else "使う") <> "</button>"
       <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
           else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">削除</button>")
       <> "</li>"
