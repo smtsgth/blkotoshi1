@@ -20,7 +20,7 @@ import Effect (Effect)
 type Settings =
   { count :: Int, mode :: String, sprintLines :: Int, ultraMin :: Int
   , next :: Int, hold :: Int, pieces :: String, pentoRatio :: Int, pentoColor :: Boolean, skin5 :: String
-  , garbageDelay :: Number, comboRate :: Number, cols :: Int, rows :: Int, p1 :: String
+  , garbageDelay :: Number, comboRate :: Number, rushStart :: Number, rushEvery :: Number, cols :: Int, rows :: Int, p1 :: String
   , theme :: String, bg :: String, skin :: String, attackFx :: String
   , miniFps :: Int -- 小さい盤面を描く速さ（30 か 60）
   }
@@ -47,6 +47,14 @@ garbageRules =
   , { key: "comboRate", id: "combo", label: "連続の倍率", aria: "連続消去の倍率"
     , lo: 0.0, hi: 3.0, step: 0.01, fine: 0.01, fineName: "0.01"
     , get: _.comboRate, set: \v s -> s { comboRate = v }, fmt: \v -> "×" <> fixed2 v
+    }
+  , { key: "rushStart", id: "rushStart", label: "自動せり上がりの開始（対戦）", aria: "自動せり上がりが始まるまでの時間"
+    , lo: 10000.0, hi: 300000.0, step: 1000.0, fine: 1000.0, fineName: "1秒"
+    , get: _.rushStart, set: \v s -> s { rushStart = v }, fmt: \v -> show (floor (v / 1000.0 + 0.5)) <> "秒"
+    }
+  , { key: "rushEvery", id: "rushEvery", label: "自動せり上がりの間隔（対戦）", aria: "自動せり上がりの間隔"
+    , lo: 1000.0, hi: 20000.0, step: 500.0, fine: 500.0, fineName: "0.5秒"
+    , get: _.rushEvery, set: \v s -> s { rushEvery = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
     }
   ]
 
@@ -110,6 +118,8 @@ loadSettings = do
   skin5 <- getS "skin5" "retro"
   garbageDelay <- getN "garbageDelay" 0.0
   comboRate <- getN "comboRate" 0.5
+  rushStart <- getN "rushStart" 90000.0
+  rushEvery <- getN "rushEvery" 5000.0
   cols <- getI "cols" 10
   rows <- getI "rows" 20
   p1 <- getS "p1" "human"
@@ -123,7 +133,7 @@ loadSettings = do
     mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else "endless"
     sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
-  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30 }
+  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30 }
 
 modeOf :: String -> S.Mode
 modeOf id = fromMaybe { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "" } (A.find (\m -> m.id == id) S.modes)

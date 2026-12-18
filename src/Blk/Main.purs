@@ -51,14 +51,6 @@ import Foreign.Object as O
 aiBudget :: Number
 aiBudget = 8.0
 
--- | 対戦開始から、全員にせり上がりが始まるまで(ms)
-rushStart :: Number
-rushStart = 90000.0
-
--- | せり上がりの間隔(ms)
-rushEvery :: Number
-rushEvery = 5000.0
-
 -- | 盤面どうしのすき間
 gap :: Number
 gap = 10.0
@@ -927,6 +919,9 @@ loop app now = do
 -- | 長引いた対戦の決着用：一定時間後、全員の下から定期的にせり上がる。段数はだんだん増える
 rush :: App -> Number -> Effect Unit
 rush app dt = do
+  set <- Ref.read app.set
+  let rushStart = set.rushStart
+      rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed
   elapsed <- Ref.read app.elapsed
   unless (elapsed < rushStart) do

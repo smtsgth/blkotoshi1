@@ -79,7 +79,7 @@
     <div class="field"><span class="label">おじゃま（次のゲームから）</span>
       <div class="vols" id="garbageVols"></div>
       <p class="hint" id="comboEx"></p>
-      <p class="hint">遅れ：受け取ったおじゃまが、せり上がれるようになるまでの時間。盤面左の帯は、濃い部分がすぐせり上がる段、薄い部分が待っている段です。</p>
+      <p class="hint">遅れ：受け取ったおじゃまが、せり上がれるようになるまでの時間。盤面左の帯は、濃い部分がすぐせり上がる段、薄い部分が待っている段です。<br>自動せり上がり：対戦が長引いたときの決着用。開始の時間が過ぎると、間隔ごとに全員の下からせり上がります（段数は20秒ごとに1段増えます）。</p>
     </div>
     <div class="field"><span class="label">プレイヤー</span><div class="players" id="playerList"></div></div>
     <div class="actions">
@@ -110,7 +110,7 @@
       <label class="vol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
     </div>
     <details class="sfxList"><summary>効果音を試聴（22種類）</summary><div class="chips" id="sfxGrid"></div></details>
-    <p class="hint">盤面をタップで回転・左右スワイプで移動・下へ素早くはらうと一気に落下・上へはらうとHOLD（HOLDの枠をタップするとその枠と入れ替え）。<br>2列以上消すと、ほかの誰か1人の下からブロックがせり上がります。対戦が90秒を過ぎると全員にせり上がりが始まります。</p>
+    <p class="hint">盤面をタップで回転・左右スワイプで移動・下へ素早くはらうと一気に落下・上へはらうとHOLD（HOLDの枠をタップするとその枠と入れ替え）。<br>2列以上消すと、ほかの誰か1人の下からブロックがせり上がります。対戦が長引くと、全員に自動でせり上がりが始まります（開始の時間と間隔はおじゃまの設定で変えられます）。</p>
   </div>
 
   <!-- AIの調整 -->
