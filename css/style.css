@@ -15,6 +15,7 @@ html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 500 16px/1.45 "M PLUS Rounded 1c", system-ui, sans-serif;
+  text-rendering: geometricPrecision; /* Firefox（Windows）で小さい文字がヒンティングでギザつくのを避け、字形をなめらかに描く */
   overflow: hidden; user-select: none; -webkit-user-select: none;
   transition: background-color .3s;
 }
