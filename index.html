@@ -108,7 +108,33 @@
       <label class="vol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
     </div>
     <details class="sfxList"><summary>効果音を試聴（22種類）</summary><div class="chips" id="sfxGrid"></div></details>
-    <p class="hint">盤面をタップで回転・左右スワイプで移動・下へ素早くはらうと一気に落下・上へはらうとHOLD（HOLDの枠をタップするとその枠と入れ替え）。<br>2列以上消すと、ほかの誰か1人の下からブロックがせり上がります。対戦が長引くと、全員に自動でせり上がりが始まります（開始の時間と間隔はおじゃまの設定で変えられます）。</p>
+    <div class="field"><span class="label">操作（スマホ）</span>
+      <ul class="howto">
+        <li><span class="ico">👆</span><span class="tx">盤面をタップ<b>回転</b></span></li>
+        <li><span class="ico">↔</span><span class="tx">左右にスワイプ<b>移動</b></span></li>
+        <li><span class="ico">⤓</span><span class="tx">下へ素早くはらう<b>一気に落下</b></span></li>
+        <li><span class="ico">⤒</span><span class="tx">上へはらう<b>HOLD</b>（HOLDの枠をタップすると、その枠と入れ替え）</span></li>
+      </ul>
+    </div>
+    <div class="field"><span class="label">操作（キーボード）</span>
+      <ul class="howto">
+        <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span class="tx"><b>移動</b></span></li>
+        <li><span class="keys"><kbd>↓</kbd></span><span class="tx"><b>1段ずつ落とす</b></span></li>
+        <li><span class="keys"><kbd>↑</kbd><kbd>X</kbd></span><span class="tx"><b>回転</b></span></li>
+        <li><span class="keys"><kbd>Space</kbd></span><span class="tx"><b>一気に落下</b></span></li>
+        <li><span class="keys"><kbd>C</kbd><kbd>Shift</kbd></span><span class="tx"><b>HOLD</b></span></li>
+      </ul>
+    </div>
+    <div class="field"><span class="label">ルール</span>
+      <ul class="rules">
+        <li>ブロックを置いて、横一列をそろえると消える。</li>
+        <li>2列以上まとめて消すと、ほかの誰か1人の下から、ブロック（おじゃま）がせり上がる。</li>
+        <li>受け取ったおじゃまは、消すと打ち消せる。「遅れ」の間は、まだせり上がらない。</li>
+        <li>連続して消すほど、送る段数が増える。</li>
+        <li>対戦が長引くと、全員に自動でせり上がりが始まる（開始の時間と間隔は、おじゃまの設定で変えられる）。</li>
+        <li>積み上がって新しいブロックが出せなくなったら負け。最後まで残った人が勝ち。</li>
+      </ul>
+    </div>
   </div>
 
   <!-- AIの調整 -->

@@ -343,3 +343,14 @@ body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 .sl button { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--panel); font-size: 20px; font-weight: 800; touch-action: manipulation; }
 .sl button:active { background: var(--btn); }
 .slotname { width: 100%; box-sizing: border-box; min-height: 40px; margin: 6px 0; padding: 6px 12px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font-size: 15px; color: var(--ink); }
+
+/* 操作説明・ルール */
+.howto, .rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink); }
+.howto li { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 12px; padding: 6px 10px; line-height: 1.5; }
+.howto b { margin: 0 4px; }
+.howto .ico { flex: none; width: 34px; text-align: center; font-size: 20px; }
+.howto .keys { flex: none; min-width: 84px; display: flex; gap: 4px; justify-content: center; }
+kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7px; background: var(--panel); border: 1px solid var(--btn); border-bottom-width: 3px; font: 700 13px/1.2 inherit; text-align: center; color: var(--ink); }
+.rules li { position: relative; padding-left: 18px; line-height: 1.6; color: var(--dim); }
+.rules li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
+.howto .tx { flex: 1; min-width: 0; }
