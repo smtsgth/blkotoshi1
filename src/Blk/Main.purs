@@ -1322,7 +1322,9 @@ renderSound app = do
 -- | スライダーと −／＋ボタンの HTML（表から作る）
 garbageHtml :: GarbageRule -> String
 garbageHtml r =
-  "<div class=\"vol\"><span>" <> r.label <> "<output id=\"" <> r.id <> "Out\"></output></span>"
+  "<div class=\"vol\"><span><button type=\"button\" class=\"vlabel\" data-tip=\"" <> r.key <> "\">" <> r.label <> "</button><output id=\"" <> r.id <> "Out\"></output>"
+    <> "<button type=\"button\" class=\"rst\" data-reset=\"" <> r.key <> "\">初期値</button></span>"
+    <> "<div class=\"tip\" id=\"" <> r.id <> "Tip\" hidden>" <> r.desc <> "</div>"
     <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
     <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
     <> "<div class=\"fine\">" <> btn (-r.fine) "−" "へらす" <> btn r.fine "＋" "ふやす" <> "</div></div>"
@@ -1337,7 +1339,7 @@ renderGarbage app = do
     el (r.id <> "In") >>= flip D.setValue (jsNum (r.get s))
     el (r.id <> "Out") >>= flip D.setText (r.fmt (r.get s))
   let ex = Str.joinWith "・" (map (\c -> show c <> "連続 +" <> show (floor (s.comboRate * toNumber (c - 1) + 1.0e-9))) [ 2, 3, 4, 5 ])
-  el "comboEx" >>= flip D.setText ("消した行のぶんに加えて送る段数：" <> ex)
+  el "comboTip" >>= flip D.setText ("連続して消したとき、消した行のぶんに加えて送る段数の倍率です。今の値では " <> ex <> "。")
 
 -- | 値を変えて保存し、表示を直す
 setGarbage :: App -> GarbageRule -> Number -> Effect Unit
@@ -1721,8 +1723,18 @@ main = do
 
   -- おじゃまのルール（表から部品を作る）
   el "garbageVols" >>= flip D.setHtml (A.foldMap garbageHtml garbageRules)
-  for_ garbageRules \r -> el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
-    D.getValue input >>= setGarbage app r <<< numOf
+  tipT <- Ref.new Nothing
+  let
+    showTip r = do
+      for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden (q.key /= r.key)
+      Ref.read tipT >>= for_ <@> D.clearTimeout_
+      t <- D.setTimeout_ 5000 (for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden true)
+      Ref.write (Just t) tipT
+  for_ garbageRules \r -> do
+    el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
+      D.getValue input >>= \v -> setGarbage app r (numOf v) *> showTip r
+    D.queryAll ("[data-tip=\"" <> r.key <> "\"]") >>= traverse_ \b -> D.on b "click" \_ -> showTip r
+    D.queryAll ("[data-reset=\"" <> r.key <> "\"]") >>= traverse_ \b -> D.on b "click" \_ -> setGarbage app r r.def *> showTip r
   -- −／＋ボタン：押しっぱなしで続けて変わる
   for_ garbageRules \r -> D.queryAll ("[data-adj=\"" <> r.key <> "\"]") >>= traverse_ \b -> do
     t1 <- Ref.new Nothing
@@ -1734,7 +1746,7 @@ main = do
     D.on b "pointerdown" \e -> do
       D.preventDefault e
       d <- maybe' 0.0 numOf <$> dataOf b "d"
-      let go = adjust app r d
+      let go = adjust app r d *> showTip r
       go
       t <- D.setTimeout_ 400 (D.setInterval_ 60 go >>= \i -> Ref.write (Just i) t2)
       Ref.write (Just t) t1

@@ -35,25 +35,31 @@ maxPlayers = 4
 type GarbageRule =
   { key :: String, id :: String, label :: String, aria :: String
   , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String
+  , def :: Number -- 初期値（「初期値」ボタンで戻す値。保存データが無いときもこの値）
+  , desc :: String -- 項目名や値を操作したときに出す吹き出しの説明
   , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
   }
 
 garbageRules :: Array GarbageRule
 garbageRules =
   [ { key: "garbageDelay", id: "delay", label: "遅れ", aria: "おじゃまの遅れ"
-    , lo: 0.0, hi: 5000.0, step: 10.0, fine: 10.0, fineName: "0.01秒"
+    , lo: 0.0, hi: 5000.0, step: 10.0, fine: 10.0, fineName: "0.01秒", def: 0.0
+    , desc: "受け取ったおじゃまが、せり上がれるようになるまでの時間。盤面左の帯は、濃い部分がすぐせり上がる段、薄い部分が待っている段です。"
     , get: _.garbageDelay, set: \v s -> s { garbageDelay = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
     }
   , { key: "comboRate", id: "combo", label: "連続の倍率", aria: "連続消去の倍率"
-    , lo: 0.0, hi: 3.0, step: 0.01, fine: 0.01, fineName: "0.01"
+    , lo: 0.0, hi: 3.0, step: 0.01, fine: 0.01, fineName: "0.01", def: 0.5
+    , desc: "連続して消したとき、消した行のぶんに加えて送る段数の倍率です。"
     , get: _.comboRate, set: \v s -> s { comboRate = v }, fmt: \v -> "×" <> fixed2 v
     }
-  , { key: "rushStart", id: "rushStart", label: "自動せり上がりの開始（対戦）", aria: "自動せり上がりが始まるまでの時間"
-    , lo: 10000.0, hi: 300000.0, step: 1000.0, fine: 1000.0, fineName: "1秒"
+  , { key: "rushStart", id: "rushStart", label: "自動せり上がり開始", aria: "自動せり上がりが始まるまでの時間"
+    , lo: 10000.0, hi: 300000.0, step: 1000.0, fine: 1000.0, fineName: "1秒", def: 90000.0
+    , desc: "対戦が長引いたときの決着用。この時間が過ぎると、全員の下から自動でせり上がります。"
     , get: _.rushStart, set: \v s -> s { rushStart = v }, fmt: \v -> show (floor (v / 1000.0 + 0.5)) <> "秒"
     }
-  , { key: "rushEvery", id: "rushEvery", label: "自動せり上がりの間隔（対戦）", aria: "自動せり上がりの間隔"
-    , lo: 1000.0, hi: 20000.0, step: 500.0, fine: 500.0, fineName: "0.5秒"
+  , { key: "rushEvery", id: "rushEvery", label: "自動せり上がり間隔", aria: "自動せり上がりの間隔"
+    , lo: 1000.0, hi: 20000.0, step: 500.0, fine: 500.0, fineName: "0.5秒", def: 5000.0
+    , desc: "自動せり上がりの間隔です。短いほど速く積み上がります（段数は20秒ごとに1段増えます）。"
     , get: _.rushEvery, set: \v s -> s { rushEvery = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
     }
   ]

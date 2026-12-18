@@ -201,6 +201,12 @@ resolve c
       i <- randomInt 0 2
       r <- randomInt 2 8
       pure c { pieces = fromMaybe "tetro" (A.index [ "tetro", "mix", "pento" ] i), pentoRatio = toNumber r / 10.0 }
+  -- any5：any より5マスを多めにする（5マスだけ 1/2、4＋5マス 3/10、4マスだけ 1/5）
+  | c.pieces == "any5" = do
+      i <- randomInt 0 9
+      r <- randomInt 4 9
+      let kind = if i < 5 then "pento" else if i < 8 then "mix" else "tetro"
+      pure c { pieces = kind, pentoRatio = toNumber r / 10.0 }
   | otherwise = pure c
 
 -- ===== 腕前の測定 =====

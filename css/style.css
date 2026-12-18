@@ -319,3 +319,13 @@ body.wide .pane.mini .tag { width: 96px; }
 /* 計測表示（アドレスに ?perf を付けたときだけ出る） */
 .perfhud { position: fixed; left: 4px; top: calc(var(--app-top, 0px) + 4px); z-index: 60; pointer-events: none; white-space: pre; font: 11px/1.35 monospace; color: #fff; background: rgba(0,0,0,.65); padding: 3px 6px; border-radius: 6px; }
 body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
+
+/* おじゃまの設定：縦に並べ、説明は吹き出し（項目名や値を触ると出る） */
+#garbageVols { grid-template-columns: minmax(0, 1fr); }
+.vol { position: relative; }
+.vol .vlabel { background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; flex: 1; min-height: 28px; touch-action: manipulation; text-decoration: underline dotted; text-underline-offset: 3px; }
+.vol .rst { align-self: center; white-space: nowrap; background: var(--panel); border-radius: 8px; padding: 2px 8px; font-size: 12px; color: var(--dim); min-height: 28px; touch-action: manipulation; }
+.vol .rst:active { background: var(--btn); }
+.vol .tip { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 5; background: var(--panel); color: var(--ink); border: 1px solid var(--acc); border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: none; }
+.vol .tip::after { content: ""; position: absolute; left: 24px; top: 100%; border: 7px solid transparent; border-top-color: var(--acc); }
+.vol .tip[hidden] { display: none; }
