@@ -1,5 +1,9 @@
 // 学習用ワーカーの橋渡し：メッセージの受け取り・送り、少しあとにもう一度呼ぶ、時刻
 export const onMsg = f => () => { self.onmessage = e => f(e.data)(); };
 export const post = m => () => { self.postMessage(m); };
-export const later = f => () => { setTimeout(f, 0); };
+// setTimeout はタブが裏に回ると1秒おき以下に間引かれる。MessageChannel なら間引かれず、裏でも学習が進む
+const ch = new MessageChannel();
+let next = null;
+ch.port1.onmessage = () => { const f = next; next = null; if (f) f(); };
+export const later = f => () => { next = f; ch.port2.postMessage(0); };
 export const now = () => performance.now();
