@@ -53,7 +53,7 @@
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、色のテーマ（`themes`）、ブロックの見た目（`skins`）、画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
 | `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
-| `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |
+| `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ・音色（`instruments`）。`Audio.purs` は Web Audio の薄い橋渡し（`Audio.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）。Sound は組み立てだけ |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |

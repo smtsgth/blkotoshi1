@@ -20,6 +20,7 @@ import Blk.Perf as Perf
 import Blk.Look as Look
 import Blk.Render as R
 import Blk.Look as Sk
+import Blk.Audio (instruments)
 import Blk.Sound as Snd
 import Blk.Stats (Rule)
 import Blk.Stats as S
@@ -1323,7 +1324,7 @@ renderSound app = do
   s <- Ref.read app.snd
   el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: "オフ" } ]) \k ->
     "<button type=\"button\" class=\"chip\" data-track=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.track) <> "\">" <> k.name <> "</button>")
-  el "instSeg" >>= flip D.setHtml (seg Snd.instruments \k ->
+  el "instSeg" >>= flip D.setHtml (seg instruments \k ->
     "<button type=\"button\" class=\"chip\" data-inst=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.inst) <> "\">" <> k.name <> "</button>")
   let pct x = show (floor (x * 100.0 + 0.5))
   el "bgmVol" >>= flip D.setValue (pct s.bgm)
