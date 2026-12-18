@@ -32,11 +32,9 @@ import Blk.Canvas as C
 import Blk.Dom (same)
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady)
-import Blk.Look (colorOf, skinFor)
+import Blk.Look (Skin, Theme, colorOf, skinFor)
 import Blk.Perf as Perf
 import Blk.Shapes (cellsOf)
-import Blk.Skins (Skin)
-import Blk.Themes (Theme)
 
 -- ===== ブロック1マスの絵 =====
 -- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）

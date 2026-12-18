@@ -9,11 +9,14 @@ import Blk.AIControl as AC
 import Blk.Dom as D
 import Blk.Stats (Rule)
 import Blk.Stats as S
-import Blk.Util (fixed2, idx, upTo)
 import Data.Array as A
 import Data.Foldable (all)
 import Data.Int (floor, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, Maybe(..))
+import Data.Nullable (toMaybe)
+import Data.Number as N
+import Data.Number.Format (fixed, toStringWith)
+import Data.String as Str
 import Effect (Effect)
 
 -- | メニューの設定（端末に「blk-」のキーで1つずつ保存する）
@@ -161,3 +164,43 @@ targetOf s = case _ of
 -- | ルール（記録を分ける単位）。5マスの棒（幅5）が入るよう、5マスを使うときは幅を5以上にする
 ruleNow :: Settings -> Rule
 ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max 5 s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
+
+-- ===== 小さな道具 =====
+
+el :: String -> Effect D.Element
+el = D.byId
+
+-- | 数を JavaScript と同じ書き方で（16.0 ではなく 16）
+jsNum :: Number -> String
+jsNum n = let s = show n in fromMaybe s (Str.stripSuffix (Str.Pattern ".0") s)
+
+px :: Number -> String
+px n = jsNum n <> "px"
+
+fixed2 :: Number -> String
+fixed2 = toStringWith (fixed 2)
+
+idx :: forall a. Array a -> Int -> Maybe a
+idx = A.index
+
+upTo :: Int -> Int -> Array Int
+upTo a b = if b < a then [] else A.range a b
+
+attrBool :: Boolean -> String
+attrBool b = if b then "true" else "false"
+
+
+-- | ボタンの data-○○ を読む（無ければ Nothing）
+dataOf :: D.Element -> String -> Effect (Maybe String)
+dataOf e k = D.getData e k <#> \v -> case toMaybe v of
+  Just "" -> Nothing
+  x -> x
+
+numOf :: String -> Number
+numOf s = fromMaybe 0.0 (N.fromString s)
+
+intOf :: String -> Int
+intOf s = floor (numOf s)
+
+closestN :: D.Element -> String -> Effect (Maybe D.Element)
+closestN e sel = toMaybe <$> D.closest e sel

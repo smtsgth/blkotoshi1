@@ -6,7 +6,7 @@ import Prelude
 import Blk.AIControl (AIParams, Ctl, ParamKind(..))
 import Blk.AIControl as AC
 import Blk.AttackFx as AF
-import Blk.Backgrounds as BG
+import Blk.Look as BG
 import Blk.Canvas as C
 import Blk.Dom as D
 import Blk.Effects (Fx, FxOpts)
@@ -14,18 +14,17 @@ import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Size, Step)
 import Blk.Engine as E
 import Blk.Input as Input
-import Blk.Settings (GarbageRule, Settings, garbageRules, getB, getI, getN, loadAIs, loadSettings, modeOf, ruleNow, targetOf)
-import Blk.Util (attrBool, closestN, dataOf, el, fixed2, idx, intOf, jsNum, numOf, px, upTo)
+import Blk.Settings (GarbageRule, Settings, attrBool, closestN, dataOf, el, fixed2, garbageRules, getB, getI, getN, idx, intOf, jsNum, loadAIs, loadSettings, modeOf, numOf, px, ruleNow, targetOf, upTo)
 import Blk.Learn as Learn
 import Blk.Perf as Perf
 import Blk.Look as Look
 import Blk.Render as R
-import Blk.Skins as Sk
+import Blk.Look as Sk
 import Blk.Sound as Snd
 import Blk.Stats (Rule)
 import Blk.Stats as S
-import Blk.Themes (Theme)
-import Blk.Themes as T
+import Blk.Look as T
+import Blk.Look (Theme)
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.FoldableWithIndex (forWithIndex_)

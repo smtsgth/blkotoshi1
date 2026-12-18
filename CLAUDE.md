@@ -45,13 +45,12 @@
 | `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／bench を受けて、60msずつ学習して知らせる |
 | `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`） |
-| `src/Blk/Settings.purs` / `Util.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標／画面まわりの小さな道具 |
+| `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
 | `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
 | `src/Blk/Stats.purs`（＋`Stats.js`） | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`）。`Stats.js` は日時の表示だけ |
 | `src/Blk/Canvas.purs`（＋`Canvas.js`） | Canvas 2D を使うための薄い橋渡し |
-| `src/Blk/Color.purs` / `Themes.purs` / `Skins.purs` / `Look.purs` | 色の計算、色のテーマ（`themes`）、ブロックの見た目（`skins`）、5マスの色・見た目の切り替え |
-| `src/Blk/Backgrounds.purs` | 画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る） |
+| `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、色のテーマ（`themes`）、ブロックの見た目（`skins`）、画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
 | `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
 | `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ。Web Audio は `Audio.js` の薄い橋渡しから使う |

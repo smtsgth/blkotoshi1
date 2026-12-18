@@ -44,9 +44,8 @@ import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Blk.Canvas as C
 import Blk.Engine (LockInfo)
-import Blk.Look (colorOf)
+import Blk.Look (Theme, colorOf)
 import Blk.Shapes (Pt, tetro)
-import Blk.Themes (Theme)
 
 -- | 演出の設定（メニューのオン・オフ）。atkShake はおじゃまのときの揺れの強さ
 type FxOpts = { flash :: Boolean, particles :: Boolean, shake :: Boolean, text :: Boolean, vibe :: Boolean, atkShake :: Number }
