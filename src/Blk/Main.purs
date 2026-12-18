@@ -71,7 +71,7 @@ buzz = [ [ 0 ], [ 15 ], [ 30 ], [ 30, 40, 30 ], [ 40, 50, 40, 50, 90 ] ]
 -- ===== 状態 =====
 
 -- | 音の設定（soft：効果音のやわらかさ 0〜1）
-type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String }
+type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String, inst :: String }
 
 type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int) }
 
@@ -1309,6 +1309,8 @@ renderSound app = do
   s <- Ref.read app.snd
   el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: "オフ" } ]) \k ->
     "<button type=\"button\" class=\"chip\" data-track=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.track) <> "\">" <> k.name <> "</button>")
+  el "instSeg" >>= flip D.setHtml (seg Snd.instruments \k ->
+    "<button type=\"button\" class=\"chip\" data-inst=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.inst) <> "\">" <> k.name <> "</button>")
   let pct x = show (floor (x * 100.0 + 0.5))
   el "bgmVol" >>= flip D.setValue (pct s.bgm)
   el "sfxVol" >>= flip D.setValue (pct s.sfx)
@@ -1406,7 +1408,7 @@ main = do
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
   fxo <- (D.mergeTyped (F.defaultFx reduce) <$> D.storeGet "fx") >>= Ref.new
-  snd <- (D.mergeTyped { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze" } <$> D.storeGet "sound") >>= Ref.new
+  snd <- (D.mergeTyped { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze", inst: "bell" } <$> D.storeGet "sound") >>= Ref.new
   ais <- loadAIs >>= Ref.new
   -- 前の版の記録（一人用のベスト・対戦の勝敗）も引き継ぐ
   rawStats <- D.storeGet "stats"
@@ -1415,7 +1417,7 @@ main = do
   oldGames <- getI "games" 0
   stats <- Ref.new (S.load (D.fromJson rawStats) { best: oldBest, win: oldWin, games: oldGames })
   theme <- Ref.new (unsafeHead T.themes)
-  sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft })
+  sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft, inst: s.inst })
   attackEl <- el "fxLayer"
   attackFx <- AF.newAttackFx attackEl
   players <- Ref.new []
@@ -1689,6 +1691,16 @@ main = do
       renderSound app
       ok <- Snd.unlock sound
       when ok (Snd.setBgm sound id) -- "off" なら止まる
+  instSeg <- el "instSeg"
+  D.on instSeg "click" \e -> do
+    b <- closestN (D.target e) "[data-inst]"
+    k <- maybe' (pure Nothing) (\x -> dataOf x "inst") b
+    for_ k \id -> do
+      Ref.modify_ (_ { inst = id }) app.snd
+      saveSound app
+      renderSound app
+      ok <- Snd.unlock sound
+      when ok (Snd.play sound "clear3" true 0 *> Snd.play sound "rotate" true 0) -- 試しに鳴らす
   for_ [ "bgmVol" /\ "bgm", "sfxVol" /\ "sfx", "softVol" /\ "soft" ] \(id /\ k) -> do
     input <- el id
     D.on input "input" \_ -> do

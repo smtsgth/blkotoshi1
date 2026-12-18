@@ -15,6 +15,8 @@ module Blk.Sound
   , NoiseOpts
   , Sfx
   , Kit
+  , Inst
+  , instruments
   , newSound
   , unlock
   , applyVolume
@@ -48,7 +50,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 
 -- | 音量など（0〜1）。画面側の設定をそのつど読む
-type Opts = { sfx :: Number, bgm :: Number, soft :: Number }
+type Opts = { sfx :: Number, bgm :: Number, soft :: Number, inst :: String }
 
 -- | 鳴らす先。sfx は効果音の流れ（やわらかさが効く）
 type Bus = { node :: A.Node, sfx :: Boolean }
@@ -158,7 +160,7 @@ tone0 :: ToneOpts
 tone0 = { f: 440.0, t: 0.0, dur: 0.2, typ: "sine", gain: 0.2, attack: 0.008, decay: 0.0, release: 0.15, cutoff: 3000.0, glide: 0.0, detune: 0.0 }
 
 -- | 鳴らすときの道具（効果音の表から使う）
-type Kit = { g :: Graph, soft :: Number }
+type Kit = { g :: Graph, soft :: Number, inst :: String }
 
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b o0 = do
@@ -211,12 +213,54 @@ noise kit b o = do
   A.connect g b.node
   A.startStop src o.t (o.t + o.dur * 2.0 + 0.05)
 
+-- | 効果音の音色（メニューの「効果音の音色」。bell は今までの音）
+type Inst = { id :: String, name :: String }
+
+instruments :: Array Inst
+instruments =
+  [ { id: "bell", name: "ベル" }, { id: "xylo", name: "木琴" }, { id: "marimba", name: "マリンバ" }
+  , { id: "organ", name: "オルガン" }, { id: "wind", name: "木管" }
+  ]
+
+-- | 高さのある効果音の1音。音色が bell ならそのまま、ほかは音色に合わせて倍音・立ち上がり・余韻を作る。
+-- | 効果音の流れ（b.sfx）だけに効き、BGM には効かない。o.decay > 0 は「はじく音」、0 は「のばす音」
+note :: Kit -> Bus -> ToneOpts -> Effect Unit
+note kit b o
+  | not b.sfx || kit.inst == "bell" = tone kit b o
+  | otherwise = case kit.inst of
+      -- 木琴：硬い撥の高い響きが、一瞬で消える
+      "xylo" -> do
+        pl 1.0 0.9 (if plucked then o.decay * 0.9 else 0.14)
+        pl 3.0 0.35 0.06
+      -- マリンバ：まるくて温かい基音に、4倍音がほんの少し。余韻はやや長め
+      "marimba" -> do
+        pl 1.0 1.0 (if plucked then o.decay * 1.6 else 0.32)
+        pl 4.0 0.22 0.07
+      -- オルガン：基音と2・3倍音をそろえて、のばす
+      "organ" -> do
+        sus 1.0 0.7 0.012 0.09
+        sus 2.0 0.35 0.012 0.09
+        sus 3.0 0.18 0.012 0.09
+      -- 木管：基音と3倍音（クラリネットのような奇数倍音）を、息を入れるようにゆっくり立ち上げる
+      _ -> do
+        sus 1.0 0.8 0.05 0.12
+        sus 3.0 0.12 0.05 0.12
+  where
+  plucked = o.decay > 0.0
+  -- のばす楽器では、はじく音（decay 指定）も短くのばす音にする
+  len = if plucked then o.decay * 3.0 + 0.06 else o.dur
+  gl m = if o.glide > 0.0 then o.glide * m else 0.0
+  pl m g d = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = d, dur = o.dur }
+  sus m g att rel = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = 0.0, dur = len, attack = max o.attack att, release = rel }
+
 -- | オルゴールのような鐘の音（基音＋小さな倍音）
 bell :: Kit -> Bus -> Number -> Number -> Number -> Number -> Effect Unit
 bell kit b m t gain decay = do
   let k = if b.sfx then kit.soft else 0.0 -- やわらかいほど、きらっとした倍音を弱く
-  tone kit b tone0 { f = mtof m, t = t, gain = gain, decay = decay }
-  tone kit b tone0 { f = mtof m * 2.0, t = t, gain = gain * 0.18 * (1.0 - 0.8 * k), decay = decay * 0.5 }
+  if b.sfx && kit.inst /= "bell" then note kit b tone0 { f = mtof m, t = t, gain = gain, decay = decay }
+  else do
+    tone kit b tone0 { f = mtof m, t = t, gain = gain, decay = decay }
+    tone kit b tone0 { f = mtof m * 2.0, t = t, gain = gain * 0.18 * (1.0 - 0.8 * k), decay = decay * 0.5 }
 
 arp :: Kit -> Array Int -> Number -> Number -> Number -> Number -> Effect Unit
 arp kit notes t gap gain decay =
@@ -229,16 +273,16 @@ type Sfx = { id :: String, name :: String, play :: Kit -> Number -> Int -> Effec
 -- | 効果音の一覧（22種類）。name はメニューの試聴ボタンに出る
 sfxList :: Array Sfx
 sfxList =
-  [ { id: "move", name: "移動", play: \s t _ -> tone s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.025 } }
-  , { id: "rotate", name: "回転", play: \s t _ -> tone s (sb s) tone0 { f = mtofI 86, glide = mtofI 91, t = t, dur = 0.06, typ = "triangle", gain = 0.11, decay = 0.045, cutoff = 2400.0 } }
-  , { id: "soft", name: "ゆっくり落下", play: \s t _ -> tone s (sb s) tone0 { f = mtofI 62, t = t, gain = 0.05, decay = 0.03 } }
+  [ { id: "move", name: "移動", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.025 } }
+  , { id: "rotate", name: "回転", play: \s t _ -> note s (sb s) tone0 { f = mtofI 86, glide = mtofI 91, t = t, dur = 0.06, typ = "triangle", gain = 0.11, decay = 0.045, cutoff = 2400.0 } }
+  , { id: "soft", name: "ゆっくり落下", play: \s t _ -> note s (sb s) tone0 { f = mtofI 62, t = t, gain = 0.05, decay = 0.03 } }
   , { id: "hard", name: "一気に落下", play: \s t _ -> do
         tone s (sb s) tone0 { f = 200.0, glide = 70.0, t = t, dur = 0.18, gain = 0.32, decay = 0.08 }
         noise s (sb s) noise0 { t = t, dur = 0.1, gain = 0.1, freq = 450.0 }
     }
   , { id: "lock", name: "着地", play: \s t _ -> do
-        tone s (sb s) tone0 { f = mtofI 57, t = t, gain = 0.12, decay = 0.045 }
-        tone s (sb s) tone0 { f = mtofI 64, t = t, gain = 0.05, decay = 0.035 }
+        note s (sb s) tone0 { f = mtofI 57, t = t, gain = 0.12, decay = 0.045 }
+        note s (sb s) tone0 { f = mtofI 64, t = t, gain = 0.05, decay = 0.035 }
     }
   , { id: "clear1", name: "×1", play: \s t _ -> arp s [ 79, 84 ] t 0.07 0.14 0.35 }
   , { id: "clear2", name: "×2", play: \s t _ -> arp s [ 79, 84, 88 ] t 0.065 0.14 0.35 }
@@ -258,29 +302,29 @@ sfxList =
   , { id: "levelup", name: "レベルアップ", play: \s t _ -> arp s [ 79, 83, 86, 91 ] t 0.05 0.12 0.4 }
   , { id: "rush", name: "おじゃまタイム", play: \s t _ -> arp s [ 88, 84, 88, 84 ] t 0.22 0.12 0.45 }
   , { id: "out", name: "脱落", play: \s t _ ->
-        forWithIndex_ [ 76, 72, 67 ] \i m -> tone s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.12, typ = "triangle", gain = 0.1, decay = 0.12, cutoff = 1500.0 }
+        forWithIndex_ [ 76, 72, 67 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.12, typ = "triangle", gain = 0.1, decay = 0.12, cutoff = 1500.0 }
     }
   , { id: "win", name: "勝利", play: \s t _ -> do
         arp s [ 72, 76, 79 ] t 0.13 0.13 0.4
-        for_ [ 72, 76, 79, 84 ] \m -> tone s (sb s) tone0 { f = mtofI m, t = t + 0.42, dur = 1.1, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.9, cutoff = 1800.0 }
+        for_ [ 72, 76, 79, 84 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t + 0.42, dur = 1.1, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.9, cutoff = 1800.0 }
     }
   , { id: "lose", name: "ゲームオーバー", play: \s t _ -> do
-        forWithIndex_ [ 76, 74, 72 ] \i m -> tone s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.22, dur = 0.18, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }
-        tone s (sb s) tone0 { f = mtofI 69, t = t + 0.66, dur = 0.9, typ = "triangle", gain = 0.1, attack = 0.03, release = 1.0, cutoff = 1000.0 }
+        forWithIndex_ [ 76, 74, 72 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.22, dur = 0.18, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }
+        note s (sb s) tone0 { f = mtofI 69, t = t + 0.66, dur = 0.9, typ = "triangle", gain = 0.1, attack = 0.03, release = 1.0, cutoff = 1000.0 }
     }
   , { id: "pause", name: "一時停止", play: \s t _ -> arp s [ 79, 72 ] t 0.1 0.1 0.25 }
   , { id: "resume", name: "再開", play: \s t _ -> arp s [ 72, 79 ] t 0.1 0.1 0.25 }
   , { id: "hold", name: "HOLD", play: \s t _ -> do
-        tone s (sb s) tone0 { f = mtofI 76, glide = mtofI 72, t = t, dur = 0.09, typ = "triangle", gain = 0.1, decay = 0.06, cutoff = 2000.0 }
-        tone s (sb s) tone0 { f = mtofI 83, t = t + 0.05, gain = 0.05, decay = 0.05 }
+        note s (sb s) tone0 { f = mtofI 76, glide = mtofI 72, t = t, dur = 0.09, typ = "triangle", gain = 0.1, decay = 0.06, cutoff = 2000.0 }
+        note s (sb s) tone0 { f = mtofI 83, t = t + 0.05, gain = 0.05, decay = 0.05 }
     }
   , { id: "combo", name: "連続消去", play: \s t n -> -- 続くほど音が高くなる
         let up = min n 10 - 2 in arp s [ 84 + up, 88 + up, 91 + up ] (t + 0.18) 0.05 0.1 0.3
     }
-  , { id: "tap", name: "ボタン", play: \s t _ -> tone s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.02 } }
+  , { id: "tap", name: "ボタン", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.02 } }
   , { id: "start", name: "スタート", play: \s t _ -> do
         arp s [ 72, 79, 84 ] t 0.09 0.13 0.45
-        for_ [ 60, 67, 72 ] \m -> tone s (sb s) tone0 { f = mtofI m, t = t, dur = 0.5, typ = "triangle", gain = 0.04, attack = 0.05, release = 0.6, cutoff = 1200.0 }
+        for_ [ 60, 67, 72 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t, dur = 0.5, typ = "triangle", gain = 0.04, attack = 0.05, release = 0.6, cutoff = 1200.0 }
     }
   ]
   where
@@ -303,7 +347,7 @@ play s name force arg = Ref.read s.graph >>= case _ of
         when (force || t - fromMaybe 0.0 (O.lookup name last) >= 0.06) do
           Ref.write (O.insert name t last) s.last
           k <- softOf s
-          x.play { g, soft: k } (t + 0.005) arg
+          x.play { g, soft: k, inst: o.inst } (t + 0.005) arg
       _ -> pure unit
 
 -- ===== BGM（5曲） =====
@@ -459,7 +503,7 @@ schedule s = do
         n = Arr.length b.song.melody
         loop bg
           | bg.next < now + 0.2 = do
-              playStep { g, soft: k } b.track b.song bg.step bg.next sd
+              playStep { g, soft: k, inst: "bell" } b.track b.song bg.step bg.next sd
               loop bg { step = (bg.step + 1) `mod` n, next = bg.next + sd }
           | otherwise = pure bg
       b' <- loop b
