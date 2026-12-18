@@ -10,14 +10,19 @@ const out = process.argv[4];
 const init = process.env.INIT ? JSON.parse(fs.readFileSync(process.env.INIT, 'utf8')) : null;
 const cfg0 = { ...T.defaultConfig, versus: mode === 'versus', lr: Number(process.env.LR ?? 0.002), pieces: process.env.PIECES ?? 'tetro', cols: Number(process.env.COLS ?? 10), rows: Number(process.env.ROWS ?? 20) };
 const w = init ?? N.fresh();
-const bench = n => T.benchmark({ ...cfg0, pieces: process.env.BENCH_PIECES ?? cfg0.pieces })(w)(n)();
+// 重みの移動平均（EMA=係数。例 0.001）。学習中の重みは行ったり来たりするので、平均を取ると安定する。出力と腕前の測定は平均のほうを使う
+const emaA = Number(process.env.EMA ?? 0);
+const avg = emaA > 0 ? Array.from(w) : null;
+const out_w = () => avg ?? w;
+const bench = n => T.benchmark({ ...cfg0, pieces: process.env.BENCH_PIECES ?? cfg0.pieces })(out_w())(n)();
 const t0 = Date.now(); let games = 0, moves = 0, lastShow = 0;
 const show = () => { const b = bench(20); console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s games ${games} moves ${moves} | bench avgLines ${b.avgLines.toFixed(1)} avgMoves ${b.avgMoves.toFixed(0)} survived ${(b.survived * 100).toFixed(0)}%`); };
 show();
 while (Date.now() - t0 < minutes * 60000) {
   const eps = Math.max(0.02, 0.25 * Math.pow(0.9985, games));
   const r = T.playGame({ ...cfg0, eps })(w)(); games++; moves += r.moves;
+  if (avg) for (let i = 0; i < avg.length; i++) avg[i] += emaA * (w[i] - avg[i]);
   if (Date.now() - lastShow > 15000) { lastShow = Date.now(); show(); }
 }
 show();
-if (out) fs.writeFileSync(out, JSON.stringify(Array.from(w)));
+if (out) fs.writeFileSync(out, JSON.stringify(Array.from(out_w())));

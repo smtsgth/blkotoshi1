@@ -18,7 +18,7 @@ import Data.Foldable (fold, for_)
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Blk.Stats (fmtDate)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (Nullable, toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
@@ -53,6 +53,7 @@ type St =
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
   , wasOnline :: Boolean, lastSave :: Number
+  , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   }
@@ -61,7 +62,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { worker: Nothing, running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, slots: [], delAsk: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -89,13 +90,28 @@ init = do
       if A.length w == A.length initial then Just { name, t, w } else Nothing
   Ref.modify_ (_ { total = total, versus = vs, awake = awake, slots = A.mapMaybe slot slotsRaw }) st
 
--- | 重みと学習したゲーム数を保存する
+-- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
 save :: Effect Unit
 save = do
   w <- N.current
   D.storeSet "net" w
   s <- Ref.read st
   D.storeSet "netgames" s.total
+  when (isJust s.target) (saveSlots s.slots)
+
+-- 学習する重み：選んだ保存済みの重み、なければ今の重み
+targetWeights :: St -> Effect (Array Number)
+targetWeights s = case s.target >>= A.index s.slots of
+  Just sl -> pure sl.w
+  Nothing -> N.current
+
+-- 学習で変わった重みを戻す先：選んだ保存済みの重み、なければ今の重み
+putWeights :: Array Number -> Effect Unit
+putWeights w = do
+  s <- Ref.read st
+  case s.target of
+    Just i -> Ref.modify_ (_ { slots = fromMaybe s.slots (A.modifyAt i (_ { w = w }) s.slots) }) st
+    Nothing -> void (N.replace w)
 
 -- | ゲームが終わったとき：遊びながら学習した分があれば保存する
 finished :: Effect Unit
@@ -150,7 +166,10 @@ render = do
         <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
         <> btn ("data-learn=\"mode:versus\" aria-pressed=\"" <> pressed s.versus <> "\"") "対戦"
         <> btn ("data-learn=\"mode:solo\" aria-pressed=\"" <> pressed (not s.versus) <> "\"") "ひとり"
-        <> "</div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
+        <> "</div><div class=\"field\"><span class=\"label\">学習する重み</span><div class=\"chips\">"
+        <> targetChip s (-1) "今の重み"
+        <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
+        <> "</div><p class=\"hint\">保存した重みを選ぶと、その重みを学習して（今の重みは変わらず）結果をその重みに書き戻します。学習中は変えられません。</p></div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
         <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") "オン" <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") "オフ"
         <> "</div><p class=\"hint\">オンだと、学習を始めてから止めるまで、画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。</p></div><div class=\"actions\">"
         <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
@@ -164,6 +183,11 @@ render = do
         <> btn "class=\"chip all\" data-learn=\"initial\"" "最初の重みに戻す"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div>"
+
+targetChip :: St -> Int -> String -> String
+targetChip s i name =
+  "<button type=\"button\" class=\"chip\" data-learn=\"target:" <> show i <> "\" aria-pressed=\"" <> (if (if i < 0 then isNothing s.target else s.target == Just i) then "true" else "false") <> "\""
+    <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
 
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
 slotsHtml :: St -> String
@@ -210,7 +234,7 @@ onWorker :: Msg -> Effect Unit
 onWorker m = do
   case m.type of
     "progress" -> do
-      void (N.replace m.w)
+      putWeights m.w
       now <- D.perfNow
       s0 <- Ref.read st
       Ref.modify_ (_ { games = m.games, moves = m.moves, avgMoves = m.avgMoves, avgLines = m.avgLines, win1 = m.win1, total = s0.total + (m.games - s0.games) }) st
@@ -220,7 +244,7 @@ onWorker m = do
         save
       refresh
     "stopped" -> do
-      void (N.replace m.w)
+      putWeights m.w
       Ref.modify_ (\s -> s { running = false, total = s.total + (m.games - s.games), msg = "止めました（" <> show m.games <> "ゲーム学習）" }) st
       restoreOnline
       setWake false
@@ -274,9 +298,11 @@ action a ts = do
     _ | Just i <- idxOf "slot-del:" a ->
       if s.delAsk == Just i then do
         let slots = fromMaybe s.slots (A.deleteAt i s.slots)
-        Ref.modify_ (_ { slots = slots, delAsk = Nothing, msg = "削除しました" }) st
+        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, msg = "削除しました" }) st
         saveSlots slots
       else Ref.modify_ (_ { delAsk = Just i }) st
+    _ | Just i <- idxOf "target:" a -> unless s.running do
+      Ref.modify_ (_ { target = if i < 0 then Nothing else Just i, bench = Nothing }) st
     "mode:versus" -> setMode true
     "mode:solo" -> setMode false
     "start" -> unless s.running do
@@ -286,7 +312,7 @@ action a ts = do
         Just w -> do
           on <- Ref.read N.learnOn
           Ref.write false N.learnOn
-          cur <- N.current
+          cur <- targetWeights s
           Ref.modify_ (_ { running = true, wasOnline = on, games = 0, moves = 0, msg = "" }) st
           setWake s.awake
           postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts }
@@ -294,7 +320,7 @@ action a ts = do
     "bench" -> unless s.running do
       mw <- workerOf
       for_ mw \w -> do
-        cur <- N.current
+        cur <- targetWeights s
         postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.versus ts }
         Ref.modify_ (_ { msg = "腕前を測っています…" }) st
     "initial" -> unless s.running do
