@@ -329,3 +329,10 @@ body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 .vol .tip { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 5; background: var(--panel); color: var(--ink); border: 1px solid var(--acc); border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: none; }
 .vol .tip::after { content: ""; position: absolute; left: 24px; top: 100%; border: 7px solid transparent; border-top-color: var(--acc); }
 .vol .tip[hidden] { display: none; }
+
+/* 保存した重みの一覧 */
+.slots { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.slots li { display: flex; align-items: center; gap: 6px; background: var(--bg); border-radius: 12px; padding: 6px 8px; }
+.slots .sn { flex: 1; min-width: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.slots .chip { white-space: nowrap; padding: 6px 10px; }
+.slots .chip:disabled { opacity: .4; }

@@ -14,8 +14,10 @@ module Blk.Learn
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (for_)
-import Data.Int (round, toNumber)
+import Data.Foldable (fold, for_)
+import Data.Int (fromString, round, toNumber)
+import Data.String as Str
+import Blk.Stats (fmtDate)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Nullable (Nullable, toMaybe)
 import Effect (Effect)
@@ -36,6 +38,13 @@ foreign import setWake :: Boolean -> Effect Unit
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
+-- | 保存しておく重み（blk-netslots）。名前は保存した日時と学習したゲーム数、腕前（分かれば）
+type Slot = { name :: String, t :: Number, w :: Array Number }
+
+-- | 保存できる数
+slotMax :: Int
+slotMax = 8
+
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 type St =
@@ -44,6 +53,7 @@ type St =
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
   , wasOnline :: Boolean, lastSave :: Number
+  , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   }
 
@@ -51,7 +61,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { worker: Nothing, running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, slots: [], delAsk: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -70,7 +80,14 @@ init = do
   total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
   vs <- D.storeGet "learnmode" <#> \v -> fromMaybe true (v >>= D.asBool)
   awake <- D.storeGet "learnawake" <#> \v -> fromMaybe true (v >>= D.asBool)
-  Ref.modify_ (_ { total = total, versus = vs, awake = awake }) st
+  slotsRaw <- D.storeGet "netslots" <#> \v -> fromMaybe [] (v >>= D.asArray)
+  let
+    slot j = do
+      name <- D.field j "name" >>= D.asString
+      t <- D.field j "t" >>= D.asNumber
+      w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
+      if A.length w == A.length initial then Just { name, t, w } else Nothing
+  Ref.modify_ (_ { total = total, versus = vs, awake = awake, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する
 save :: Effect Unit
@@ -141,11 +158,30 @@ render = do
         <> "<p class=\"hint\">対戦：同じ重みの2人が、盤面を描かずに高速で対戦します（おじゃまの決まりは本番と同じ）。ひとり：おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
         <> "<p class=\"record\" id=\"learnBench\">" <> benchText s <> "</p>"
         <> "<p class=\"hint\">これまでに自己対戦で学習したゲーム：" <> show s.total <> "</p>"
+        <> slotsHtml s
         <> "<div class=\"chips\">"
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
         <> btn "class=\"chip all\" data-learn=\"initial\"" "最初の重みに戻す"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div>"
+
+-- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
+slotsHtml :: St -> String
+slotsHtml s =
+  "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
+    <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
+    <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
+    <> "</div>"
+  where
+  row i sl =
+    "<li><span class=\"sn\">" <> sl.name <> "</span>"
+      <> "<button type=\"button\" class=\"chip\" data-learn=\"slot-load:" <> show i <> "\"" <> (if s.running then " disabled" else "") <> ">読み込む</button>"
+      <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
+          else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">削除</button>")
+      <> "</li>"
+
+saveSlots :: Array Slot -> Effect Unit
+saveSlots = D.storeSet "netslots"
 
 -- | 学習の条件
 configOf :: Boolean -> TrainSettings -> T.Config
@@ -215,6 +251,29 @@ action a ts = do
       Ref.modify_ (_ { awake = not s.awake }) st
       D.storeSet "learnawake" (not s.awake)
       when s.running (setWake (not s.awake))
+    "slot-save" -> do
+      now <- D.dateNow
+      cur <- N.current
+      let
+        lines = case s.bench of
+          Just b -> "・" <> fix1 b.avgLines <> "ライン"
+          Nothing -> ""
+        name = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
+        slots = A.take slotMax (A.cons { name, t: now, w: N.copyOf cur } s.slots)
+      Ref.modify_ (_ { slots = slots, delAsk = Nothing, msg = "今の重みを保存しました" }) st
+      saveSlots slots
+    _ | Just i <- idxOf "slot-load:" a -> unless s.running do
+      for_ (A.index s.slots i) \sl -> do
+        ok <- N.replace sl.w
+        when ok do
+          Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = "保存した重みを読み込みました（" <> sl.name <> "）" }) st
+          save
+    _ | Just i <- idxOf "slot-del:" a ->
+      if s.delAsk == Just i then do
+        let slots = fromMaybe s.slots (A.deleteAt i s.slots)
+        Ref.modify_ (_ { slots = slots, delAsk = Nothing, msg = "削除しました" }) st
+        saveSlots slots
+      else Ref.modify_ (_ { delAsk = Just i }) st
     "mode:versus" -> setMode true
     "mode:solo" -> setMode false
     "start" -> unless s.running do
@@ -247,6 +306,7 @@ action a ts = do
     _ -> pure unit
   render
   where
+  idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
   setMode v = do
     Ref.modify_ (_ { versus = v }) st
     D.storeSet "learnmode" v
