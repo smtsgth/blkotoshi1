@@ -39,10 +39,12 @@ export const devicePixelRatio = () => window.devicePixelRatio || 1;
 // キャンバスを表示サイズに合わせ、高解像度画面でもくっきり描けるようにする
 // opaque：毎回全体を塗る盤面は不透明にする（後ろと重ね合わせずにすみ、Firefox などで軽くなる）。最初に呼んだときだけ効く
 export const sizeCanvasImpl = (cv, w, h, opaque, d) => {
-  cv.style.width = w + 'px';
-  cv.style.height = h + 'px';
-  cv.width = Math.round(w * d);
-  cv.height = Math.round(h * d);
+  // 表示サイズは、画素の数をちょうど画素の倍率で割った大きさにする（50.6px のような半端な大きさだと、ブラウザが絵を拡大縮小して、小さい文字がぼやけたりギザギザになったりする）
+  const pw = Math.max(1, Math.round(w * d)), ph = Math.max(1, Math.round(h * d));
+  cv.style.width = pw / d + 'px';
+  cv.style.height = ph / d + 'px';
+  cv.width = pw;
+  cv.height = ph;
   const ctx = cv.getContext('2d', { alpha: !opaque });
   ctx.setTransform(d, 0, 0, d, 0, 0);
   return ctx;
