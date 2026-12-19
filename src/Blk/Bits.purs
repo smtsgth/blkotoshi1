@@ -26,12 +26,11 @@ module Blk.Bits
 
 import Prelude
 
-import Control.Monad.ST (ST)
 import Control.Monad.ST as ST
 import Data.Array as A
 import Data.Array.ST as STA
 import Data.Foldable (foldl, maximum, minimum)
-import Data.Function.Uncurried (Fn2, Fn4, Fn5, mkFn2, mkFn4, mkFn5, runFn2, runFn4, runFn5)
+import Data.Function.Uncurried (Fn2, Fn5, Fn6, mkFn2, mkFn5, runFn2, runFn5, runFn6)
 import Data.Int.Bits (complement, shl, shr, (.&.), (.|.))
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Ord (abs)
@@ -89,6 +88,11 @@ shifted = mkFn2 \m x -> if x >= 0 then m `shl` x else m `shr` (-x)
 -- 範囲内と分かっているところで使う（配列をそのまま読む）
 foreign import ix :: Fn2 (Array Int) Int Int
 
+-- 落とす・書き込む・行を消す、の数の計算のループ（Bits.js）
+foreign import fallImpl :: Fn6 Int (Array Int) (Array Int) (Array Int) Int Int Int
+foreign import placeImpl :: Fn5 (Array Int) (Array Int) (Array Int) Int Int (Array Int)
+foreign import clearImpl :: Fn2 (Array Int) Int (Array Int)
+
 -- ===== 速さのため =====
 -- よく呼ぶ処理は、ループを関数の外に出し（呼ぶたびに関数を作らないように）、
 -- 引数をまとめて渡す形（FnN）にしている。考えている中身は JavaScript 版と同じ
@@ -108,10 +112,6 @@ hitsFrom rows b form x y i
 hits :: Fn5 Env (Array Int) Form Int Int Boolean
 hits = mkFn5 \env b form x y -> hitsFrom env.rows b form x y 0
 
--- まっすぐ落とせるところまで落とす
-fallFrom :: Env -> Array Int -> Form -> Int -> Int -> Int
-fallFrom env b form x y = if hitsFrom env.rows b form x (y + 1) 0 then y else fallFrom env b form x (y + 1)
-
 -- | いちばん上の埋まっている行（空なら rows）
 topFrom :: Int -> Array Int -> Int -> Int
 topFrom rows b y = if y >= rows || runFn2 ix b y /= 0 then y else topFrom rows b (y + 1)
@@ -126,27 +126,18 @@ dropAt = mkFn5 \env b form x top ->
   else
     let
       -- 積まれた山より上は当たらないので、そこから調べる（5マスのブロックは高さ5まで）
-      y = fallFrom env b form x (max 0 (top - 5))
+      y = runFn6 fallImpl env.rows b form.dys form.masks x (max 0 (top - 5))
     in
       if y + runFn2 ix form.dys 0 < 0 then Nothing
       else
         let
-          nb = runFn4 placeBits b form x y
+          nb = runFn5 placeImpl b form.dys form.masks x y
           cleared = countFull env.full nb 0 0
         in
           Just
-            { b: if cleared > 0 then A.replicate cleared 0 <> A.filter (_ /= env.full) nb else nb
+            { b: if cleared > 0 then runFn2 clearImpl nb env.full else nb
             , cleared
             }
-
--- 盤面に形を書き込んだ新しい盤面
-placeBits :: Fn4 (Array Int) Form Int Int (Array Int)
-placeBits = mkFn4 \b form x y -> ST.run (STA.withArray (put form x y) b)
-  where
-  put :: forall r. Form -> Int -> Int -> STA.STArray r Int -> ST r Unit
-  put form x y arr = ST.for 0 (A.length form.dys) \i -> do
-    let row = y + runFn2 ix form.dys i
-    void (STA.modify row (_ .|. runFn2 shifted (runFn2 ix form.masks i) x) arr)
 
 countFull :: Int -> Array Int -> Int -> Int -> Int
 countFull full b i k = if i >= A.length b then k else countFull full b (i + 1) (if runFn2 ix b i == full then k + 1 else k)

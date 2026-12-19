@@ -41,8 +41,8 @@
 | `src/Blk/Shapes.purs` | ブロックの形・色・回転 |
 | `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
 | `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット） |
-| `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む1行の橋渡し |
-| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きと、数の計算の素直なループ（行列計算・学習1回・盤面の数え上げ） |
+| `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
+| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きと、数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ） |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／bench を受けて、60msずつ学習して知らせる |

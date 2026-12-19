@@ -26,7 +26,7 @@ module Blk.Net
 import Prelude
 
 import Data.Array as A
-import Data.Function.Uncurried (Fn2, Fn5, Fn6, runFn2, runFn5, runFn6)
+import Data.Function.Uncurried (Fn2, Fn3, Fn5, runFn2, runFn3, runFn5)
 import Data.Int (toNumber)
 import Data.Maybe (fromMaybe)
 import Data.Number (sqrt)
@@ -130,23 +130,11 @@ foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Numbe
 
 -- ===== 計算 =====
 
--- 1つの出力：重み w の o から n 個と入力 x の積の和 + 偏り b
-foreign import dotImpl :: Fn5 (Array Number) (Array Number) Int Int Number Number
-
-dot :: Fn5 (Array Number) (Array Number) Int Int Number Number
-dot = dotImpl
-
--- 1つの層：nOut 個の出力を ReLU で作る（oW：重みの位置、oB：偏りの位置、nInp：入力の数）
-foreign import denseImpl :: Fn6 (Array Number) (Array Number) Int Int Int Int (Array Number)
-
 -- | 盤面の価値（これからの見込み）
 value :: Weights -> Array Number -> Number
-value w x =
-  let
-    h1 = runFn6 denseImpl w x 0 oB1 nH1 nIn
-    h2 = runFn6 denseImpl w h1 oW2 oB2 nH2 nH1
-  in
-    runFn5 dot w h2 oW3 nH2 (runFn2 getN w oB3)
+value w x = runFn3 valueImpl w x dims
+
+foreign import valueImpl :: Fn3 (Array Number) (Array Number) (Array Int) Number
 
 foreign import learnImpl :: EffectFn5 (Array Number) (Array Number) Number Number (Array Int) Number
 

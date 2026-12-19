@@ -2,19 +2,23 @@
 export const getN = (a, i) => a[i];
 export const setN = (a, i, v) => { a[i] = v; };
 export const newN = n => new Array(n).fill(0);
-// 内積（重みの o 番目から n 個と、入力の先頭から n 個の積の和に b を足す）。判断を持たない数の計算だけ。
-// PureScript で書くと1回ごとに関数の呼び出しが入って遅いので、ここだけ JavaScript のループにしている
-export const dotImpl = (w, x, o, n, b) => { let s = b; for (let i = 0; i < n; i++) s += w[o + i] * x[i]; return s; };
-// 1つの層（行列とベクトルの積に偏りを足して ReLU）。nOut 個の出力の配列を返す。dotImpl と同じく数の計算だけ
-export const denseImpl = (w, x, oW, oB, nOut, nInp) => {
-  const out = new Array(nOut);
-  for (let k = 0; k < nOut; k++) {
-    let s = w[oB + k];
-    const o = oW + k * nInp;
-    for (let i = 0; i < nInp; i++) s += w[o + i] * x[i];
-    out[k] = s > 0 ? s : 0;
+// 価値を出す（順方向だけ）。層の途中の配列は使い回して、呼ぶたびに配列を作らない。dims は learnImpl と同じ。数の計算だけ
+const scratch1 = [], scratch2 = [];
+export const valueImpl = (w, x, dims) => {
+  const [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3] = dims;
+  for (let j = 0; j < nH1; j++) {
+    let s = w[oB1 + j]; const o = j * nIn;
+    for (let i = 0; i < nIn; i++) s += w[o + i] * x[i];
+    scratch1[j] = s > 0 ? s : 0;
   }
-  return out;
+  for (let k = 0; k < nH2; k++) {
+    let s = w[oB2 + k]; const o = oW2 + k * nH1;
+    for (let j = 0; j < nH1; j++) s += w[o + j] * scratch1[j];
+    scratch2[k] = s > 0 ? s : 0;
+  }
+  let v = w[oB3];
+  for (let k = 0; k < nH2; k++) v += w[oW3 + k] * scratch2[k];
+  return v;
 };
 // 学習1回（誤差逆伝播）：dims = [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3]。判断は持たず、数の計算だけ。
 // 順方向で h1・h2・価値 v を出し、誤差（target − v、±1.5で切る）を出力側から戻して、重み w をその場で書き換える。
