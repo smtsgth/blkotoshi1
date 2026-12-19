@@ -367,11 +367,11 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .statsBox[open] > summary, .sfxList[open] > summary { margin-bottom: 8px; }
 
 /* 対戦画面の操作説明（スマホは指の操作、キーボードのある画面はキー） */
-.helpbar { flex: none; display: flex; justify-content: center; padding: 2px 8px 0; font-size: 12px; color: var(--dim-d); }
+.helpbar { flex: none; display: flex; justify-content: center; padding: 2px 8px 0; font-size: 14px; color: var(--dim-d); }
 .helpbar[hidden] { display: none; }
-.helpbar > span { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; }
+.helpbar > span { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; }
 .helpbar > span > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.helpbar i { font-style: normal; font-size: 14px; }
-.helpbar kbd { min-width: 18px; padding: 1px 5px; font-size: 11px; border-bottom-width: 2px; }
+.helpbar i { font-style: normal; font-size: 16px; }
+.helpbar kbd { min-width: 18px; padding: 1px 5px; font-size: 12px; border-bottom-width: 2px; }
 .helpbar .keyb { display: none; }
 @media (hover: hover) and (pointer: fine) { .helpbar .touch { display: none; } .helpbar .keyb { display: flex; } }
