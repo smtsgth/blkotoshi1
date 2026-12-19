@@ -68,6 +68,7 @@ type St =
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
+  , saveTo :: Int -- 「今の重みを保存」の保存先（-1：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
@@ -77,7 +78,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -231,12 +232,18 @@ slotsHtml cur s =
     <> "</div><p class=\"hint\">押した重みを、ニューラルCPUが使います（学習中は変えられません）。</p></div>"
     <> "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
+    <> "<span class=\"label\">保存先</span><div class=\"chips\">"
+    <> saveChip (-1) "新しい枠"
+    <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
+    <> "</div><p class=\"hint\">枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。学習中は上書きできません。</p>"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
   where
   useChip on attr label =
     "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> label <> "</button>"
+  saveChip i label =
+    "<button type=\"button\" class=\"chip\" data-learn=\"saveto:" <> show i <> "\" aria-pressed=\"" <> (if s.saveTo == i then "true" else "false") <> "\"" <> (if s.running && i >= 0 then " disabled" else "") <> ">" <> label <> "</button>"
   row i sl =
     "<li><span class=\"sn\">" <> sl.name <> "</span>"
       <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
@@ -363,8 +370,13 @@ action a ts = do
           Nothing -> ""
         auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
         name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
-        slots = A.take slotMax (A.cons { name, t: now, w: N.copyOf cur } s.slots)
-      Ref.modify_ (_ { slots = slots, delAsk = Nothing, msg = "今の重みを保存しました" }) st
+        entry = { name, t: now, w: N.copyOf cur }
+        overwrite = if s.saveTo >= 0 && not s.running then A.index s.slots s.saveTo else Nothing
+        slots = case overwrite of
+          -- 上書き：名前を打ったときだけ名前も変える
+          Just old -> fromMaybe s.slots (A.updateAt s.saveTo (entry { name = if Str.trim typed == "" then old.name else name }) s.slots)
+          Nothing -> A.take slotMax (A.cons entry s.slots)
+      Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else -1, msg = if isJust overwrite then "枠に上書きしました" else "今の重みを保存しました" }) st
       saveSlots slots
     _ | Just i <- idxOf "slot-load:" a -> unless s.running do
       for_ (A.index s.slots i) \sl -> do
@@ -375,9 +387,11 @@ action a ts = do
     _ | Just i <- idxOf "slot-del:" a ->
       if s.delAsk == Just i then do
         let slots = fromMaybe s.slots (A.deleteAt i s.slots)
-        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, msg = "削除しました" }) st
+        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, saveTo = if s.saveTo == i then -1 else if s.saveTo > i then s.saveTo - 1 else s.saveTo, msg = "削除しました" }) st
         saveSlots slots
       else Ref.modify_ (_ { delAsk = Just i }) st
+    _ | Just i <- idxOf "saveto:" a -> unless s.running do
+      Ref.modify_ (_ { saveTo = i }) st
     _ | Just i <- idxOf "dest:" a -> unless s.running do
       Ref.modify_ (_ { dest = i }) st
     _ | Just i <- idxOf "target:" a -> unless s.running do
