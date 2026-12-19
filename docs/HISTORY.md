@@ -189,3 +189,5 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - 重みのファイルに safetensors を追加。テンソルは PyTorch の `nn.Linear` と同じ向き（weight は [出力, 入力]）の `fc1.weight`・`fc1.bias`・`fc2.weight`・`fc2.bias`・`fc3.weight`・`fc3.bias`、float32 で書く（メタデータに format と名前）。読み込みは float64・float16・bfloat16 も受け、形が合わなければ断る。ファイルの中身で JSON と見分ける。書き出す形式はメニューで選ぶ（`blk-learnfmt`）。公式の `safetensors`（Python）で読めることを確かめた。
 
 - 重みを base64（safetensors の中身を文字にしたもの）でも扱えるようにした。書き出す形式に「base64」を足し、ファイル（`.safetensors.b64.txt`）のほか、「今の重みをコピー」と、貼り付けた文字からの読み込み（改行・空白は無視）ができる。読み込みは、safetensors・JSON・base64 を中身で見分ける。
+
+- 腕前の新しい測り方 `tools/survive.mjs`（`Train.survival`）：1人で積みながら、5手ごとに1段のおじゃまを自分に降らせ、生き残った手数を測る。`aisim` の500手は4マスだと理論上限（約200ライン）に近く、ネットを良くしても数字が動かなかったため。いまの重み（40ゲーム）は 4マス730手・混ぜ124手・5マス55手で、最後まで積めないので差が出る。

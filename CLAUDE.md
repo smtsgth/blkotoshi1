@@ -61,6 +61,7 @@
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
 | `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |
+| `tools/survive.mjs` | 腕前の測り方：おじゃまを降らせながら1人で積んで、生き残った平均の手数を出す（`node tools/survive.mjs 重み.json 100 5 1`。4マス・混ぜ・5マスの3通り。上限2000手）。`aisim` の「500手で何ライン」は上限に近くて差が出ないので、ネットの比べ合いにはこちらを使う |
 | `tools/speed.mjs` | 自己対戦学習の速さ（手/秒）を測る |
 | `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo|3|4 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |

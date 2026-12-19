@@ -9,6 +9,7 @@ module Blk.Train
   , playGame
   , Bench
   , benchmark
+  , survival
   ) where
 
 import Prelude
@@ -29,10 +30,12 @@ import Blk.Shapes (pento, tetro)
 -- | pieces：出てくるブロック（tetro／mix／pento。any ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
 -- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
+-- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number
   , lr :: Number, eps :: Number, maxPieces :: Int
+  , selfGarbage :: Int, selfGarbageLines :: Int
   }
 
 defaultConfig :: Config
@@ -40,6 +43,7 @@ defaultConfig =
   { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
   , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
+  , selfGarbage: 0, selfGarbageLines: 1
   }
 
 type Garb = { n :: Int, age :: Int }
@@ -178,6 +182,11 @@ playGame c0 w = do
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players
     stat sides winner err n = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner, err: err / toNumber (max 1 n) }
+    -- 1人のとき、決まった手数ごとにおじゃまを降らせる（n：いまの手の前までの手数）
+    rain sides = case A.index sides 0 of
+      Just me | c.selfGarbage > 0 && (me.moves `mod` c.selfGarbage) == 0 && me.moves > 0 ->
+        fromMaybe sides (A.updateAt 0 (me { incoming = A.snoc me.incoming { n: c.selfGarbageLines, age: 0 } }) sides)
+      _ -> sides
     -- i 番目の人の手。n：これまでの手数
     turn sides i err n
       | n >= c.maxPieces * np = pure (stat sides 0 err n)
@@ -198,7 +207,7 @@ playGame c0 w = do
                   alive = A.filter _.alive sides2
                   err' = err + r.err
                 if np == 1 then
-                  if r.me.alive then turn sides2 i err' (n + 1) else pure (stat sides2 0 err' (n + 1))
+                  if r.me.alive then turn (rain sides2) i err' (n + 1) else pure (stat sides2 0 err' (n + 1))
                 else if A.length alive <= 1 then
                   pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))) err' (n + 1))
                 else turn sides2 ((i + 1) `mod` np) err' (n + 1)
@@ -232,3 +241,12 @@ benchmark c0 w games = do
     n = toNumber games
     surv = toNumber (A.length (A.filter (\r -> r.moves >= c.maxPieces) rs)) / n
   pure { games, avgLines: toNumber (sum (map _.lines rs)) / n, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: surv }
+
+-- | おじゃまを降らせながら1人で積んで、生き残った平均の手数を測る（学習なし・ランダムなし）。
+-- | 4マス・5マスで腕前が頭打ちになりにくい測り方。every 手ごとに lines 段、最大 maxPieces 手
+survival :: Config -> Weights -> Int -> Int -> Int -> Effect { games :: Int, avgMoves :: Number, survived :: Number }
+survival c0 w games every lines = do
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1, selfGarbage = every, selfGarbageLines = lines }
+  rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
+  let n = toNumber games
+  pure { games, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: toNumber (A.length (A.filter (\r -> r.moves >= c.maxPieces) rs)) / n }
