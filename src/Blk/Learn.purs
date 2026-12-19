@@ -232,7 +232,7 @@ slotsHtml cur s =
     <> "</div><p class=\"hint\">押した重みを、ニューラルCPUが使います（学習中は変えられません）。</p></div>"
     <> "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
-    <> "<span class=\"label\">保存先</span><div class=\"chips\">"
+    <> "<span class=\"label saveLabel\">保存先</span><div class=\"chips saveChips\">"
     <> saveChip (-1) "新しい枠"
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
     <> "</div><p class=\"hint\">枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。学習中は上書きできません。</p>"
