@@ -42,6 +42,10 @@ foreign import cores :: Effect Int
 maxWorkers :: Int
 maxWorkers = 4
 
+-- | 自己対戦の人数の上限（本番の対戦と同じ4人まで）
+maxPlayers :: Int
+maxPlayers = 4
+
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
@@ -55,7 +59,7 @@ slotMax = 16
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 type St =
-  { workers :: Array Worker, running :: Boolean, versus :: Boolean
+  { workers :: Array Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜4）
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
@@ -72,7 +76,7 @@ type St =
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
-    { workers: [], reports: [], stops: [], running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
+    { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
     , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
@@ -90,7 +94,10 @@ init = do
   on <- D.storeGet "learn" <#> \v -> fromMaybe false (v >>= D.asBool)
   Ref.write on N.learnOn
   total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
-  vs <- D.storeGet "learnmode" <#> \v -> fromMaybe true (v >>= D.asBool)
+  plSaved <- D.storeGet "learnplayers" <#> \v -> round <$> (v >>= D.asNumber)
+  -- 古い保存（learnmode：true＝対戦、false＝ひとり）も読む
+  old <- D.storeGet "learnmode" <#> \v -> v >>= D.asBool
+  let pl = fromMaybe (if old == Just false then 1 else 2) plSaved
   awake <- D.storeGet "learnawake" <#> \v -> fromMaybe true (v >>= D.asBool)
   par <- D.storeGet "learnpar" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
   slotsRaw <- D.storeGet "netslots" <#> \v -> fromMaybe [] (v >>= D.asArray)
@@ -100,7 +107,7 @@ init = do
       t <- D.field j "t" >>= D.asNumber
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
       if A.length w == A.length initial then Just { name, t, w } else Nothing
-  Ref.modify_ (_ { total = total, versus = vs, awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
+  Ref.modify_ (_ { total = total, players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
 save :: Effect Unit
@@ -145,7 +152,7 @@ statusText s =
   if s.running then
     "学習中…" <> (if A.length s.workers > 1 then "（" <> show (A.length s.workers) <> "並列）" else "") <> "　このゲーム数 " <> show s.games <> "／手数 " <> show s.moves <> "<br>"
       <> "1ゲームの平均 " <> fix1 s.avgMoves <> "手・" <> fix1 s.avgLines <> "ライン"
-      <> (if s.versus then "　P1の勝率 " <> pct s.win1 else "")
+      <> (if s.players > 1 then "　P1の勝率 " <> pct s.win1 else "")
   else if s.msg /= "" then s.msg
   else "止まっています"
 
@@ -177,8 +184,7 @@ render = do
         <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") "オン" <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") "オフ"
         <> "</div><p class=\"hint\">ふつうに遊んでいるとき、ニューラルCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラル」を選んだとき）。ゲームが終わると保存します。</p></div>"
         <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
-        <> btn ("data-learn=\"mode:versus\" aria-pressed=\"" <> pressed s.versus <> "\"") "対戦"
-        <> btn ("data-learn=\"mode:solo\" aria-pressed=\"" <> pressed (not s.versus) <> "\"") "ひとり"
+        <> A.fold (map (\n -> btn ("data-learn=\"players:" <> show n <> "\" aria-pressed=\"" <> pressed (s.players == n) <> "\"" <> (if s.running then " disabled" else "")) (show n <> "人")) (A.range 1 maxPlayers))
         <> "</div><div class=\"field\"><span class=\"label\">学習する重み</span><div class=\"chips\">"
         <> targetChip s (-1) "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
@@ -197,7 +203,7 @@ render = do
         <> "<div class=\"actions\">"
         <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
         <> "</div><p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
-        <> "<p class=\"hint\">対戦：同じ重みの2人が、盤面を描かずに高速で対戦します（おじゃまの決まりは本番と同じ）。ひとり：おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
+        <> "<p class=\"hint\">2〜4人：同じ重みの人たちが、盤面を描かずに高速で対戦して、最後の1人まで遊びます（おじゃまの決まりは本番と同じ。おじゃまは生き残っている相手の1人にランダムに送ります）。1人：おじゃまなしで積み上げる練習です。学習中は変えられません。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
         <> "<p class=\"record\" id=\"learnBench\">" <> benchText s <> "</p>"
         <> "<p class=\"hint\">これまでに自己対戦で学習したゲーム：" <> show s.total <> "</p>"
         <> slotsHtml curW s
@@ -241,11 +247,11 @@ saveSlots :: Array Slot -> Effect Unit
 saveSlots = D.storeSet "netslots"
 
 -- | 学習の条件
-configOf :: Boolean -> TrainSettings -> T.Config
-configOf versus ts =
+configOf :: Int -> TrainSettings -> T.Config
+configOf players ts =
   T.defaultConfig
     { cols = ts.cols, rows = ts.rows, pieces = ts.pieces, pentoRatio = ts.pentoRatio, comboRate = ts.comboRate
-    , versus = versus, delay = max 0 (round (ts.delayMs / 700.0)), eps = 0.08 }
+    , players = players, delay = max 0 (round (ts.delayMs / 700.0)), eps = 0.08 }
 
 -- | ワーカーを用意する（なければ作る。並列の数は選んだ数、「自動」なら使える処理の数 − 1 で 1〜maxWorkers）。作れない環境では空
 poolOf :: Effect (Array Worker)
@@ -334,7 +340,7 @@ restoreOnline = do
   s <- Ref.read st
   Ref.write s.wasOnline N.learnOn
 
--- | メニューのボタン：online（遊びながら学習のオン・オフ）、mode:versus／mode:solo、start、stop、bench、initial、random
+-- | メニューのボタン：online（遊びながら学習のオン・オフ）、players:人数、start、stop、bench、initial、random
 action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   s <- Ref.read st
@@ -379,8 +385,8 @@ action a ts = do
     _ | Just i <- idxOf "par:" a -> unless s.running do
       Ref.modify_ (_ { par = if i >= 0 && i <= maxWorkers then i else 0 }) st
       D.storeSet "learnpar" i
-    "mode:versus" -> setMode true
-    "mode:solo" -> setMode false
+    _ | Just n <- idxOf "players:" a -> unless s.running do
+      setPlayers (if n >= 1 && n <= maxPlayers then n else 2)
     "start" -> unless s.running do
       ws <- poolOf
       if A.null ws then Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
@@ -404,13 +410,13 @@ action a ts = do
           Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then -2 else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
           setWake s.awake
           for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-            postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: i == 0, k: A.length ws }
+            postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
     "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
     "bench" -> unless s.running do
       ws <- poolOf
       for_ (A.head ws) \w -> do
         cur <- targetWeights s
-        postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: false, k: 1 }
+        postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
         Ref.modify_ (_ { msg = "腕前を測っています…" }) st
     "initial" -> unless s.running do
       ok <- N.replace initial
@@ -425,6 +431,6 @@ action a ts = do
   render
   where
   idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
-  setMode v = do
-    Ref.modify_ (_ { versus = v }) st
-    D.storeSet "learnmode" v
+  setPlayers n = do
+    Ref.modify_ (_ { players = n }) st
+    D.storeSet "learnplayers" n

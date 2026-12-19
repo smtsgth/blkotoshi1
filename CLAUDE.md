@@ -44,7 +44,7 @@
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
 | `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（盤面の特徴13個→24→12→1）と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きと、数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ） |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
-| `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
+| `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる。複数本を並べて学習する |
 | `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
@@ -61,7 +61,7 @@
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
 | `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |
 | `tools/speed.mjs` | 自己対戦学習の速さ（手/秒）を測る |
-| `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo 出力.json`）／学習した重みを `NetInit.purs` にする |
+| `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo|3|4 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `favicon.svg` ほか | アイコン（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 

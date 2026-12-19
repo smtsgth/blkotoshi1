@@ -1,4 +1,4 @@
-// ニューラルネットの学習を Node で動かす（npm run build のあと node tools/train.mjs [分] [versus|solo] [出力ファイル]）
+// ニューラルネットの学習を Node で動かす（npm run build のあと node tools/train.mjs [分] [versus|solo|3|4] [出力ファイル]）
 //   画面なしの自己対戦で学習し、途中の腕前（1人で積み上げたときの平均ライン数）を表示する。
 //   重みは JSON で書き出す（出力ファイルを指定したとき。15秒ごとと終わりに書くので、途中で止まっても使える）
 import * as T from '../output/Blk.Train/index.js';
@@ -6,9 +6,10 @@ import * as N from '../output/Blk.Net/index.js';
 import fs from 'node:fs';
 const minutes = Number(process.argv[2] ?? 1);
 const mode = process.argv[3] ?? 'versus';
+const players = mode === 'solo' ? 1 : mode === 'versus' ? 2 : Number(mode); // versus＝2人、solo＝1人、数字ならその人数
 const out = process.argv[4];
 const init = process.env.INIT ? JSON.parse(fs.readFileSync(process.env.INIT, 'utf8')) : null;
-const cfg0 = { ...T.defaultConfig, versus: mode === 'versus', lr: Number(process.env.LR ?? 0.002), pieces: process.env.PIECES ?? 'tetro', cols: Number(process.env.COLS ?? 10), rows: Number(process.env.ROWS ?? 20) };
+const cfg0 = { ...T.defaultConfig, players, lr: Number(process.env.LR ?? 0.002), pieces: process.env.PIECES ?? 'tetro', cols: Number(process.env.COLS ?? 10), rows: Number(process.env.ROWS ?? 20) };
 const w = init ?? N.fresh();
 // 重みの移動平均（EMA=係数。例 0.001）。学習中の重みは行ったり来たりするので、平均を取ると安定する。出力と腕前の測定は平均のほうを使う
 const emaA = Number(process.env.EMA ?? 0);

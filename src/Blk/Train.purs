@@ -16,7 +16,7 @@ import Prelude
 import Data.Array as A
 import Data.Foldable (foldM, foldl, sum)
 import Data.Int (floor, round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
@@ -27,18 +27,18 @@ import Blk.Net as N
 import Blk.Shapes (pento, tetro)
 
 -- | pieces：出てくるブロック（tetro／mix／pento。any ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
--- | versus：2人で対戦する（false なら1人で積み上げる）、delay：おじゃまがせり上がれるまでの手数
+-- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
-  , versus :: Boolean, delay :: Int, comboRate :: Number
+  , players :: Int, delay :: Int, comboRate :: Number
   , lr :: Number, eps :: Number, maxPieces :: Int
   }
 
 defaultConfig :: Config
 defaultConfig =
   { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
-  , versus: true, delay: 2, comboRate: 1.0
+  , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
   }
 
@@ -166,33 +166,43 @@ move c env w s0 = do
     Nothing -> pure 0.0
   abs' x = if x < 0.0 then -x else x
 
--- | 1回の対戦（1人なら積み上げ）の結果
+-- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
 type GameStat = { moves :: Int, lines :: Int, winner :: Int, err :: Number }
 
--- | 1ゲーム遊んで学習する。winner：1か2が勝ち、0は引き分け（手数の上限）か1人用
+-- | 1ゲーム遊んで学習する。winner：勝った人の番号（1〜）、0は引き分け（手数の上限）か1人用
+-- | 全員が同じ重みで、順番に1手ずつ打つ。おじゃまは生き残っている相手の1人にランダムに送る
 playGame :: Config -> Weights -> Effect GameStat
 playGame c0 w = do
   c <- resolve c0
-  let env = mkEnvDedup c.cols c.rows
-  loop c env (newSide env) (newSide env) 0.0 0
-  where
-  loop c env a b err n
-    | n >= c.maxPieces * (if c.versus then 2 else 1) = pure { moves: a.moves, lines: a.lines, winner: 0, err: err / toNumber (max 1 n) }
-    | otherwise = do
-        -- A の手、B の手を交互に
-        ra <- move c env w a
-        let
-          a1 = ra.me
-          b1 = b { incoming = if ra.send > 0 && c.versus then A.snoc b.incoming { n: ra.send, age: 0 } else b.incoming }
-        if not a1.alive then pure { moves: a1.moves, lines: a1.lines, winner: if c.versus then 2 else 0, err: err / toNumber (max 1 n) }
-        else if not c.versus then loop c env a1 b1 (err + ra.err) (n + 1)
-        else do
-          rb <- move c env w b1
-          let
-            b2 = rb.me
-            a2 = a1 { incoming = if rb.send > 0 then A.snoc a1.incoming { n: rb.send, age: 0 } else a1.incoming }
-          if not b2.alive then pure { moves: a2.moves, lines: a2.lines + b2.lines, winner: 1, err: err / toNumber (max 1 n) }
-          else loop c env a2 b2 (err + ra.err + rb.err) (n + 2)
+  let
+    env = mkEnvDedup c.cols c.rows
+    np = max 1 c.players
+    stat sides winner err n = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner, err: err / toNumber (max 1 n) }
+    -- i 番目の人の手。n：これまでの手数
+    turn sides i err n
+      | n >= c.maxPieces * np = pure (stat sides 0 err n)
+      | otherwise = case A.index sides i of
+          Nothing -> turn sides 0 err n
+          Just me
+            | not me.alive -> turn sides ((i + 1) `mod` np) err n
+            | otherwise -> do
+                r <- move c env w me
+                let
+                  sides1 = fromMaybe sides (A.updateAt i r.me sides)
+                  others = A.filter (\k -> k /= i && maybe false _.alive (A.index sides1 k)) (A.range 0 (np - 1))
+                target <- if r.send > 0 && not (A.null others) then (\k -> A.index others k) <$> randomInt 0 (A.length others - 1) else pure Nothing
+                let
+                  sides2 = case target of
+                    Just t -> fromMaybe sides1 (A.modifyAt t (\x -> x { incoming = A.snoc x.incoming { n: r.send, age: 0 } }) sides1)
+                    Nothing -> sides1
+                  alive = A.filter _.alive sides2
+                  err' = err + r.err
+                if np == 1 then
+                  if r.me.alive then turn sides2 i err' (n + 1) else pure (stat sides2 0 err' (n + 1))
+                else if A.length alive <= 1 then
+                  pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))) err' (n + 1))
+                else turn sides2 ((i + 1) `mod` np) err' (n + 1)
+  turn (A.replicate np (newSide env)) 0 0.0 0
 
 -- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
 resolve :: Config -> Effect Config
@@ -216,7 +226,7 @@ type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived ::
 -- | 学習なし・ランダムなし・おじゃまなしで1人で積み上げて、平均の消したライン数と手数を測る
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
-  let c = c0 { eps = 0.0, lr = 0.0, versus = false, maxPieces = c0.maxPieces }
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1, maxPieces = c0.maxPieces }
   rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
   let
     n = toNumber games
