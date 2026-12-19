@@ -25,3 +25,5 @@ export const setWake = on => () => {
   wakeWanted = on;
   if (on) wakeTake(); else if (wakeLock) { wakeLock.release(); }
 };
+// 使える処理の数（分からなければ 2）
+export const cores = () => navigator.hardwareConcurrency || 2;

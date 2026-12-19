@@ -14,7 +14,9 @@ module Blk.Learn
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (fold, for_)
+import Data.Foldable (fold, for_, sum)
+import Data.Traversable (traverse)
+import Data.Tuple (Tuple(..))
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Blk.Stats (fmtDate)
@@ -34,6 +36,11 @@ foreign import postMsg :: forall a. Worker -> a -> Effect Unit
 foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
 foreign import terminate :: Worker -> Effect Unit
 foreign import setWake :: Boolean -> Effect Unit
+foreign import cores :: Effect Int
+
+-- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
+maxWorkers :: Int
+maxWorkers = 4
 
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
@@ -48,7 +55,8 @@ slotMax = 16
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 type St =
-  { worker :: Maybe Worker, running :: Boolean, versus :: Boolean
+  { workers :: Array Worker, running :: Boolean, versus :: Boolean
+  , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
@@ -61,7 +69,7 @@ type St =
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
-    { worker: Nothing, running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
+    { workers: [], reports: [], stops: [], running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
     , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
@@ -131,7 +139,7 @@ pct x = show (round (x * 100.0)) <> "%"
 statusText :: St -> String
 statusText s =
   if s.running then
-    "学習中…　このゲーム数 " <> show s.games <> "／手数 " <> show s.moves <> "<br>"
+    "学習中…" <> (if A.length s.workers > 1 then "（" <> show (A.length s.workers) <> "並列）" else "") <> "　このゲーム数 " <> show s.games <> "／手数 " <> show s.moves <> "<br>"
       <> "1ゲームの平均 " <> fix1 s.avgMoves <> "手・" <> fix1 s.avgLines <> "ライン"
       <> (if s.versus then "　P1の勝率 " <> pct s.win1 else "")
   else if s.msg /= "" then s.msg
@@ -220,47 +228,83 @@ configOf versus ts =
     { cols = ts.cols, rows = ts.rows, pieces = ts.pieces, pentoRatio = ts.pentoRatio, comboRate = ts.comboRate
     , versus = versus, delay = max 0 (round (ts.delayMs / 700.0)), eps = 0.08 }
 
--- | ワーカーを用意する（なければ作る）。作れない環境では Nothing
-workerOf :: Effect (Maybe Worker)
-workerOf = do
+-- | ワーカーを用意する（なければ作る。並列の数は使える処理の数 − 1 で、1〜maxWorkers）。作れない環境では空
+poolOf :: Effect (Array Worker)
+poolOf = do
   s <- Ref.read st
-  case s.worker of
-    Just w -> pure (Just w)
-    Nothing -> do
-      mw <- toMaybe <$> newWorkerImpl
-      for_ mw \w -> do
-        onMsg w onWorker
-        Ref.modify_ (_ { worker = Just w }) st
-      pure mw
+  if not (A.null s.workers) then pure s.workers
+  else do
+    c <- cores
+    let n = max 1 (min maxWorkers (c - 1))
+    ws <- A.catMaybes <$> traverse (const (toMaybe <$> newWorkerImpl)) (A.range 1 n)
+    for_ (A.mapWithIndex Tuple ws) \(Tuple i w) -> onMsg w (onWorker i)
+    Ref.modify_ (_ { workers = ws }) st
+    pure ws
 
 type Msg = { type :: String, w :: Array Number, games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number, survived :: Number }
 
-onWorker :: Msg -> Effect Unit
-onWorker m = do
+onWorker :: Int -> Msg -> Effect Unit
+onWorker i m = do
   case m.type of
     "progress" -> do
-      putWeights m.w
-      now <- D.perfNow
-      s0 <- Ref.read st
-      Ref.modify_ (_ { games = m.games, moves = m.moves, avgMoves = m.avgMoves, avgLines = m.avgLines, win1 = m.win1, total = s0.total + (m.games - s0.games) }) st
-      -- 10秒ごとに保存（ページを閉じても続きから）
-      when (now - s0.lastSave > 10000.0) do
-        Ref.modify_ (_ { lastSave = now }) st
-        save
-      refresh
+      s <- Ref.read st
+      when (s.running && A.null s.stops) (gather i m)
     "stopped" -> do
-      putWeights m.w
-      Ref.modify_ (\s -> s { running = false, total = s.total + (m.games - s.games), msg = "止めました（" <> show m.games <> "ゲーム学習）" }) st
-      restoreOnline
-      setWake false
-      save
-      render
+      s <- Ref.read st
+      let stops = A.snoc s.stops m
+      Ref.modify_ (_ { stops = stops }) st
+      when (A.length stops >= A.length s.workers) (finish stops)
     "bench" -> do
       now <- D.perfNow
       Ref.modify_ (\s -> s { bench = Just { avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, benchTime = Just now, msg = if s.running then s.msg else "" }) st
+      render
     _ -> pure unit
-  -- 学習中の1秒ごとの知らせでは作り直さない（名前を打っている途中の入力欄が消えないように）
-  when (m.type /= "progress") render
+
+-- 並列のワーカーの重みを平均する（同じ形の配列を前提）
+averageW :: Array Msg -> Array Number
+averageW ms = case A.uncons ms of
+  Nothing -> []
+  Just { head, tail } ->
+    let n = toNumber (1 + A.length tail)
+    in A.mapWithIndex (\k x -> (x + sum (map (\m -> fromMaybe 0.0 (A.index m.w k)) tail)) / n) head.w
+
+mean :: (Msg -> Number) -> Array Msg -> Number
+mean f ms = sum (map f ms) / toNumber (max 1 (A.length ms))
+
+-- | 全部のワーカーの知らせがそろったら、重みを平均して配り直し、数字をまとめて表に出す
+-- | （学習中の1秒ごとの知らせでは作り直さない。名前を打っている途中の入力欄が消えないように）
+gather :: Int -> Msg -> Effect Unit
+gather i m = do
+  s0 <- Ref.read st
+  let
+    n = A.length s0.workers
+    padded = if A.length s0.reports == n then s0.reports else A.replicate n Nothing
+    reports = fromMaybe padded (A.updateAt i (Just m) padded)
+  if A.all isJust reports then do
+    let ms = A.catMaybes reports
+        avg = averageW ms
+        games = sum (map _.games ms)
+    putWeights avg
+    for_ s0.workers \w -> postMsg w { cmd: "setw", w: avg }
+    now <- D.perfNow
+    Ref.modify_ (_ { reports = A.replicate n Nothing, games = games, moves = sum (map _.moves ms), avgMoves = mean _.avgMoves ms, avgLines = mean _.avgLines ms, win1 = mean _.win1 ms, total = s0.total + (games - s0.games) }) st
+    -- 10秒ごとに保存（ページを閉じても続きから）
+    when (now - s0.lastSave > 10000.0) do
+      Ref.modify_ (_ { lastSave = now }) st
+      save
+    refresh
+  else Ref.modify_ (_ { reports = reports }) st
+
+-- | 全部のワーカーが止まったら、重みを平均して、止めた知らせを出す
+finish :: Array Msg -> Effect Unit
+finish ms = do
+  putWeights (averageW ms)
+  let games = sum (map _.games ms)
+  Ref.modify_ (\s -> s { running = false, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = "止めました（" <> show games <> "ゲーム学習）" }) st
+  restoreOnline
+  setWake false
+  save
+  render
 
 -- 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
 restoreOnline :: Effect Unit
@@ -311,22 +355,22 @@ action a ts = do
     "mode:versus" -> setMode true
     "mode:solo" -> setMode false
     "start" -> unless s.running do
-      mw <- workerOf
-      case mw of
-        Nothing -> Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
-        Just w -> do
-          on <- Ref.read N.learnOn
-          Ref.write false N.learnOn
-          cur <- targetWeights s
-          Ref.modify_ (_ { running = true, wasOnline = on, games = 0, moves = 0, msg = "" }) st
-          setWake s.awake
-          postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts }
-    "stop" -> when s.running (for_ s.worker \w -> postMsg w { cmd: "stop" })
-    "bench" -> unless s.running do
-      mw <- workerOf
-      for_ mw \w -> do
+      ws <- poolOf
+      if A.null ws then Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
+      else do
+        on <- Ref.read N.learnOn
+        Ref.write false N.learnOn
         cur <- targetWeights s
-        postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.versus ts }
+        Ref.modify_ (_ { running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
+        setWake s.awake
+        for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
+          postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: i == 0, k: A.length ws }
+    "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
+    "bench" -> unless s.running do
+      ws <- poolOf
+      for_ (A.head ws) \w -> do
+        cur <- targetWeights s
+        postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: false, k: 1 }
         Ref.modify_ (_ { msg = "腕前を測っています…" }) st
     "initial" -> unless s.running do
       ok <- N.replace initial

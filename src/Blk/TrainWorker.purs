@@ -12,8 +12,10 @@ import Effect.Ref as Ref
 import Blk.Net (Weights)
 import Blk.Train as T
 
--- | cmd のほか、start のときだけ w（重み）と cfg（設定）が入る
-type Cmd = { cmd :: String, w :: Weights, cfg :: T.Config }
+-- | cmd のほか、start のときだけ w（重み）と cfg（設定）が入る。
+-- | 並列で学習するときは、画面側が各ワーカーの重みを平均して setw で配り直す。
+-- | periodic：学習中に腕前を測るか（並列のうち1つだけ）、k：並列の数（ためしの割合を下げる速さをそろえる）
+type Cmd = { cmd :: String, w :: Weights, cfg :: T.Config, periodic :: Boolean, k :: Int }
 
 foreign import onMsg :: (Cmd -> Effect Unit) -> Effect Unit
 foreign import post :: forall a. a -> Effect Unit
@@ -23,7 +25,7 @@ foreign import now :: Effect Number
 type St =
   { running :: Boolean, w :: Weights, cfg :: T.Config, games :: Int, moves :: Int
   , avgMoves :: Number, avgLines :: Number, wins1 :: Number, errAvg :: Number
-  , lastPost :: Number, lastBench :: Number, gen :: Int }
+  , lastPost :: Number, lastBench :: Number, gen :: Int, periodic :: Boolean, k :: Int }
 
 -- | 1回に続けて遊ぶ時間（ms）。この間は止める命令に答えられない
 slice :: Number
@@ -44,11 +46,11 @@ main :: Effect Unit
 main = do
   st <- Ref.new
     { running: false, w: [], cfg: T.defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: 0.5, errAvg: 0.0
-    , lastPost: 0.0, lastBench: 0.0, gen: 0 }
+    , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
   onMsg \m -> case m.cmd of
     "start" -> do
       t <- now
-      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = 0.5, errAvg = 0.0, lastPost = t, lastBench = t, gen = s.gen + 1 }) st
+      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = 0.5, errAvg = 0.0, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       measure s.cfg s.w
       run st s.gen
@@ -56,6 +58,7 @@ main = do
       Ref.modify_ (_ { running = false }) st
       s <- Ref.read st
       post { type: "stopped", w: s.w, games: s.games, moves: s.moves }
+    "setw" -> Ref.modify_ (_ { w = m.w }) st -- 平均した重みに置き換える
     "bench" -> do
       -- 動いていないときに、渡された重みの腕前だけ測る
       measure m.cfg m.w
@@ -80,14 +83,14 @@ run st gen = do
       Ref.modify_ (_ { lastPost = t }) st
       post { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, err: s.errAvg, win1: s.wins1 }
     t2 <- now
-    when (t2 - s.lastBench >= benchEvery) do
+    when (s.periodic && t2 - s.lastBench >= benchEvery) do
       Ref.modify_ (_ { lastBench = t2 }) st
       measure s.cfg s.w
     later (run st gen)
   where
   go t0 = do
     s <- Ref.read st
-    r <- T.playGame (s.cfg { eps = epsFor s.cfg s.games }) s.w
+    r <- T.playGame (s.cfg { eps = epsFor s.cfg (s.games * s.k) }) s.w
     let
       k = 0.05
       ema old x = old + (x - old) * k
