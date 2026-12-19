@@ -28,7 +28,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Dom as D
 import Blk.Net as N
-import Blk.NetFile (Bytes, fromBytes, toFile, toSafetensors)
+import Blk.NetFile (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
 import Blk.Train as T
 
@@ -41,6 +41,7 @@ foreign import setWake :: Boolean -> Effect Unit
 foreign import cores :: Effect Int
 foreign import downloadText :: String -> String -> Effect Unit
 foreign import downloadBytes :: String -> Bytes -> Effect Unit
+foreign import copyText :: String -> Effect Boolean
 foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 
 -- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
@@ -73,7 +74,8 @@ type St =
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
-  , fmt :: String -- ファイルに書き出す形式（json か safetensors。保存は blk-learnfmt）
+  , fmt :: String -- ファイルに書き出す形式（json／safetensors／base64。保存は blk-learnfmt）
+  , b64 :: String -- 画面に出している base64 の文字（safetensors の中身）
   , saveTo :: Int -- 「今の重みを保存」の保存先（-1：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
@@ -84,7 +86,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -115,7 +117,7 @@ init = do
       t <- D.field j "t" >>= D.asNumber
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
       if A.length w == A.length initial then Just { name, t, w } else Nothing
-  Ref.modify_ (_ { total = total, fmt = (if fmtSaved == Just "safetensors" then "safetensors" else "json"), players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
+  Ref.modify_ (_ { total = total, fmt = (if fmtSaved == Just "safetensors" || fmtSaved == Just "base64" then fromMaybe "json" fmtSaved else "json"), players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
 save :: Effect Unit
@@ -247,10 +249,16 @@ slotsHtml cur s =
     <> "<span class=\"label saveLabel\">ファイル</span><div class=\"seg\">"
     <> "<button type=\"button\" data-learn=\"fmt:json\" aria-pressed=\"" <> (if s.fmt == "json" then "true" else "false") <> "\">JSON</button>"
     <> "<button type=\"button\" data-learn=\"fmt:safetensors\" aria-pressed=\"" <> (if s.fmt == "safetensors" then "true" else "false") <> "\">safetensors</button>"
+    <> "<button type=\"button\" data-learn=\"fmt:base64\" aria-pressed=\"" <> (if s.fmt == "base64" then "true" else "false") <> "\">base64</button>"
     <> "</div><div class=\"chips saveChips\">"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">今の重みを書き出す</button>"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">ファイルから読み込む</button>"
-    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は上で選べます（読み込みは自動で見分けます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias。数の並びだけの JSON や、float64・float16 の safetensors も読めます）。</p>"
+    <> (if s.fmt == "base64" then
+          "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"ここに base64 の文字を貼り付けて読み込みます\" aria-label=\"base64 の文字\">" <> s.b64 <> "</textarea>"
+            <> "<div class=\"chips saveChips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">今の重みをコピー</button>"
+            <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">貼り付けた文字を読み込む</button>"
+        else "")
+    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は上で選べます（base64 は safetensors を文字にしたもので、コピーして貼り付けられます。読み込みは自動で見分けます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias。数の並びだけの JSON や、float64・float16 の safetensors も読めます）。</p>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
   where
@@ -285,11 +293,12 @@ fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replace
 
 -- ファイル名から拡張子を除く
 stripExt :: String -> String
-stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f <|> Str.stripSuffix (Str.Pattern ".safetensors") f)
+stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f <|> Str.stripSuffix (Str.Pattern ".safetensors.b64.txt") f <|> Str.stripSuffix (Str.Pattern ".safetensors") f)
 
 -- | 重みをファイルに書き出す（形式は json か safetensors）
 writeFile :: String -> Number -> String -> Array Number -> Effect Unit
 writeFile fmt t name w
+  | fmt == "base64" = downloadText ("blk-net-" <> fileStamp t <> ".safetensors.b64.txt") (toBase64 (toSafetensors name w))
   | fmt == "safetensors" = downloadBytes ("blk-net-" <> fileStamp t <> ".safetensors") (toSafetensors name w)
   | otherwise = downloadText ("blk-net-" <> fileStamp t <> ".json") (toFile name w)
 
@@ -423,9 +432,19 @@ action a ts = do
       writeFile s.fmt sl.t sl.name sl.w
       Ref.modify_ (_ { msg = "「" <> sl.name <> "」をファイルに書き出しました" }) st
     _ | Just v <- Str.stripPrefix (Str.Pattern "fmt:") a -> do
-      let f = if v == "safetensors" then "safetensors" else "json"
+      let f = if v == "safetensors" || v == "base64" then v else "json"
       Ref.modify_ (_ { fmt = f }) st
       D.storeSet "learnfmt" f
+    "b64:copy" -> do
+      cur <- N.current
+      let text = toBase64 (toSafetensors "今の重み" cur)
+      ok <- copyText text
+      Ref.modify_ (_ { b64 = text, msg = if ok then "base64 の文字をコピーしました（" <> show (Str.length text) <> "文字）" else "コピーできませんでした。下の欄の文字を選んでコピーしてください" }) st
+    "b64:import" -> unless s.running do
+      typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
+      case fromBase64Text typed of
+        Just r -> putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
+        Nothing -> Ref.modify_ (_ { msg = "この文字は読めません（base64 の safetensors ではありません）" }) st
     "import" -> unless s.running do
       pickBytes \fname bytes -> case fromBytes bytes of
         Just r -> do

@@ -56,3 +56,19 @@ export const readTensor = bytes => base => dtype => start => end => {
 
 export const bytesLength = bytes => bytes.length;
 export const bytesToText = bytes => dec.decode(bytes);
+
+// base64（文字だけで受け渡せるように）。大きくても動くよう、少しずつ文字にする
+export const toBase64 = bytes => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+// 空白・改行を除いて戻す（base64 でなければ null）
+export const fromBase64 = text => {
+  try {
+    const bin = atob(text.replace(/\s+/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch (e) { return null; }
+};

@@ -4,7 +4,7 @@
 -- |     "layers": [ { "W": [[…13個]×24行], "b": [24個] }, { "W": [[…24個]×12行], "b": [12個] }, { "W": [[…12個]×1行], "b": [1個] } ] }
 -- | W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
 -- | 数の並びだけの JSON（tools/train.mjs の出力）も読める。
-module Blk.NetFile (Bytes, toFile, fromFile, toSafetensors, fromBytes) where
+module Blk.NetFile (Bytes, toFile, fromFile, toSafetensors, fromBytes, toBase64, fromBase64Text) where
 
 import Prelude
 
@@ -29,6 +29,8 @@ foreign import safetensorsParts :: Bytes -> Nullable { header :: String, base ::
 foreign import dtypeSize :: String -> Int
 foreign import readTensor :: Bytes -> Int -> String -> Int -> Int -> Array Number
 foreign import bytesToText :: Bytes -> String
+foreign import toBase64 :: Bytes -> String
+foreign import fromBase64 :: String -> Nullable Bytes
 
 -- | 出力 n 行 × 入力 k 列の行列を、重みの並びの o 番目から取り出す
 rows :: Int -> Int -> Int -> Weights -> Array (Array Number)
@@ -111,14 +113,23 @@ toSafetensors name w = encodeSafetensors header w
 
 -- | ファイルの中身から重みを読む。safetensors（float32／float64／float16／bfloat16）か、JSON の文字
 fromBytes :: Bytes -> Maybe { name :: String, w :: Weights }
-fromBytes bytes = case toMaybe (safetensorsParts bytes) of
-  Just p | Just h <- toMaybe (parseJson p.header) -> do
-    ts <- traverse (tensor p.base h) tensors
-    let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
-          Just n -> n
-          Nothing -> ""
-    Just { name, w: A.concat ts }
-  _ -> fromFile (bytesToText bytes)
+fromBytes bytes = case fromSafetensorsBytes bytes of
+  Just r -> Just r
+  -- safetensors でなければ、JSON の文字、それも違えば base64 の文字（中身は safetensors）として読む
+  Nothing -> case fromFile (bytesToText bytes) of
+    Just r -> Just r
+    Nothing -> fromBase64Text (bytesToText bytes)
+
+-- | safetensors のバイト列から重みを読む（float32／float64／float16／bfloat16）
+fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
+fromSafetensorsBytes bytes = do
+  p <- toMaybe (safetensorsParts bytes)
+  h <- toMaybe (parseJson p.header)
+  ts <- traverse (tensor p.base h) tensors
+  let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
+        Just n -> n
+        Nothing -> ""
+  Just { name, w: A.concat ts }
   where
   tensor base h t = do
     d <- D.field h t.name
@@ -128,3 +139,11 @@ fromBytes bytes = case toMaybe (safetensorsParts bytes) of
     case offs of
       [ a, b ] | shape == t.shape, dtypeSize dtype > 0, b - a == dtypeSize dtype * count t.shape -> Just (readTensor bytes base dtype a b)
       _ -> Nothing
+
+-- | base64 の文字（中身は safetensors）から重みを読む
+fromBase64Text :: String -> Maybe { name :: String, w :: Weights }
+fromBase64Text text = do
+  bytes <- toMaybe (fromBase64 text)
+  case toMaybe (safetensorsParts bytes) of
+    Just _ -> fromSafetensorsBytes bytes
+    Nothing -> Nothing

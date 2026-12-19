@@ -53,3 +53,11 @@ export const pickBytes = cb => () => {
   };
   input.click();
 };
+// 文字をクリップボードにコピーする（使えなければ false）
+export const copyText = text => () => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(() => {}); return true; }
+    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy'); t.remove(); return ok;
+  } catch (e) { return false; }
+};

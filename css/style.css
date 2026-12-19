@@ -377,3 +377,5 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .helpbar kbd { min-width: 18px; padding: 1px 5px; font-size: 12px; border-bottom-width: 2px; }
 .helpbar .keyb { display: none; }
 @media (hover: hover) and (pointer: fine) { .helpbar .touch { display: none; } .helpbar .keyb { display: flex; } }
+
+.b64box { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font: 12px/1.4 monospace; color: var(--ink); resize: vertical; word-break: break-all; }
