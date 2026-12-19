@@ -10,6 +10,7 @@ import Prelude
 
 import Data.Array as A
 import Data.Int as Int
+import Control.Alt ((<|>))
 import Data.Maybe (Maybe(..))
 import Data.Nullable (Nullable, toMaybe)
 import Data.Traversable (traverse)
@@ -17,7 +18,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Dom as D
-import Blk.Net (Weights, nH1, nH2, nIn, nW)
+import Blk.Net (Weights, legacyIn, nH1, nH2, nIn, upgrade)
 
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
@@ -66,7 +67,7 @@ fromFile text = do
     -- 数の並びだけ
     Just xs -> do
       w <- traverse D.asNumber xs
-      if A.length w == nW then Just { name: "", w } else Nothing
+      upgrade w <#> \w' -> { name: "", w: w' }
     Nothing -> do
       fmt <- D.field v "format" >>= D.asString
       if fmt /= "blk-net" then Nothing
@@ -74,15 +75,19 @@ fromFile text = do
         layers <- D.field v "layers" >>= D.asArray
         case layers of
           [ l1, l2, l3 ] -> do
-            a <- layer nH1 nIn l1
-            b <- layer nH2 nH1 l2
-            c <- layer 1 nH2 l3
+            -- 今の形（入力17個）を先に、だめなら特徴が13個だったころの形で読む
+            w <- layersOf nIn l1 l2 l3 <|> (layersOf legacyIn l1 l2 l3 >>= upgrade)
             let name = case D.field v "name" >>= D.asString of
-                  Just s -> s
+                  Just s' -> s'
                   Nothing -> ""
-            Just { name, w: a <> b <> c }
+            Just { name, w }
           _ -> Nothing
   where
+  layersOf k0 l1 l2 l3 = do
+    a <- layer nH1 k0 l1
+    b <- layer nH2 nH1 l2
+    c <- layer 1 nH2 l3
+    Just (a <> b <> c)
   -- 1層分：W（n行×k列）と b（n個）を、行ごとにつなげた並びにする（W のあとに b）
   layer n k l = do
     wr <- D.field l "W" >>= D.asArray >>= traverse (\r -> D.asArray r >>= traverse D.asNumber)
@@ -90,10 +95,13 @@ fromFile text = do
     if A.length wr == n && A.all (\r -> A.length r == k) wr && A.length b == n then Just (A.concat wr <> b) else Nothing
 
 -- ===== safetensors =====
--- テンソルの名前と形（PyTorch の nn.Linear と同じ：weight は [出力, 入力]）。データはこの順に float32 で並べる
 tensors :: Array { name :: String, shape :: Array Int }
-tensors =
-  [ { name: "fc1.weight", shape: [ nH1, nIn ] }, { name: "fc1.bias", shape: [ nH1 ] }
+tensors = tensorsOf nIn
+
+-- テンソルの名前と形（PyTorch の nn.Linear と同じ：weight は [出力, 入力]）。データはこの順に float32 で並べる
+tensorsOf :: Int -> Array { name :: String, shape :: Array Int }
+tensorsOf k =
+  [ { name: "fc1.weight", shape: [ nH1, k ] }, { name: "fc1.bias", shape: [ nH1 ] }
   , { name: "fc2.weight", shape: [ nH2, nH1 ] }, { name: "fc2.bias", shape: [ nH2 ] }
   , { name: "fc3.weight", shape: [ 1, nH2 ] }, { name: "fc3.bias", shape: [ 1 ] }
   ]
@@ -125,11 +133,12 @@ fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
   p <- toMaybe (safetensorsParts bytes)
   h <- toMaybe (parseJson p.header)
-  ts <- traverse (tensor p.base h) tensors
+  -- 今の形を先に、だめなら特徴が13個だったころの形で読む
+  w <- (A.concat <$> traverse (tensor p.base h) tensors) <|> ((A.concat <$> traverse (tensor p.base h) (tensorsOf legacyIn)) >>= upgrade)
   let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
         Just n -> n
         Nothing -> ""
-  Just { name, w: A.concat ts }
+  Just { name, w }
   where
   tensor base h t = do
     d <- D.field h t.name

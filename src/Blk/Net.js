@@ -69,7 +69,7 @@ export const learnImpl = (w, x, target, lr, dims) => {
   return target - v;
 };
 // 盤面（行ごとのビット）から、特徴のもとになる数を数える。数える・合計するだけで、特徴の決め方（割り算など）は Net.purs にある。
-// 戻り値：[高さの合計, いちばん高い列, いちばん低い列, 穴, 穴のある行, 横の切り替わり, 縦の切り替わり, でこぼこ, いちばん深い井戸の深さ, その列（なければ -1）, 埋まったマス]
+// 戻り値：[高さの合計, いちばん高い列, いちばん低い列, 穴, 穴のある行, 横の切り替わり, 縦の切り替わり, でこぼこ, いちばん深い井戸の深さ, その列（なければ -1）, 埋まったマス, あと1〜2マスで消える行の数, 深さ1以上・2以上・3以上の溝の数]
 const pop = x => { let n = 0; while (x) { x &= x - 1; n++; } return n; };
 export const statsImpl = (b, rows, cols, full, colBits) => {
   let top = 0;
@@ -86,14 +86,17 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
   }
   let bump = 0;
   for (let x = 1; x < cols; x++) bump += Math.abs(h[x] - h[x - 1]);
-  let well = 0, wx = -1;
+  let well = 0, wx = -1, pit1 = 0, pit2 = 0, pit3 = 0;
   for (let x = 0; x < cols; x++) {
     const l = x > 0 ? h[x - 1] : rows, r = x < cols - 1 ? h[x + 1] : rows;
     const d = (l < r ? l : r) - h[x];
     if (d > well) { well = d; wx = x; }
+    if (d >= 1) pit1++;
+    if (d >= 2) pit2++;
+    if (d >= 3) pit3++;
   }
   const wall = (1 << (cols + 1)) - 1;
-  let covered = 0, holes = 0, holeRows = 0, rowTrans = 0, colTrans = 0, cells = 0;
+  let covered = 0, holes = 0, holeRows = 0, rowTrans = 0, colTrans = 0, cells = 0, almost = 0;
   for (let y = top; y < rows; y++) {
     const row = b[y];
     const hc = pop((full ^ row) & covered);
@@ -101,9 +104,11 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
     rowTrans += pop((ext ^ (ext >> 1)) & wall);
     colTrans += pop(row ^ (y === top ? 0 : b[y - 1]));
     holes += hc; if (hc > 0) holeRows++;
-    cells += pop(row);
+    const pc = pop(row);
+    cells += pc;
+    if (pc >= cols - 2 && pc < cols) almost++;
     covered |= row;
   }
   if (top < rows) colTrans += pop(full ^ b[rows - 1]);
-  return [total, maxH, minH, holes, holeRows, rowTrans, colTrans, bump, well, wx, cells];
+  return [total, maxH, minH, holes, holeRows, rowTrans, colTrans, bump, well, wx, cells, almost, pit1, pit2, pit3];
 };

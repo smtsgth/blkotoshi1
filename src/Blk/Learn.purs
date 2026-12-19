@@ -116,7 +116,8 @@ init = do
       name <- D.field j "name" >>= D.asString
       t <- D.field j "t" >>= D.asNumber
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
-      if A.length w == A.length initial then Just { name, t, w } else Nothing
+      w' <- N.upgrade w -- 特徴が13個だったころの保存も、足した入力を0にして使う
+      Just { name, t, w: w' }
   Ref.modify_ (_ { total = total, fmt = (if fmtSaved == Just "safetensors" || fmtSaved == Just "base64" then fromMaybe "json" fmtSaved else "json"), players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）

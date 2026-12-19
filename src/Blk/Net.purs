@@ -9,6 +9,8 @@ module Blk.Net
   , nH1
   , nH2
   , nW
+  , upgrade
+  , legacyIn
   , gamma
   , deathValue
   , attackWeight
@@ -30,7 +32,7 @@ import Prelude
 import Data.Array as A
 import Data.Function.Uncurried (Fn2, Fn3, Fn5, runFn2, runFn3, runFn5)
 import Data.Int (toNumber)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (sqrt)
 import Data.Ord (abs)
 import Effect (Effect)
@@ -49,7 +51,7 @@ foreign import newN :: Int -> Array Number
 -- ===== 形と、調整できる値 =====
 
 nIn :: Int
-nIn = 13
+nIn = 17
 
 nH1 :: Int
 nH1 = 24
@@ -125,6 +127,10 @@ features env b pending =
     , max 0.0 (maxHn - 0.5) * 2.0 -- 半分より高いところ
     , at 10 / (fc * fr) -- 埋まっているマス
     , toNumber pending / fr -- 待っているおじゃま
+    , at 11 / fr -- あと1〜2マスで消える行
+    , at 12 / fc -- 溝（深さ1以上）の数
+    , at 13 / fc -- 深さ2以上の溝
+    , at 14 / fc -- 深さ3以上の溝
     ]
 
 -- 盤面から特徴のもとになる数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横と縦の切り替わり・でこぼこ・井戸の深さと場所・埋まったマス。計算は Net.js の statsImpl）
@@ -175,11 +181,27 @@ shared = unsafePerformEffect (Ref.new (newN nW))
 current :: Effect Weights
 current = Ref.read shared
 
--- | 重みを入れ替える（数が合わなければ何もしない。入れ替えたら true）
+-- | 特徴が13個だったころの重み（649個）を、今の形（足した入力は0）にする。今の形ならそのまま。合わなければ Nothing
+upgrade :: Array Number -> Maybe (Array Number)
+upgrade w
+  | A.length w == nW = Just w
+  | A.length w == legacyW =
+      Just (A.concat (map (\j -> A.slice (j * legacyIn) ((j + 1) * legacyIn) w <> A.replicate (nIn - legacyIn) 0.0) (A.range 0 (nH1 - 1))) <> A.drop (nH1 * legacyIn) w)
+  | otherwise = Nothing
+
+legacyIn :: Int
+legacyIn = 13
+
+legacyW :: Int
+legacyW = nH1 * legacyIn + nH1 + nH2 * nH1 + nH2 + nH2 + 1
+
+-- | 重みを入れ替える（今の形か、13個だったころの形なら入れ替えて true。合わなければ何もしない）
 replace :: Array Number -> Effect Boolean
-replace w
-  | A.length w /= nW = pure false
-  | otherwise = Ref.write (A.mapWithIndex (\_ x -> if x == x && abs x < 1.0e6 then x else 0.0) w) shared *> pure true
+replace w0 = case upgrade w0 of
+  Nothing -> pure false
+  Just w -> do
+    Ref.write (A.mapWithIndex (\_ x -> if x == x && abs x < 1.0e6 then x else 0.0) w) shared
+    pure true
 
 copyOf :: Weights -> Weights
 copyOf = A.mapWithIndex (\_ x -> x)
