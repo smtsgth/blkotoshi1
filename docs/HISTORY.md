@@ -185,3 +185,5 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - 「今の重みを保存」の保存先を選べるようにした（`Learn.saveTo`。新しい枠／保存した枠を上書き）。上書きは名前を打ったときだけ名前も変える。学習中は上書きできない（学習の書き戻しと取り合わないため）。
 
 - 重みをファイル（JSON）に書き出す・読み込む機能を追加（`NetFile.purs`、メニューの「ファイル（JSON）」、各保存枠の「書き出し」）。形式は `blk-net`（version 1）で、層ごとの行列 W と偏り b、形 `[13,24,12,1]`、活性化 ReLU。数の並びだけの JSON も読める。読み込みは「保存先」で選んだ枠に入る。形が合わないファイルは断る。`tools/netfile.mjs` を aisim・arena・mkinit・train が使う。
+
+- 重みのファイルに safetensors を追加。テンソルは PyTorch の `nn.Linear` と同じ向き（weight は [出力, 入力]）の `fc1.weight`・`fc1.bias`・`fc2.weight`・`fc2.bias`・`fc3.weight`・`fc3.bias`、float32 で書く（メタデータに format と名前）。読み込みは float64・float16・bfloat16 も受け、形が合わなければ断る。ファイルの中身で JSON と見分ける。書き出す形式はメニューで選ぶ（`blk-learnfmt`）。公式の `safetensors`（Python）で読めることを確かめた。

@@ -4,19 +4,31 @@
 -- |     "layers": [ { "W": [[…13個]×24行], "b": [24個] }, { "W": [[…24個]×12行], "b": [12個] }, { "W": [[…12個]×1行], "b": [1個] } ] }
 -- | W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
 -- | 数の並びだけの JSON（tools/train.mjs の出力）も読める。
-module Blk.NetFile (toFile, fromFile) where
+module Blk.NetFile (Bytes, toFile, fromFile, toSafetensors, fromBytes) where
 
 import Prelude
 
 import Data.Array as A
+import Data.Int as Int
 import Data.Maybe (Maybe(..))
 import Data.Nullable (Nullable, toMaybe)
 import Data.Traversable (traverse)
+import Data.Tuple (Tuple(..))
+import Foreign.Object as O
+import Unsafe.Coerce (unsafeCoerce)
 import Blk.Dom as D
 import Blk.Net (Weights, nH1, nH2, nIn, nW)
 
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
+
+-- | ファイルの中身（バイト列）
+foreign import data Bytes :: Type
+foreign import encodeSafetensors :: String -> Array Number -> Bytes
+foreign import safetensorsParts :: Bytes -> Nullable { header :: String, base :: Int }
+foreign import dtypeSize :: String -> Int
+foreign import readTensor :: Bytes -> Int -> String -> Int -> Int -> Array Number
+foreign import bytesToText :: Bytes -> String
 
 -- | 出力 n 行 × 入力 k 列の行列を、重みの並びの o 番目から取り出す
 rows :: Int -> Int -> Int -> Weights -> Array (Array Number)
@@ -74,3 +86,45 @@ fromFile text = do
     wr <- D.field l "W" >>= D.asArray >>= traverse (\r -> D.asArray r >>= traverse D.asNumber)
     b <- D.field l "b" >>= D.asArray >>= traverse D.asNumber
     if A.length wr == n && A.all (\r -> A.length r == k) wr && A.length b == n then Just (A.concat wr <> b) else Nothing
+
+-- ===== safetensors =====
+-- テンソルの名前と形（PyTorch の nn.Linear と同じ：weight は [出力, 入力]）。データはこの順に float32 で並べる
+tensors :: Array { name :: String, shape :: Array Int }
+tensors =
+  [ { name: "fc1.weight", shape: [ nH1, nIn ] }, { name: "fc1.bias", shape: [ nH1 ] }
+  , { name: "fc2.weight", shape: [ nH2, nH1 ] }, { name: "fc2.bias", shape: [ nH2 ] }
+  , { name: "fc3.weight", shape: [ 1, nH2 ] }, { name: "fc3.bias", shape: [ 1 ] }
+  ]
+
+count :: Array Int -> Int
+count = A.foldl (*) 1
+
+-- | 重みを safetensors のファイルの中身にする（float32）
+toSafetensors :: String -> Weights -> Bytes
+toSafetensors name w = encodeSafetensors header w
+  where
+  header = stringify (O.fromFoldable (A.cons (Tuple "__metadata__" (unsafeCoerce { format: "blk-net", name })) entries))
+  entries = (A.foldl step { off: 0, acc: [] } tensors).acc
+  step st t =
+    let end = st.off + 4 * count t.shape
+    in { off: end, acc: A.snoc st.acc (Tuple t.name (unsafeCoerce { dtype: "F32", shape: t.shape, data_offsets: [ st.off, end ] })) }
+
+-- | ファイルの中身から重みを読む。safetensors（float32／float64／float16／bfloat16）か、JSON の文字
+fromBytes :: Bytes -> Maybe { name :: String, w :: Weights }
+fromBytes bytes = case toMaybe (safetensorsParts bytes) of
+  Just p | Just h <- toMaybe (parseJson p.header) -> do
+    ts <- traverse (tensor p.base h) tensors
+    let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
+          Just n -> n
+          Nothing -> ""
+    Just { name, w: A.concat ts }
+  _ -> fromFile (bytesToText bytes)
+  where
+  tensor base h t = do
+    d <- D.field h t.name
+    dtype <- D.field d "dtype" >>= D.asString
+    shape <- D.field d "shape" >>= D.asArray >>= traverse (\x -> D.asNumber x <#> Int.round)
+    offs <- D.field d "data_offsets" >>= D.asArray >>= traverse (\x -> D.asNumber x <#> Int.round)
+    case offs of
+      [ a, b ] | shape == t.shape, dtypeSize dtype > 0, b - a == dtypeSize dtype * count t.shape -> Just (readTensor bytes base dtype a b)
+      _ -> Nothing

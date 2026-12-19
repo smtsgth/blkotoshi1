@@ -13,6 +13,7 @@ module Blk.Learn
 
 import Prelude
 
+import Control.Alt ((<|>))
 import Data.Array as A
 import Data.Foldable (fold, for_, sum)
 import Data.Traversable (traverse)
@@ -27,7 +28,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Dom as D
 import Blk.Net as N
-import Blk.NetFile (fromFile, toFile)
+import Blk.NetFile (Bytes, fromBytes, toFile, toSafetensors)
 import Blk.NetInit (initial)
 import Blk.Train as T
 
@@ -39,7 +40,8 @@ foreign import terminate :: Worker -> Effect Unit
 foreign import setWake :: Boolean -> Effect Unit
 foreign import cores :: Effect Int
 foreign import downloadText :: String -> String -> Effect Unit
-foreign import pickText :: (String -> String -> Effect Unit) -> Effect Unit
+foreign import downloadBytes :: String -> Bytes -> Effect Unit
+foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 
 -- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
 maxWorkers :: Int
@@ -71,6 +73,7 @@ type St =
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
+  , fmt :: String -- ファイルに書き出す形式（json か safetensors。保存は blk-learnfmt）
   , saveTo :: Int -- 「今の重みを保存」の保存先（-1：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
@@ -81,7 +84,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -98,6 +101,7 @@ init = do
   on <- D.storeGet "learn" <#> \v -> fromMaybe false (v >>= D.asBool)
   Ref.write on N.learnOn
   total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
+  fmtSaved <- D.storeGet "learnfmt" <#> \v -> v >>= D.asString
   plSaved <- D.storeGet "learnplayers" <#> \v -> round <$> (v >>= D.asNumber)
   -- 古い保存（learnmode：true＝対戦、false＝ひとり）も読む
   old <- D.storeGet "learnmode" <#> \v -> v >>= D.asBool
@@ -111,7 +115,7 @@ init = do
       t <- D.field j "t" >>= D.asNumber
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
       if A.length w == A.length initial then Just { name, t, w } else Nothing
-  Ref.modify_ (_ { total = total, players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
+  Ref.modify_ (_ { total = total, fmt = (if fmtSaved == Just "safetensors" then "safetensors" else "json"), players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
 save :: Effect Unit
@@ -240,10 +244,13 @@ slotsHtml cur s =
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
     <> "</div><p class=\"hint\">枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。学習中は上書きできません。</p>"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
-    <> "<span class=\"label saveLabel\">ファイル（JSON）</span><div class=\"chips saveChips\">"
+    <> "<span class=\"label saveLabel\">ファイル</span><div class=\"seg\">"
+    <> "<button type=\"button\" data-learn=\"fmt:json\" aria-pressed=\"" <> (if s.fmt == "json" then "true" else "false") <> "\">JSON</button>"
+    <> "<button type=\"button\" data-learn=\"fmt:safetensors\" aria-pressed=\"" <> (if s.fmt == "safetensors" then "true" else "false") <> "\">safetensors</button>"
+    <> "</div><div class=\"chips saveChips\">"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">今の重みを書き出す</button>"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">ファイルから読み込む</button>"
-    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。形式は層ごとの行列の JSON で、数の並びだけのファイルも読めます。</p>"
+    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は上で選べます（読み込みは自動で見分けます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias。数の並びだけの JSON や、float64・float16 の safetensors も読めます）。</p>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
   where
@@ -278,7 +285,13 @@ fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replace
 
 -- ファイル名から拡張子を除く
 stripExt :: String -> String
-stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f)
+stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f <|> Str.stripSuffix (Str.Pattern ".safetensors") f)
+
+-- | 重みをファイルに書き出す（形式は json か safetensors）
+writeFile :: String -> Number -> String -> Array Number -> Effect Unit
+writeFile fmt t name w
+  | fmt == "safetensors" = downloadBytes ("blk-net-" <> fileStamp t <> ".safetensors") (toSafetensors name w)
+  | otherwise = downloadText ("blk-net-" <> fileStamp t <> ".json") (toFile name w)
 
 saveSlots :: Array Slot -> Effect Unit
 saveSlots = D.storeSet "netslots"
@@ -404,13 +417,17 @@ action a ts = do
     "export:cur" -> do
       cur <- N.current
       now <- D.dateNow
-      downloadText ("blk-net-" <> fileStamp now <> ".json") (toFile "今の重み" cur)
+      writeFile s.fmt now "今の重み" cur
       Ref.modify_ (_ { msg = "今の重みをファイルに書き出しました" }) st
     _ | Just i <- idxOf "export:" a -> for_ (A.index s.slots i) \sl -> do
-      downloadText ("blk-net-" <> fileStamp sl.t <> ".json") (toFile sl.name sl.w)
+      writeFile s.fmt sl.t sl.name sl.w
       Ref.modify_ (_ { msg = "「" <> sl.name <> "」をファイルに書き出しました" }) st
+    _ | Just v <- Str.stripPrefix (Str.Pattern "fmt:") a -> do
+      let f = if v == "safetensors" then "safetensors" else "json"
+      Ref.modify_ (_ { fmt = f }) st
+      D.storeSet "learnfmt" f
     "import" -> unless s.running do
-      pickText \fname text -> case fromFile text of
+      pickBytes \fname bytes -> case fromBytes bytes of
         Just r -> do
           let name = if Str.trim r.name /= "" then r.name else stripExt fname
           putSlot name false r.w "ファイルから読み込みました"

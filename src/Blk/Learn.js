@@ -35,13 +35,21 @@ export const downloadText = name => text => () => {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-// ファイルを選んで、名前と中の文字を渡す
-export const pickText = cb => () => {
+// バイト列をファイルに書き出す
+export const downloadBytes = name => bytes => () => {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+// ファイルを選んで、名前と中身（バイト列）を渡す
+export const pickBytes = cb => () => {
   const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.json,application/json';
+  input.type = 'file'; input.accept = '.json,.safetensors,application/json';
   input.onchange = () => {
     const f = input.files && input.files[0];
-    if (f) f.text().then(t => cb(f.name)(t)());
+    if (f) f.arrayBuffer().then(b => cb(f.name)(new Uint8Array(b))());
   };
   input.click();
 };
