@@ -21,7 +21,7 @@ import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
-import Blk.Bits (Env, Place, mkEnvDedup, placements, riseGarbage)
+import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
 import Blk.Engine (attackTable)
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -35,7 +35,7 @@ type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number
   , lr :: Number, eps :: Number, maxPieces :: Int
-  , selfGarbage :: Int, selfGarbageLines :: Int
+  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean
   }
 
 defaultConfig :: Config
@@ -43,17 +43,17 @@ defaultConfig =
   { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
   , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
-  , selfGarbage: 0, selfGarbageLines: 1
+  , selfGarbage: 0, selfGarbageLines: 1, useHold: true
   }
 
 type Garb = { n :: Int, age :: Int }
 
 type Side =
-  { bits :: Array Int, bag :: Array String, incoming :: Array Garb, combo :: Int
+  { bits :: Array Int, bag :: Array String, hold :: String, incoming :: Array Garb, combo :: Int
   , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
 
 newSide :: Env -> Side
-newSide env = { bits: A.replicate env.rows 0, bag: [], incoming: [], combo: 0, prev: Nothing, alive: true, lines: 0, moves: 0 }
+newSide env = { bits: A.replicate env.rows 0, bag: [], hold: "", incoming: [], combo: 0, prev: Nothing, alive: true, lines: 0, moves: 0 }
 
 -- ===== ブロックの袋 =====
 
@@ -73,12 +73,13 @@ newBag c = case c.pieces of
     shuffle (A.take n5 a <> A.take (20 - n5) b)
   _ -> shuffle tetro
 
-takePiece :: Config -> Side -> Effect { kind :: String, side :: Side }
-takePiece c s = do
-  bag <- if A.null s.bag then newBag c else pure s.bag
-  case A.uncons bag of
-    Just { head, tail } -> pure { kind: head, side: s { bag = tail } }
-    Nothing -> pure { kind: "I", side: s { bag = [] } }
+-- | 袋を、先読みに足りる（3個以上）まで補う。bag の先頭が今のブロック、そのあとが次のブロック
+fill :: Config -> Side -> Effect Side
+fill c s
+  | A.length s.bag >= 3 = pure s
+  | otherwise = do
+      more <- newBag c
+      fill c s { bag = s.bag <> more }
 
 -- ===== 攻撃とおじゃま =====
 
@@ -110,27 +111,32 @@ takeReady delay xs = go 0 xs
 
 -- ===== 1手 =====
 
-type Cand = { p :: Place, atk :: Int, f :: Array Number, q :: Number }
 
 -- | 1手：置き場所を選んで、前の盤面の価値を学習する。戻り値は（自分、相手に送る段数、学習した誤差の大きさ）
 move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int, err :: Number }
 move c env w s0 = do
-  t <- takePiece c s0
+  s <- fill c s0
   let
-    s = t.side
-    cands0 = placements env s.bits t.kind
+    cur = fromMaybe "I" (A.index s.bag 0)
+    nxt = fromMaybe "" (A.index s.bag 1)
+    nxt2 = fromMaybe "" (A.index s.bag 2)
     pend = pendingOf s.incoming
-    cands = map
+    -- 置き方：そのまま置く（HOLD は変わらない）／HOLD して置く（HOLD が空なら次のブロックを置く）
+    options =
+      [ { kind: cur, next: nxt, hold: s.hold, used: 1 } ]
+        <> if c.useHold then [ if s.hold == "" then { kind: nxt, next: nxt2, hold: cur, used: 2 } else { kind: s.hold, next: nxt, hold: cur, used: 1 } ] else []
+    candsOf o = map
       ( \p ->
           let
             combo' = if p.cleared > 0 then s.combo + 1 else 0
             atk = attackOf c p.cleared combo'
             pendAfter = max 0 (pend - atk)
-            f = N.features env p.b pendAfter
+            f = N.features env p.b pendAfter o.next o.hold
           in
-            { p, atk, f, q: N.moveReward p.cleared atk + N.gamma * N.value w f }
+            { p, atk, f, q: N.moveReward p.cleared atk + N.gamma * N.value w f, o }
       )
-      cands0
+      (placements env s.bits o.kind)
+    cands = A.concatMap candsOf options
   if A.null cands then do
     -- 置ける場所がない：前の盤面は負けにつながった
     e <- learnPrev s N.deathValue
@@ -154,7 +160,8 @@ move c env w s0 = do
       else pure (Tuple 0 (Just chosen.p.b))
     let
       incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
-      base = s { combo = combo', incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f }
+      base = s { combo = combo', incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f
+               , bag = A.drop chosen.o.used s.bag, hold = chosen.o.hold }
     case rising of
       Tuple _ Nothing -> do
         -- せり上がりで積み上がりきった
@@ -164,7 +171,7 @@ move c env w s0 = do
   where
   unsafeHead xs = case A.head xs of
     Just x -> x
-    Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0 }
+    Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0, o: { kind: "I", next: "", hold: "", used: 1 } }
   learnPrev s target = case s.prev of
     Just pf -> abs' <$> N.learn w pf target c.lr
     Nothing -> pure 0.0

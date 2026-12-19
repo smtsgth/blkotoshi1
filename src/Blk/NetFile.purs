@@ -18,7 +18,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Dom as D
-import Blk.Net (Weights, legacyIn, nH1, nH2, nIn, upgrade)
+import Blk.Net (Weights, legacyIns, nH1, nH2, nIn, upgrade)
 
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
@@ -75,8 +75,8 @@ fromFile text = do
         layers <- D.field v "layers" >>= D.asArray
         case layers of
           [ l1, l2, l3 ] -> do
-            -- 今の形（入力17個）を先に、だめなら特徴が13個だったころの形で読む
-            w <- layersOf nIn l1 l2 l3 <|> (layersOf legacyIn l1 l2 l3 >>= upgrade)
+            -- 今の形（入力は今の個数）を先に、だめなら入力が少なかったころの形で読む
+            w <- layersOf nIn l1 l2 l3 <|> (A.findMap (\k -> layersOf k l1 l2 l3) legacyIns >>= upgrade)
             let name = case D.field v "name" >>= D.asString of
                   Just s' -> s'
                   Nothing -> ""
@@ -133,8 +133,8 @@ fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
   p <- toMaybe (safetensorsParts bytes)
   h <- toMaybe (parseJson p.header)
-  -- 今の形を先に、だめなら特徴が13個だったころの形で読む
-  w <- (A.concat <$> traverse (tensor p.base h) tensors) <|> ((A.concat <$> traverse (tensor p.base h) (tensorsOf legacyIn)) >>= upgrade)
+  -- 今の形を先に、だめなら入力が少なかったころの形で読む
+  w <- (A.concat <$> traverse (tensor p.base h) tensors) <|> (A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) legacyIns >>= upgrade)
   let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
         Just n -> n
         Nothing -> ""

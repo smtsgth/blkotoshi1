@@ -50,6 +50,8 @@ type Request =
   { bits :: Array Int
   , queue :: Array String
   , alt :: Nullable (Array String)
+  , hold :: String -- いまHOLDにあるブロック（空なら ""）。そのまま置くときの HOLD
+  , altHold :: String -- HOLDしたときの HOLD（今のブロック）
   , cfg :: AICfg
   , cols :: Int
   , rows :: Int
@@ -105,16 +107,17 @@ type Node = { root :: Int, b :: Array Int, lines :: Int, tet :: Int, pen :: Int,
 -- | 最初の置き方ごとに一番良い結果（ぶれはまだ足していない）
 type Best = { roots :: Array Place, scores :: M.Map Int Number }
 
-bestMove :: Env -> AICfg -> Array Int -> Array String -> Maybe Best
-bestMove env c bits queue =
+bestMove :: Env -> AICfg -> Array Int -> Array String -> String -> Maybe Best
+bestMove env c bits queue hold =
   let
     first = placements env bits (fromMaybe "" (A.head queue))
     net = toMaybe c.net
     -- ニューラルネットのときは「ここまでの加点 + 盤面の価値」、そうでなければ手で決めた評価
-    score b lines tet pen small rew = case net of
-      Just w -> rew + N.value w (N.features env b c.pending)
+    score b lines tet pen small rew nextK = case net of
+      Just w -> rew + N.value w (N.features env b c.pending nextK hold)
       Nothing -> runFn7 evaluate env c b lines tet pen small
     reward cleared = N.moveReward cleared (fromMaybe 0 (A.index attackTable (min cleared 5)))
+    nextOf d = fromMaybe "" (A.index queue (d + 1))
     depth = min c.depth (A.length queue - 1)
     width = max 1 c.width
     start = A.mapWithIndex
@@ -124,7 +127,7 @@ bestMove env c bits queue =
             pen = if p.cleared >= 5 then 1 else 0
             small = if tet > 0 || pen > 0 then 0 else p.cleared
           in
-            { root: i, b: p.b, lines: p.cleared, tet, pen, small, rew: reward p.cleared, s: score p.b p.cleared tet pen small (reward p.cleared) }
+            { root: i, b: p.b, lines: p.cleared, tet, pen, small, rew: reward p.cleared, s: score p.b p.cleared tet pen small (reward p.cleared) (nextOf 0) }
       )
       first
     grow beam d =
@@ -143,7 +146,7 @@ bestMove env c bits queue =
                     small = n.small + (if d <= soon && q.cleared < 4 then q.cleared else 0)
                     rew = n.rew + reward q.cleared
                   in
-                    { root: n.root, b: q.b, lines, tet, pen, small, rew, s: score q.b lines tet pen small rew }
+                    { root: n.root, b: q.b, lines, tet, pen, small, rew, s: score q.b lines tet pen small rew (nextOf d) }
               )
               (placements env n.b t)
           )
@@ -156,8 +159,8 @@ bestMove env c bits queue =
     if A.null first then Nothing else Just { roots: first, scores }
 
 -- | ぶれ（noise）を足して1つ選ぶ
-choose :: Env -> AICfg -> Best -> Effect (Maybe Plan)
-choose env c r = do
+choose :: Env -> AICfg -> String -> String -> Best -> Effect (Maybe Plan)
+choose env c nextK hold r = do
   picked <- foldM
     (\best (Tuple i s) -> do
         u <- random
@@ -175,7 +178,7 @@ choose env c r = do
       atk = fromMaybe 0 (A.index attackTable (min p.cleared 5))
     in
       { r: p.r, x: p.x, s
-      , feat: toNullable (toMaybe c.net <#> \_ -> N.features env p.b (max 0 (c.pending - atk)))
+      , feat: toNullable (toMaybe c.net <#> \_ -> N.features env p.b (max 0 (c.pending - atk)) nextK hold)
       , rew: N.moveReward p.cleared atk
       }
 
@@ -183,14 +186,15 @@ choose env c r = do
 decide :: Request -> Effect Result
 decide req = do
   let env = mkEnv req.cols req.rows
-  plan <- maybe' (bestMove env req.cfg req.bits req.queue) (choose env req.cfg)
+  plan <- maybe' (bestMove env req.cfg req.bits req.queue req.hold) (choose env req.cfg nextOf req.hold)
   other <- case toMaybe req.alt of
-    Just alt -> maybe' (bestMove env req.cfg req.bits alt) (choose env req.cfg)
+    Just alt -> maybe' (bestMove env req.cfg req.bits alt req.altHold) (choose env req.cfg (fromMaybe "" (A.index alt 1)) req.altHold)
     Nothing -> pure Nothing
   pure case other of
     Just o | all (\p -> o.s > p.s) plan -> { plan: toNullable plan, hold: true }
     _ -> { plan: toNullable plan, hold: false }
   where
+  nextOf = fromMaybe "" (A.index req.queue 1)
   maybe' m f = case m of
     Just v -> f v
     Nothing -> pure Nothing

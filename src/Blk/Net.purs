@@ -10,7 +10,7 @@ module Blk.Net
   , nH2
   , nW
   , upgrade
-  , legacyIn
+  , legacyIns
   , gamma
   , deathValue
   , attackWeight
@@ -41,6 +41,7 @@ import Effect.Ref as Ref
 import Effect.Uncurried (EffectFn3, EffectFn5, runEffectFn3, runEffectFn5)
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Bits (Env)
+import Blk.Shapes (types)
 
 type Weights = Array Number
 
@@ -50,8 +51,12 @@ foreign import newN :: Int -> Array Number
 
 -- ===== 形と、調整できる値 =====
 
+-- 盤面の特徴17個＋次のブロック（種類ごとに1つ）＋HOLD のブロック（同じ）
+nBoard :: Int
+nBoard = 17
+
 nIn :: Int
-nIn = 17
+nIn = nBoard + 2 * A.length types
 
 nH1 :: Int
 nH1 = 24
@@ -105,8 +110,8 @@ moveReward cleared atk = lineReward cleared + attackWeight * toNumber atk
 -- ===== 盤面の特徴 =====
 
 -- | 置いたあとの盤面（bits）から特徴を作る。pending：受け取ったまま、まだせり上がっていないおじゃまの段数
-features :: Env -> Array Int -> Int -> Array Number
-features env b pending =
+features :: Env -> Array Int -> Int -> String -> String -> Array Number
+features env b pending next hold =
   let
     fr = toNumber env.rows
     fc = toNumber env.cols
@@ -131,7 +136,11 @@ features env b pending =
     , at 12 / fc -- 溝（深さ1以上）の数
     , at 13 / fc -- 深さ2以上の溝
     , at 14 / fc -- 深さ3以上の溝
-    ]
+    ] <> pieceHot next <> pieceHot hold
+
+-- | ブロックの種類を1つだけ 1 にした並び（空の文字や知らない名前は全部 0）
+pieceHot :: String -> Array Number
+pieceHot k = map (\t -> if t == k then 1.0 else 0.0) types
 
 -- 盤面から特徴のもとになる数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横と縦の切り替わり・でこぼこ・井戸の深さと場所・埋まったマス。計算は Net.js の statsImpl）
 foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Number)
@@ -181,19 +190,20 @@ shared = unsafePerformEffect (Ref.new (newN nW))
 current :: Effect Weights
 current = Ref.read shared
 
--- | 特徴が13個だったころの重み（649個）を、今の形（足した入力は0）にする。今の形ならそのまま。合わなければ Nothing
+-- | 入力が少なかったころの重み（特徴13個・17個）を、今の形（足した入力は0）にする。今の形ならそのまま。合わなければ Nothing
 upgrade :: Array Number -> Maybe (Array Number)
 upgrade w
   | A.length w == nW = Just w
-  | A.length w == legacyW =
-      Just (A.concat (map (\j -> A.slice (j * legacyIn) ((j + 1) * legacyIn) w <> A.replicate (nIn - legacyIn) 0.0) (A.range 0 (nH1 - 1))) <> A.drop (nH1 * legacyIn) w)
-  | otherwise = Nothing
+  | otherwise = do
+      n <- A.find (\k -> A.length w == weightsFor k) legacyIns
+      Just (A.concat (map (\j -> A.slice (j * n) ((j + 1) * n) w <> A.replicate (nIn - n) 0.0) (A.range 0 (nH1 - 1))) <> A.drop (nH1 * n) w)
 
-legacyIn :: Int
-legacyIn = 13
+-- | 昔の入力の数（新しい順）
+legacyIns :: Array Int
+legacyIns = [ nBoard, 13 ]
 
-legacyW :: Int
-legacyW = nH1 * legacyIn + nH1 + nH2 * nH1 + nH2 + nH2 + 1
+weightsFor :: Int -> Int
+weightsFor n = nH1 * n + nH1 + nH2 * nH1 + nH2 + nH2 + 1
 
 -- | 重みを入れ替える（今の形か、13個だったころの形なら入れ替えて true。合わなければ何もしない）
 replace :: Array Number -> Effect Boolean
