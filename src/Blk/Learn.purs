@@ -27,6 +27,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Dom as D
 import Blk.Net as N
+import Blk.NetFile (fromFile, toFile)
 import Blk.NetInit (initial)
 import Blk.Train as T
 
@@ -37,6 +38,8 @@ foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
 foreign import terminate :: Worker -> Effect Unit
 foreign import setWake :: Boolean -> Effect Unit
 foreign import cores :: Effect Int
+foreign import downloadText :: String -> String -> Effect Unit
+foreign import pickText :: (String -> String -> Effect Unit) -> Effect Unit
 
 -- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
 maxWorkers :: Int
@@ -237,6 +240,10 @@ slotsHtml cur s =
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
     <> "</div><p class=\"hint\">枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。学習中は上書きできません。</p>"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
+    <> "<span class=\"label saveLabel\">ファイル（JSON）</span><div class=\"chips saveChips\">"
+    <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">今の重みを書き出す</button>"
+    <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">ファイルから読み込む</button>"
+    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。形式は層ごとの行列の JSON で、数の並びだけのファイルも読めます。</p>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
     <> "</div>"
   where
@@ -246,9 +253,32 @@ slotsHtml cur s =
     "<button type=\"button\" class=\"chip\" data-learn=\"saveto:" <> show i <> "\" aria-pressed=\"" <> (if s.saveTo == i then "true" else "false") <> "\"" <> (if s.running && i >= 0 then " disabled" else "") <> ">" <> label <> "</button>"
   row i sl =
     "<li><span class=\"sn\">" <> sl.name <> "</span>"
+      <> "<button type=\"button\" class=\"chip\" data-learn=\"export:" <> show i <> "\">書き出し</button>"
       <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
           else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">削除</button>")
       <> "</li>"
+
+-- | 重みを保存枠に入れる（保存先が枠なら上書き、そうでなければ新しい枠）。keepName：上書きのとき名前を変えない
+putSlot :: String -> Boolean -> Array Number -> String -> Effect Unit
+putSlot name keepName w msg = do
+  s <- Ref.read st
+  now <- D.dateNow
+  let
+    entry = { name, t: now, w }
+    overwrite = if s.saveTo >= 0 && not s.running then A.index s.slots s.saveTo else Nothing
+    slots = case overwrite of
+      Just old -> fromMaybe s.slots (A.updateAt s.saveTo (entry { name = if keepName then old.name else name }) s.slots)
+      Nothing -> A.take slotMax (A.cons entry s.slots)
+  Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else -1, msg = if isJust overwrite then "枠に上書きしました" else msg }) st
+  saveSlots slots
+
+-- ファイル名に使う日時（例 20261219-1230）
+fileStamp :: Number -> String
+fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replaceAll (Str.Pattern ":") (Str.Replacement "") (Str.replaceAll (Str.Pattern " ") (Str.Replacement "-") (fmtDate t)))
+
+-- ファイル名から拡張子を除く
+stripExt :: String -> String
+stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f)
 
 saveSlots :: Array Slot -> Effect Unit
 saveSlots = D.storeSet "netslots"
@@ -370,14 +400,24 @@ action a ts = do
           Nothing -> ""
         auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
         name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
-        entry = { name, t: now, w: N.copyOf cur }
-        overwrite = if s.saveTo >= 0 && not s.running then A.index s.slots s.saveTo else Nothing
-        slots = case overwrite of
-          -- 上書き：名前を打ったときだけ名前も変える
-          Just old -> fromMaybe s.slots (A.updateAt s.saveTo (entry { name = if Str.trim typed == "" then old.name else name }) s.slots)
-          Nothing -> A.take slotMax (A.cons entry s.slots)
-      Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else -1, msg = if isJust overwrite then "枠に上書きしました" else "今の重みを保存しました" }) st
-      saveSlots slots
+      putSlot name (Str.trim typed == "") (N.copyOf cur) "今の重みを保存しました"
+    "export:cur" -> do
+      cur <- N.current
+      now <- D.dateNow
+      downloadText ("blk-net-" <> fileStamp now <> ".json") (toFile "今の重み" cur)
+      Ref.modify_ (_ { msg = "今の重みをファイルに書き出しました" }) st
+    _ | Just i <- idxOf "export:" a -> for_ (A.index s.slots i) \sl -> do
+      downloadText ("blk-net-" <> fileStamp sl.t <> ".json") (toFile sl.name sl.w)
+      Ref.modify_ (_ { msg = "「" <> sl.name <> "」をファイルに書き出しました" }) st
+    "import" -> unless s.running do
+      pickText \fname text -> case fromFile text of
+        Just r -> do
+          let name = if Str.trim r.name /= "" then r.name else stripExt fname
+          putSlot name false r.w "ファイルから読み込みました"
+          render
+        Nothing -> do
+          Ref.modify_ (_ { msg = "このファイルは読めません（重みの形が合いません）" }) st
+          render
     _ | Just i <- idxOf "slot-load:" a -> unless s.running do
       for_ (A.index s.slots i) \sl -> do
         ok <- N.replace sl.w

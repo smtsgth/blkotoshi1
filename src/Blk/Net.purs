@@ -6,6 +6,8 @@
 module Blk.Net
   ( Weights
   , nIn
+  , nH1
+  , nH2
   , nW
   , gamma
   , deathValue

@@ -4,11 +4,12 @@
 import * as T from '../output/Blk.Train/index.js';
 import * as N from '../output/Blk.Net/index.js';
 import fs from 'node:fs';
+import { loadWeights, saveWeights } from './netfile.mjs';
 const minutes = Number(process.argv[2] ?? 1);
 const mode = process.argv[3] ?? 'versus';
 const players = mode === 'solo' ? 1 : mode === 'versus' ? 2 : Number(mode); // versus＝2人、solo＝1人、数字ならその人数
 const out = process.argv[4];
-const init = process.env.INIT ? JSON.parse(fs.readFileSync(process.env.INIT, 'utf8')) : null;
+const init = process.env.INIT ? loadWeights(process.env.INIT) : null;
 const cfg0 = { ...T.defaultConfig, players, lr: Number(process.env.LR ?? 0.002), pieces: process.env.PIECES ?? 'tetro', cols: Number(process.env.COLS ?? 10), rows: Number(process.env.ROWS ?? 20) };
 const w = init ?? N.fresh();
 // 重みの移動平均（EMA=係数。例 0.001）。学習中の重みは行ったり来たりするので、平均を取ると安定する。出力と腕前の測定は平均のほうを使う
@@ -17,8 +18,8 @@ const avg = emaA > 0 ? Array.from(w) : null;
 const out_w = () => avg ?? w;
 const bench = n => T.benchmark({ ...cfg0, pieces: process.env.BENCH_PIECES ?? cfg0.pieces })(out_w())(n)();
 const t0 = Date.now(); let games = 0, moves = 0, lastShow = 0;
-// 途中で止まっても使えるように、書き出しは一時ファイルに書いてから置き換える（書きかけのファイルが残らない）
-const saveOut = () => { if (!out) return; fs.writeFileSync(out + '.tmp', JSON.stringify(Array.from(out_w()))); fs.renameSync(out + '.tmp', out); };
+// 途中で止まっても使えるように書き出す（出力が .net.json で終わるなら、層ごとの行列の形式。tools/netfile.mjs）
+const saveOut = () => { if (!out) return; saveWeights(out, Array.from(out_w())); };
 const show = () => { const b = bench(20); console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s games ${games} moves ${moves} | bench avgLines ${b.avgLines.toFixed(1)} avgMoves ${b.avgMoves.toFixed(0)} survived ${(b.survived * 100).toFixed(0)}%`); };
 show();
 while (Date.now() - t0 < minutes * 60000) {

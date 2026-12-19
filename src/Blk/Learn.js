@@ -27,3 +27,21 @@ export const setWake = on => () => {
 };
 // 使える処理の数（分からなければ 2）
 export const cores = () => navigator.hardwareConcurrency || 2;
+// ファイルに書き出す（ダウンロードさせる）
+export const downloadText = name => text => () => {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+// ファイルを選んで、名前と中の文字を渡す
+export const pickText = cb => () => {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json,application/json';
+  input.onchange = () => {
+    const f = input.files && input.files[0];
+    if (f) f.text().then(t => cb(f.name)(t)());
+  };
+  input.click();
+};

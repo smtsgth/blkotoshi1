@@ -5,10 +5,11 @@ import * as M from '../output/Data.Maybe/index.js';
 import * as N from '../output/Blk.Net/index.js';
 import * as NI from '../output/Blk.NetInit/index.js';
 import fs from 'node:fs';
+import { loadWeights } from './netfile.mjs';
 // NET=重み.json を付けると、ニューラルの重みをそれにする（無ければ src/Blk/NetInit.purs の重み）
 // LEARN=1 なら、遊びながらの学習もオンにする（重みが変わっても詰まらないかを見る）
 if (process.env.LEARN) N.learnOn.value = true;
-N.replace(process.env.NET ? JSON.parse(fs.readFileSync(process.env.NET, 'utf8')) : NI.initial)();
+N.replace(process.env.NET ? loadWeights(process.env.NET) : NI.initial)();
 const unJust = m => m instanceof M.Just ? m.value0 : null;
 for (const p of (process.env.PRESETS ?? 'normal,hard,max,neural').split(',')) for (const pieces of ['tetro', 'mix', 'pento']) {
   let g = E.newGame({ cols: 10, rows: 20, holdCount: 1, garbageDelay: 0, comboRate: 1, pieces, pentoRatio: 0.3 })(12345);
