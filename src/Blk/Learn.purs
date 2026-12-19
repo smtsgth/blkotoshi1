@@ -64,6 +64,8 @@ type St =
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
+  , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
+  , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   }
 
@@ -71,7 +73,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, versus: true, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -107,7 +109,7 @@ save = do
   D.storeSet "net" w
   s <- Ref.read st
   D.storeSet "netgames" s.total
-  when (isJust s.target) (saveSlots s.slots)
+  when (isJust s.target || isJust s.outTo) (saveSlots s.slots)
 
 -- 学習する重み：選んだ保存済みの重み、なければ今の重み
 targetWeights :: St -> Effect (Array Number)
@@ -115,11 +117,11 @@ targetWeights s = case s.target >>= A.index s.slots of
   Just sl -> pure sl.w
   Nothing -> N.current
 
--- 学習で変わった重みを戻す先：選んだ保存済みの重み、なければ今の重み
+-- 学習で変わった重みを戻す先：学習を始めるときに決めた保存先（outTo）。なければ今の重み
 putWeights :: Array Number -> Effect Unit
 putWeights w = do
   s <- Ref.read st
-  case s.target of
+  case s.outTo of
     Just i -> Ref.modify_ (_ { slots = fromMaybe s.slots (A.modifyAt i (_ { w = w }) s.slots) }) st
     Nothing -> void (N.replace w)
 
@@ -180,7 +182,13 @@ render = do
         <> "</div><div class=\"field\"><span class=\"label\">学習する重み</span><div class=\"chips\">"
         <> targetChip s (-1) "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
-        <> "</div><p class=\"hint\">保存した重みを選ぶと、その重みを学習して（今の重みは変わらず）結果をその重みに書き戻します。学習中は変えられません。</p></div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
+        <> "</div><p class=\"hint\">保存した重みを選ぶと、その重みから学習を始めます。学習中は変えられません。</p></div>"
+        <> "<div class=\"field\"><span class=\"label\">学習結果の保存先</span><div class=\"chips\">"
+        <> destChip s (-2) "学習する重みと同じ"
+        <> destChip s (-1) "今の重み"
+        <> A.fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots)
+        <> destChip s (-3) "新しく保存"
+        <> "</div><p class=\"hint\">学習した結果の書き込み先です。「新しく保存」は、学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。</p></div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
         <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") "オン" <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") "オフ"
         <> "</div><p class=\"hint\">オンだと、学習を始めてから止めるまで、画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。</p></div>"
         <> "<div class=\"field\"><span class=\"label\">並列の数</span><div class=\"seg\">"
@@ -197,6 +205,11 @@ render = do
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div>"
+
+destChip :: St -> Int -> String -> String
+destChip s i name =
+  "<button type=\"button\" class=\"chip\" data-learn=\"dest:" <> show i <> "\" aria-pressed=\"" <> (if s.dest == i then "true" else "false") <> "\""
+    <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
 
 targetChip :: St -> Int -> String -> String
 targetChip s i name =
@@ -308,10 +321,11 @@ finish :: Array Msg -> Effect Unit
 finish ms = do
   putWeights (averageW ms)
   let games = sum (map _.games ms)
-  Ref.modify_ (\s -> s { running = false, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = "止めました（" <> show games <> "ゲーム学習）" }) st
+  Ref.modify_ (\s -> s { running = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = "止めました（" <> show games <> "ゲーム学習）" }) st
   restoreOnline
   setWake false
   save
+  Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
   render
 
 -- 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
@@ -355,9 +369,11 @@ action a ts = do
     _ | Just i <- idxOf "slot-del:" a ->
       if s.delAsk == Just i then do
         let slots = fromMaybe s.slots (A.deleteAt i s.slots)
-        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, msg = "削除しました" }) st
+        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, msg = "削除しました" }) st
         saveSlots slots
       else Ref.modify_ (_ { delAsk = Just i }) st
+    _ | Just i <- idxOf "dest:" a -> unless s.running do
+      Ref.modify_ (_ { dest = i }) st
     _ | Just i <- idxOf "target:" a -> unless s.running do
       Ref.modify_ (_ { target = if i < 0 then Nothing else Just i, bench = Nothing }) st
     _ | Just i <- idxOf "par:" a -> unless s.running do
@@ -370,12 +386,25 @@ action a ts = do
       if A.null ws then Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
       else do
         on <- Ref.read N.learnOn
-        Ref.write false N.learnOn
         cur <- targetWeights s
-        Ref.modify_ (_ { running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
-        setWake s.awake
-        for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-          postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: i == 0, k: A.length ws }
+        -- 結果の書き戻し先を決める（新しく保存なら、いまの学習元の重みで新しい枠を作る）
+        now <- D.dateNow
+        let
+          fresh = s.dest == -3
+          slots = if fresh then A.cons { name: "学習 " <> fmtDate now, t: now, w: N.copyOf cur } s.slots else s.slots
+          shift i = if fresh then i + 1 else i
+          outTo
+            | fresh = Just 0
+            | s.dest == -2 = map shift s.target
+            | s.dest == -1 = Nothing
+            | otherwise = Just s.dest
+        if fresh && A.length s.slots >= slotMax then Ref.modify_ (_ { msg = "保存枠がいっぱいです（" <> show slotMax <> "個）。不要な重みを削除してください" }) st
+        else do
+          Ref.write false N.learnOn
+          Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then -2 else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
+          setWake s.awake
+          for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
+            postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.versus ts, periodic: i == 0, k: A.length ws }
     "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
     "bench" -> unless s.running do
       ws <- poolOf

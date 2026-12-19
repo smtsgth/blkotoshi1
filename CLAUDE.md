@@ -46,7 +46,7 @@
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs` | 画面なしの自己対戦（2人対戦／ひとり）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる。複数本を並べて学習する |
-| `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
+| `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
 | `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
