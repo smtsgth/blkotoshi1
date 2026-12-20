@@ -10,7 +10,9 @@ module Blk.Net
   , nH2
   , nW
   , upgrade
-  , legacyIns
+  , legacyShapes
+  , curShape
+  , Shape
   , gamma
   , deathValue
   , attackWeight
@@ -33,7 +35,7 @@ import Data.Array as A
 import Data.Function.Uncurried (Fn2, Fn3, Fn5, runFn2, runFn3, runFn5)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Number (sqrt)
+import Data.Number (sin, sqrt)
 import Data.Ord (abs)
 import Effect (Effect)
 import Effect.Random (random)
@@ -59,10 +61,10 @@ nIn :: Int
 nIn = nBoard + 2 * A.length types
 
 nH1 :: Int
-nH1 = 24
+nH1 = 48
 
 nH2 :: Int
-nH2 = 12
+nH2 = 24
 
 -- 重みの並び：第1層の重み → 第1層の偏り → 第2層の重み → 第2層の偏り → 出力の重み → 出力の偏り
 oB1 :: Int
@@ -190,20 +192,38 @@ shared = unsafePerformEffect (Ref.new (newN nW))
 current :: Effect Weights
 current = Ref.read shared
 
--- | 入力が少なかったころの重み（特徴13個・17個）を、今の形（足した入力は0）にする。今の形ならそのまま。合わなければ Nothing
+type Shape = { i :: Int, a :: Int, b :: Int }
+
+-- | 今の形
+curShape :: Shape
+curShape = { i: nIn, a: nH1, b: nH2 }
+
+-- | 昔の形（入力の数・第1層・第2層）。新しい順
+legacyShapes :: Array Shape
+legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: nBoard, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
+
+weightsFor :: Shape -> Int
+weightsFor s = s.a * s.i + s.a + s.b * s.a + s.b + s.b + 1
+
+-- | 昔の形の重みを、今の形にする（足した入力は0。足した隠れのユニットは、出力側を0にして、いまの出力が変わらないようにする）。今の形ならそのまま。合わなければ Nothing
 upgrade :: Array Number -> Maybe (Array Number)
 upgrade w
   | A.length w == nW = Just w
   | otherwise = do
-      n <- A.find (\k -> A.length w == weightsFor k) legacyIns
-      Just (A.concat (map (\j -> A.slice (j * n) ((j + 1) * n) w <> A.replicate (nIn - n) 0.0) (A.range 0 (nH1 - 1))) <> A.drop (nH1 * n) w)
-
--- | 昔の入力の数（新しい順）
-legacyIns :: Array Int
-legacyIns = [ nBoard, 13 ]
-
-weightsFor :: Int -> Int
-weightsFor n = nH1 * n + nH1 + nH2 * nH1 + nH2 + nH2 + 1
+      s <- A.find (\k -> A.length w == weightsFor k) legacyShapes
+      let
+        o2 = s.a * s.i + s.a
+        o2b = o2 + s.b * s.a
+        o3 = o2b + s.b
+        -- 新しいユニットの入ってくる重み：小さな決まった値（0だと学習が進まないため）
+        seed j n = map (\i -> 0.05 * sin (toNumber (j * 1000 + i) * 12.9898)) (A.range 0 (n - 1))
+        l1 = A.concatMap (\j -> if j < s.a then A.slice (j * s.i) ((j + 1) * s.i) w <> A.replicate (nIn - s.i) 0.0 else seed j nIn) (A.range 0 (nH1 - 1))
+        b1 = A.slice (s.a * s.i) o2 w <> A.replicate (nH1 - s.a) 0.0
+        l2 = A.concatMap (\k -> if k < s.b then A.slice (o2 + k * s.a) (o2 + (k + 1) * s.a) w <> A.replicate (nH1 - s.a) 0.0 else seed (500 + k) nH1) (A.range 0 (nH2 - 1))
+        b2 = A.slice o2b o3 w <> A.replicate (nH2 - s.b) 0.0
+        l3 = A.slice o3 (o3 + s.b) w <> A.replicate (nH2 - s.b) 0.0
+        b3 = A.slice (o3 + s.b) (o3 + s.b + 1) w
+      Just (l1 <> b1 <> l2 <> b2 <> l3 <> b3)
 
 -- | 重みを入れ替える（今の形か、13個だったころの形なら入れ替えて true。合わなければ何もしない）
 replace :: Array Number -> Effect Boolean

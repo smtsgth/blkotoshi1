@@ -10,7 +10,6 @@ import Prelude
 
 import Data.Array as A
 import Data.Int as Int
-import Control.Alt ((<|>))
 import Data.Maybe (Maybe(..))
 import Data.Nullable (Nullable, toMaybe)
 import Data.Traversable (traverse)
@@ -18,7 +17,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Dom as D
-import Blk.Net (Weights, legacyIns, nH1, nH2, nIn, upgrade)
+import Blk.Net (Shape, Weights, curShape, legacyShapes, nH1, nH2, nIn, upgrade)
 
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
@@ -76,17 +75,17 @@ fromFile text = do
         case layers of
           [ l1, l2, l3 ] -> do
             -- 今の形（入力は今の個数）を先に、だめなら入力が少なかったころの形で読む
-            w <- layersOf nIn l1 l2 l3 <|> (A.findMap (\k -> layersOf k l1 l2 l3) legacyIns >>= upgrade)
+            w <- A.findMap (\k -> layersOf k l1 l2 l3) ([ curShape ] <> legacyShapes) >>= upgrade
             let name = case D.field v "name" >>= D.asString of
                   Just s' -> s'
                   Nothing -> ""
             Just { name, w }
           _ -> Nothing
   where
-  layersOf k0 l1 l2 l3 = do
-    a <- layer nH1 k0 l1
-    b <- layer nH2 nH1 l2
-    c <- layer 1 nH2 l3
+  layersOf s l1 l2 l3 = do
+    a <- layer s.a s.i l1
+    b <- layer s.b s.a l2
+    c <- layer 1 s.b l3
     Just (a <> b <> c)
   -- 1層分：W（n行×k列）と b（n個）を、行ごとにつなげた並びにする（W のあとに b）
   layer n k l = do
@@ -96,14 +95,14 @@ fromFile text = do
 
 -- ===== safetensors =====
 tensors :: Array { name :: String, shape :: Array Int }
-tensors = tensorsOf nIn
+tensors = tensorsOf curShape
 
 -- テンソルの名前と形（PyTorch の nn.Linear と同じ：weight は [出力, 入力]）。データはこの順に float32 で並べる
-tensorsOf :: Int -> Array { name :: String, shape :: Array Int }
-tensorsOf k =
-  [ { name: "fc1.weight", shape: [ nH1, k ] }, { name: "fc1.bias", shape: [ nH1 ] }
-  , { name: "fc2.weight", shape: [ nH2, nH1 ] }, { name: "fc2.bias", shape: [ nH2 ] }
-  , { name: "fc3.weight", shape: [ 1, nH2 ] }, { name: "fc3.bias", shape: [ 1 ] }
+tensorsOf :: Shape -> Array { name :: String, shape :: Array Int }
+tensorsOf s =
+  [ { name: "fc1.weight", shape: [ s.a, s.i ] }, { name: "fc1.bias", shape: [ s.a ] }
+  , { name: "fc2.weight", shape: [ s.b, s.a ] }, { name: "fc2.bias", shape: [ s.b ] }
+  , { name: "fc3.weight", shape: [ 1, s.b ] }, { name: "fc3.bias", shape: [ 1 ] }
   ]
 
 count :: Array Int -> Int
@@ -134,7 +133,7 @@ fromSafetensorsBytes bytes = do
   p <- toMaybe (safetensorsParts bytes)
   h <- toMaybe (parseJson p.header)
   -- 今の形を先に、だめなら入力が少なかったころの形で読む
-  w <- (A.concat <$> traverse (tensor p.base h) tensors) <|> (A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) legacyIns >>= upgrade)
+  w <- A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) ([ curShape ] <> legacyShapes) >>= upgrade
   let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
         Just n -> n
         Nothing -> ""
