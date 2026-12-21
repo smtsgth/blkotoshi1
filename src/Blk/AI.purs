@@ -17,6 +17,8 @@ import Data.Foldable (all, foldM, foldl)
 import Data.Function.Uncurried (Fn7, mkFn7, runFn2, runFn7)
 import Data.Int (toNumber)
 import Data.Map as M
+import Data.Set as Set
+import Data.String as Str
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Ord (abs)
@@ -148,7 +150,7 @@ bestMove env c bits queue hold =
                   in
                     { root: n.root, b: q.b, lines, tet, pen, small, rew, s: score q.b lines tet pen small rew (nextOf d) }
               )
-              (placements env n.b t)
+              (uniqBoards (placements env n.b t))
           )
           kept
       in
@@ -157,6 +159,15 @@ bestMove env c bits queue hold =
     scores = foldl (\m n -> M.insertWith max n.root n.s m) M.empty (if depth >= 1 then final else start)
   in
     if A.null first then Nothing else Just { roots: first, scores }
+
+-- | 同じ盤面になる置き方（I・S・Z・O を回した形など）は1つにする。先読みの途中では置き方そのものは要らず、
+-- | 同じ盤面を何度も評価するのは無駄で、ビームの幅も同じ盤面で埋まってしまうため
+uniqBoards :: Array Place -> Array Place
+uniqBoards ps = (foldl step { seen: Set.empty, out: [] } ps).out
+  where
+  step acc p =
+    let k = Str.joinWith "," (map show p.b)
+    in if Set.member k acc.seen then acc else { seen: Set.insert k acc.seen, out: A.snoc acc.out p }
 
 -- | ぶれ（noise）を足して1つ選ぶ
 choose :: Env -> AICfg -> String -> String -> Best -> Effect (Maybe Plan)
