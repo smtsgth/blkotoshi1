@@ -17,7 +17,7 @@ import Control.Alt ((<|>))
 import Data.Array as A
 import Data.Foldable (fold, for_, sum)
 import Data.Traversable (traverse)
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple(..), fst, snd)
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Blk.Stats (fmtDate)
@@ -80,13 +80,14 @@ type St =
   , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
+  , tip :: Maybe String -- 吹き出しを出している項目（tips の key）
   }
 
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing, tip: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -191,37 +192,58 @@ render = do
       pressed b = if b then "true" else "false"
       btn attrs label = "<button type=\"button\" " <> attrs <> ">" <> label <> "</button>"
     D.setHtml e $
-      "<div class=\"field\"><span class=\"label\">遊びながら学習</span><div class=\"seg\">"
-        <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") "オン" <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") "オフ"
-        <> "</div><p class=\"hint\">ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。</p></div>"
-        <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
+      "<p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
+        <> "<p class=\"record sub\" id=\"learnBench\">" <> benchText s <> "</p>"
+        <> "<div class=\"actions\">"
+        <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
+        <> "</div>"
+        <> "<div class=\"field\">" <> lab s "players" "自己対戦の人数" <> "<div class=\"seg\">"
         <> A.fold (map (\n -> btn ("data-learn=\"players:" <> show n <> "\" aria-pressed=\"" <> pressed (s.players == n) <> "\"" <> (if s.running then " disabled" else "")) (show n <> "人")) (A.range 1 maxPlayers))
-        <> "</div><div class=\"field\"><span class=\"label\">学習する重み</span><div class=\"chips\">"
+        <> "</div></div>"
+        <> "<div class=\"field\">" <> lab s "par" "並列の数" <> "<div class=\"seg\">"
+        <> A.fold (map (\n -> btn ("data-learn=\"par:" <> show n <> "\" aria-pressed=\"" <> pressed (s.par == n) <> "\"" <> (if s.running then " disabled" else "")) (if n == 0 then "自動" else show n)) (A.range 0 maxWorkers))
+        <> "</div></div>"
+        <> "<div class=\"field\">" <> lab s "target" "学習する重み" <> "<div class=\"chips\">"
         <> targetChip s (-1) "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
-        <> "</div><p class=\"hint\">保存した重みを選ぶと、その重みから学習を始めます。学習中は変えられません。</p></div>"
-        <> "<div class=\"field\"><span class=\"label\">学習結果の保存先</span><div class=\"chips\">"
-        <> destChip s (-2) "学習する重みと同じ"
+        <> "</div></div>"
+        <> "<div class=\"field\">" <> lab s "dest" "結果の保存先" <> "<div class=\"chips\">"
+        <> destChip s (-2) "同じ"
         <> destChip s (-1) "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots)
         <> destChip s (-3) "新しく保存"
-        <> "</div><p class=\"hint\">学習した結果の書き込み先です。「新しく保存」は、学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。</p></div><div class=\"field\"><span class=\"label\">学習中は画面を消さない</span><div class=\"seg\">"
+        <> "</div></div>"
+        <> "<div class=\"field\">" <> lab s "awake" "学習中は画面を消さない" <> "<div class=\"seg\">"
         <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") "オン" <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") "オフ"
-        <> "</div><p class=\"hint\">オンだと、学習を始めてから止めるまで、画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。</p></div>"
-        <> "<div class=\"field\"><span class=\"label\">並列の数</span><div class=\"seg\">"
-        <> A.fold (map (\n -> btn ("data-learn=\"par:" <> show n <> "\" aria-pressed=\"" <> pressed (s.par == n) <> "\"" <> (if s.running then " disabled" else "")) (if n == 0 then "自動" else show n)) (A.range 0 maxWorkers))
-        <> "</div><p class=\"hint\">同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大" <> show maxWorkers <> "）。学習中は変えられません。</p></div>"
-        <> "<div class=\"actions\">"
-        <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" "学習を止める" else btn "class=\"main\" data-learn=\"start\"" "学習を始める")
-        <> "</div><p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
-        <> "<p class=\"hint\">2〜4人：同じ重みの人たちが、盤面を描かずに高速で対戦して、最後の1人まで遊びます（おじゃまの決まりは本番と同じ。おじゃまは生き残っている相手の1人にランダムに送ります）。1人：おじゃまなしで積み上げる練習です。学習中は変えられません。盤面の大きさ・出てくるブロック・おじゃまの設定は、今のメニューの値を使います。</p></div>"
-        <> "<p class=\"record\" id=\"learnBench\">" <> benchText s <> "</p>"
-        <> "<p class=\"hint\">これまでに自己対戦で学習したゲーム：" <> show s.total <> "</p>"
+        <> "</div></div>"
+        <> "<div class=\"field\">" <> lab s "online" "遊びながら学習" <> "<div class=\"seg\">"
+        <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") "オン" <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") "オフ"
+        <> "</div></div>"
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
-        <> "</div>"
+        <> "</div><p class=\"hint\">学習したゲーム：" <> show s.total <> "</p>"
+
+-- | 項目の名前（押すと、詳しい説明の吹き出しが出る）
+lab :: St -> String -> String -> String
+lab s k text =
+  "<button type=\"button\" class=\"llabel\" data-learn=\"tip:" <> k <> "\" aria-expanded=\"" <> (if s.tip == Just k then "true" else "false") <> "\">" <> text <> "<i>?</i></button>"
+    <> (if s.tip == Just k then "<div class=\"ltip\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) tips) <> "</div>" else "")
+
+-- | 詳しい説明（key と文）
+tips :: Array (Tuple String String)
+tips =
+  [ Tuple "players" "画面なしで高速に自己対戦して学びます。2〜4人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
+  , Tuple "par" "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大4）。学習中は変えられません。"
+  , Tuple "target" "どの重みから学習を始めるか。保存した重みを選ぶと、その重みから始めます。学習中は変えられません。"
+  , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。"
+  , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
+  , Tuple "online" "ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。"
+  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（学習中は変えられません）。"
+  , Tuple "save" "枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。「新しい枠」は新しく保存します。学習中は上書きできません。学習の前に保存しておくと、あとで元に戻せます。"
+  , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
+  ]
 
 destChip :: St -> Int -> String -> String
 destChip s i name =
@@ -236,32 +258,31 @@ targetChip s i name =
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
-  "<div class=\"field\"><span class=\"label\">使う重み（CPU が使う）</span><div class=\"chips\">"
+  "<div class=\"field\">" <> lab s "use" "使う重み" <> "<div class=\"chips\">"
     <> useChip (cur == initial) "data-learn=\"initial\"" "最初の重み"
     <> fold (A.mapWithIndex (\i sl -> useChip (sl.w == cur) ("data-learn=\"slot-load:" <> show i <> "\"") sl.name) s.slots)
-    <> "</div><p class=\"hint\">押した重みを、ニューラルネットCPUが使います（学習中は変えられません）。</p></div>"
-    <> "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
+    <> "</div></div>"
+    <> "<div class=\"field\">" <> lab s "save" ("重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）")
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
-    <> "<span class=\"label saveLabel\">保存先</span><div class=\"chips saveChips\">"
+    <> "<div class=\"chips\">"
     <> saveChip (-1) "新しい枠"
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
-    <> "</div><p class=\"hint\">枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。学習中は上書きできません。</p>"
-    <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div>"
-    <> "<span class=\"label saveLabel\">ファイル</span><div class=\"seg\">"
+    <> "</div>"
+    <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div></div>"
+    <> "<div class=\"field\">" <> lab s "file" "ファイル" <> "<div class=\"seg\">"
     <> "<button type=\"button\" data-learn=\"fmt:json\" aria-pressed=\"" <> (if s.fmt == "json" then "true" else "false") <> "\">JSON</button>"
     <> "<button type=\"button\" data-learn=\"fmt:safetensors\" aria-pressed=\"" <> (if s.fmt == "safetensors" then "true" else "false") <> "\">safetensors</button>"
     <> "<button type=\"button\" data-learn=\"fmt:base64\" aria-pressed=\"" <> (if s.fmt == "base64" then "true" else "false") <> "\">base64</button>"
-    <> "</div><div class=\"chips saveChips\">"
-    <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">今の重みを書き出す</button>"
-    <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">ファイルから読み込む</button>"
+    <> "</div><div class=\"chips\">"
+    <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">書き出す</button>"
+    <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">読み込む</button>"
     <> (if s.fmt == "base64" then
           "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"ここに base64 の文字を貼り付けて読み込みます\" aria-label=\"base64 の文字\">" <> s.b64 <> "</textarea>"
-            <> "<div class=\"chips saveChips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">今の重みをコピー</button>"
-            <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">貼り付けた文字を読み込む</button>"
+            <> "<div class=\"chips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">コピー</button>"
+            <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">貼り付けを読み込む</button>"
         else "")
-    <> "</div><p class=\"hint\">読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は上で選べます（base64 は safetensors を文字にしたもので、コピーして貼り付けられます。読み込みは自動で見分けます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias。数の並びだけの JSON や、float64・float16 の safetensors も読めます）。</p>"
-    <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。学習の前に保存しておくと、あとで元に戻せます。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
-    <> "</div>"
+    <> "</div></div>"
+    <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
   useChip on attr label =
     "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> label <> "</button>"
@@ -405,6 +426,7 @@ action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   s <- Ref.read st
   case a of
+    _ | Just k <- Str.stripPrefix (Str.Pattern "tip:") a -> Ref.modify_ (_ { tip = if s.tip == Just k then Nothing else Just k }) st
     _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> unless s.running do
       Ref.write (v == "on") N.learnOn
       D.storeSet "learn" (v == "on")
