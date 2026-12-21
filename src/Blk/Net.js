@@ -3,17 +3,23 @@ export const getN = (a, i) => a[i];
 export const setN = (a, i, v) => { a[i] = v; };
 export const newN = n => new Array(n).fill(0);
 // 価値を出す（順方向だけ）。層の途中の配列は使い回して、呼ぶたびに配列を作らない。dims は learnImpl と同じ。数の計算だけ
-const scratch1 = [], scratch2 = [];
+const scratch1 = [], scratch2 = [], nz = [];
 export const valueImpl = (w, x, dims) => {
   const [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3] = dims;
+  // 0 でない入力だけを数える（次のブロックと HOLD の入力は、ほとんど 0 の並び）
+  let m = 0;
+  for (let i = 0; i < nIn; i++) if (x[i] !== 0) nz[m++] = i;
   for (let j = 0; j < nH1; j++) {
     let s = w[oB1 + j]; const o = j * nIn;
-    for (let i = 0; i < nIn; i++) s += w[o + i] * x[i];
+    for (let t = 0; t < m; t++) { const i = nz[t]; s += w[o + i] * x[i]; }
     scratch1[j] = s > 0 ? s : 0;
   }
+  // 第1層で 0 になったユニットは飛ばす（ReLU で半分ほどが 0）
+  let a = 0;
+  for (let j = 0; j < nH1; j++) if (scratch1[j] > 0) nz[a++] = j;
   for (let k = 0; k < nH2; k++) {
     let s = w[oB2 + k]; const o = oW2 + k * nH1;
-    for (let j = 0; j < nH1; j++) s += w[o + j] * scratch1[j];
+    for (let t = 0; t < a; t++) { const j = nz[t]; s += w[o + j] * scratch1[j]; }
     scratch2[k] = s > 0 ? s : 0;
   }
   let v = w[oB3];
