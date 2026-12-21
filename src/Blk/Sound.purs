@@ -152,7 +152,7 @@ sfxList =
   , { id: "clear3", name: "×3", play: \s t _ -> arp s [ 76, 79, 84, 88 ] t 0.06 0.14 0.35 }
   , { id: "clear4", name: "×4", play: \s t _ -> do
         arp s [ 72, 76, 79, 84, 88, 91 ] t 0.055 0.15 0.5
-        arp s [ 96, 100 ] (t + 0.36) 0.08 0.05 0.6
+        arp s [ 96, 100 ] (t + 0.26) 0.06 0.05 0.5
     }
   , { id: "garbage", name: "せり上がり", play: \s t _ -> do
         tone s (sb s) tone0 { f = 160.0, glide = 90.0, t = t, dur = 0.3, typ = "triangle", gain = 0.2, decay = 0.12, cutoff = 600.0 }
@@ -163,17 +163,17 @@ sfxList =
         bell s (sb s) 91.0 (t + 0.12) 0.05 0.25
     }
   , { id: "levelup", name: "レベルアップ", play: \s t _ -> arp s [ 79, 83, 86, 91 ] t 0.05 0.12 0.4 }
-  , { id: "rush", name: "おじゃまタイム", play: \s t _ -> arp s [ 88, 84, 88, 84 ] t 0.22 0.12 0.45 }
+  , { id: "rush", name: "おじゃまタイム", play: \s t _ -> arp s [ 88, 84, 88, 84 ] t 0.15 0.12 0.4 }
   , { id: "out", name: "脱落", play: \s t _ ->
-        forWithIndex_ [ 76, 72, 67 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.12, typ = "triangle", gain = 0.1, decay = 0.12, cutoff = 1500.0 }
+        forWithIndex_ [ 76, 72, 67 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.09, typ = "triangle", gain = 0.1, decay = 0.1, cutoff = 1500.0 }
     }
   , { id: "win", name: "勝利", play: \s t _ -> do
         arp s [ 72, 76, 79 ] t 0.13 0.13 0.4
-        for_ [ 72, 76, 79, 84 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t + 0.42, dur = 1.1, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.9, cutoff = 1800.0 }
+        for_ [ 72, 76, 79, 84 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t + 0.3, dur = 0.8, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.6, cutoff = 1800.0 }
     }
   , { id: "lose", name: "ゲームオーバー", play: \s t _ -> do
-        forWithIndex_ [ 76, 74, 72 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.22, dur = 0.18, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }
-        note s (sb s) tone0 { f = mtofI 69, t = t + 0.66, dur = 0.9, typ = "triangle", gain = 0.1, attack = 0.03, release = 1.0, cutoff = 1000.0 }
+        forWithIndex_ [ 76, 74, 72 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.15, dur = 0.14, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }
+        note s (sb s) tone0 { f = mtofI 69, t = t + 0.45, dur = 0.6, typ = "triangle", gain = 0.1, attack = 0.03, release = 0.7, cutoff = 1000.0 }
     }
   , { id: "pause", name: "一時停止", play: \s t _ -> arp s [ 79, 72 ] t 0.1 0.1 0.25 }
   , { id: "resume", name: "再開", play: \s t _ -> arp s [ 72, 79 ] t 0.1 0.1 0.25 }

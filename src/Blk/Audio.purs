@@ -138,9 +138,15 @@ tone0 = { f: 440.0, t: 0.0, dur: 0.2, typ: "sine", gain: 0.2, attack: 0.008, dec
 -- | 鳴らすときの道具（効果音の表から使う）
 type Kit = { g :: Graph, soft :: Number, inst :: String }
 
+-- | 効果音の長さの倍率（音の長さ・余韻・雑音を、この割合に縮める。BGM には効かない）
+sfxShort :: Number
+sfxShort = 0.65
+
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
-tone kit b o0 = do
+tone kit b oRaw = do
   let
+    sh = if b.sfx then sfxShort else 1.0
+    o0 = oRaw { dur = oRaw.dur * sh, decay = oRaw.decay * sh, release = oRaw.release * sh }
     k = if b.sfx then kit.soft else 0.0
     o =
       if k == 0.0 then o0
@@ -179,15 +185,16 @@ noise kit b o = do
   let
     k = if b.sfx then kit.soft else 0.0
     ac = kit.g.ac
+    sh = if b.sfx then sfxShort else 1.0
   src <- source ac kit.g.noiseBuf
   f <- filter ac o.typ (o.freq * (1.0 - 0.7 * k)) 1.0 -- 雑音を弱く、こもった音に
   g <- gain ac
   setAt (gainParam g) (o.gain * (1.0 - 0.9 * k)) o.t
-  targetAt (gainParam g) 0.0 o.t (o.dur / 3.0)
+  targetAt (gainParam g) 0.0 o.t (o.dur * sh / 3.0)
   connect src f
   connect f g
   connect g b.node
-  startStop src o.t (o.t + o.dur * 2.0 + 0.05)
+  startStop src o.t (o.t + o.dur * sh * 2.0 + 0.05)
 
 -- | 効果音の音色（メニューの「効果音の音色」。bell は今までの音）
 type Inst = { id :: String, name :: String }
@@ -196,6 +203,7 @@ instruments :: Array Inst
 instruments =
   [ { id: "bell", name: "ベル" }, { id: "xylo", name: "木琴" }, { id: "marimba", name: "マリンバ" }
   , { id: "organ", name: "オルガン" }, { id: "wind", name: "木管" }
+  , { id: "chip", name: "ピコピコ" }, { id: "pluck", name: "弦" }, { id: "glass", name: "グラス" }, { id: "pop", name: "ポップ" }
   ]
 
 -- | 高さのある効果音の1音。音色が bell ならそのまま、ほかは音色に合わせて倍音・立ち上がり・余韻を作る。
@@ -217,6 +225,17 @@ note kit b o
         sus 1.0 0.7 0.012 0.09
         sus 2.0 0.35 0.012 0.09
         sus 3.0 0.18 0.012 0.09
+      -- ピコピコ：四角い波を、一瞬だけ鳴らす（昔のゲーム機のような音）
+      "chip" -> tone kit b o { typ = "square", gain = o.gain * 0.45, cutoff = 4000.0, decay = if plucked then o.decay * 0.7 else 0.0, dur = if plucked then o.dur else min o.dur 0.08, release = 0.03 }
+      -- 弦：のこぎり波を、低域フィルタで丸くして、はじく
+      "pluck" -> tone kit b o { typ = "sawtooth", gain = o.gain * 0.5, cutoff = 1600.0, decay = if plucked then o.decay * 0.8 else 0.16, release = 0.08 }
+      -- グラス：基音に、ずれた倍音（2.76・5.4倍）を足した、ガラスをはじくような音
+      "glass" -> do
+        pl 1.0 0.8 (if plucked then o.decay * 1.2 else 0.22)
+        pl 2.76 0.3 0.08
+        pl 5.4 0.1 0.04
+      -- ポップ：高いところから下がる、まるい音
+      "pop" -> tone kit b o { f = o.f * 1.5, glide = o.f, dur = 0.05, typ = "sine", decay = if plucked then o.decay * 0.7 else 0.07, release = 0.05 }
       -- 木管：基音と3倍音（クラリネットのような奇数倍音）を、息を入れるようにゆっくり立ち上げる
       _ -> do
         sus 1.0 0.8 0.05 0.12
@@ -240,4 +259,4 @@ bell kit b m t amp decay = do
 
 arp :: Kit -> Array Int -> Number -> Number -> Number -> Number -> Effect Unit
 arp kit notes t gap amp decay =
-  forWithIndex_ notes \i m -> bell kit kit.g.sfxBus (toNumber m) (t + toNumber i * gap) amp decay
+  forWithIndex_ notes \i m -> bell kit kit.g.sfxBus (toNumber m) (t + toNumber i * gap * sfxShort) amp decay
