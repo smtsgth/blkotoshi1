@@ -57,9 +57,9 @@ garbageRules =
     , get: _.comboRate, set: \v s -> s { comboRate = v }, fmt: \v -> "×" <> fixed2 v
     }
   , { key: "rushStart", id: "rushStart", label: "自動せり上がり開始", aria: "自動せり上がりが始まるまでの時間"
-    , lo: 10000.0, hi: 300000.0, step: 1000.0, fine: 1000.0, fineName: "1秒", def: 90000.0
-    , desc: "対戦が長引いたときの決着用。この時間が過ぎると、全員の下から自動でせり上がります。"
-    , get: _.rushStart, set: \v s -> s { rushStart = v }, fmt: \v -> show (floor (v / 1000.0 + 0.5)) <> "秒"
+    , lo: 0.0, hi: 300000.0, step: 1000.0, fine: 1000.0, fineName: "1秒", def: 90000.0
+    , desc: "対戦が長引いたときの決着用。この時間が過ぎると、全員の下から自動でせり上がります。0にすると、せり上がりません。"
+    , get: _.rushStart, set: \v s -> s { rushStart = v }, fmt: \v -> if v <= 0.0 then "なし" else show (floor (v / 1000.0 + 0.5)) <> "秒"
     }
   , { key: "rushEvery", id: "rushEvery", label: "自動せり上がり間隔", aria: "自動せり上がりの間隔"
     , lo: 1000.0, hi: 20000.0, step: 500.0, fine: 500.0, fineName: "0.5秒", def: 5000.0

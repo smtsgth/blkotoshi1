@@ -233,7 +233,7 @@ rush app dt = do
       rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed
   elapsed <- Ref.read app.elapsed
-  unless (elapsed < rushStart) do
+  unless (rushStart <= 0.0 || elapsed < rushStart) do
     ps <- Ref.read app.players
     r0 <- Ref.read app.rushT
     when (r0 == 0.0) do
