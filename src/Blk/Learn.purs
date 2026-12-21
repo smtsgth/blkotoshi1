@@ -1,5 +1,5 @@
--- | ニューラルCPUの学習（メニューの「ニューラルCPUの学習」）。
--- |  ・遊びながら学習：ふつうのゲームで、ニューラルCPUが自分の手から学ぶ（Blk.AIControl が行う。ここではオン・オフと保存）
+-- | ニューラルネットCPUの学習（メニューの「ニューラルネットCPUの学習」）。
+-- |  ・遊びながら学習：ふつうのゲームで、ニューラルネットCPUが自分の手から学ぶ（Blk.AIControl が行う。ここではオン・オフと保存）
 -- |  ・画面なしの自己対戦：ワーカー（dist/trainworker.js）が盤面を描かずに高速で対戦して学ぶ
 -- | 重みは「blk-net」に保存する。最初の重みは Blk.NetInit（無ければ乱数）
 module Blk.Learn
@@ -179,7 +179,7 @@ refresh = do
   toMaybe <$> D.byIdN "learnStatus" >>= \m -> for_ m (flip D.setHtml (statusText s))
   toMaybe <$> D.byIdN "learnBench" >>= \m -> for_ m (flip D.setHtml (benchText s))
 
--- | メニューの「ニューラルCPUの学習」の中身を作り直す
+-- | メニューの「ニューラルネットCPUの学習」の中身を作り直す
 render :: Effect Unit
 render = do
   s <- Ref.read st
@@ -193,7 +193,7 @@ render = do
     D.setHtml e $
       "<div class=\"field\"><span class=\"label\">遊びながら学習</span><div class=\"seg\">"
         <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") "オン" <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") "オフ"
-        <> "</div><p class=\"hint\">ふつうに遊んでいるとき、ニューラルCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラル」を選んだとき）。ゲームが終わると保存します。</p></div>"
+        <> "</div><p class=\"hint\">ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。</p></div>"
         <> "<div class=\"field\"><span class=\"label\">画面なしの自己対戦で学習</span><div class=\"seg\">"
         <> A.fold (map (\n -> btn ("data-learn=\"players:" <> show n <> "\" aria-pressed=\"" <> pressed (s.players == n) <> "\"" <> (if s.running then " disabled" else "")) (show n <> "人")) (A.range 1 maxPlayers))
         <> "</div><div class=\"field\"><span class=\"label\">学習する重み</span><div class=\"chips\">"
@@ -239,7 +239,7 @@ slotsHtml cur s =
   "<div class=\"field\"><span class=\"label\">使う重み（CPU が使う）</span><div class=\"chips\">"
     <> useChip (cur == initial) "data-learn=\"initial\"" "最初の重み"
     <> fold (A.mapWithIndex (\i sl -> useChip (sl.w == cur) ("data-learn=\"slot-load:" <> show i <> "\"") sl.name) s.slots)
-    <> "</div><p class=\"hint\">押した重みを、ニューラルCPUが使います（学習中は変えられません）。</p></div>"
+    <> "</div><p class=\"hint\">押した重みを、ニューラルネットCPUが使います（学習中は変えられません）。</p></div>"
     <> "<div class=\"field\"><span class=\"label\">重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）</span>"
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
     <> "<span class=\"label saveLabel\">保存先</span><div class=\"chips saveChips\">"

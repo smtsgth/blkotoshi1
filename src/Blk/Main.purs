@@ -653,7 +653,7 @@ main = do
               renderMenu app
           | otherwise -> pure unit
   el "startBtn" >>= \b -> D.on b "click" \_ -> start app
-  -- ニューラルCPUの学習：開いたときに中身を作る
+  -- ニューラルネットCPUの学習：開いたときに中身を作る
   learnBox <- el "learnBox"
   D.on learnBox "toggle" \_ -> Learn.render
   Learn.render
