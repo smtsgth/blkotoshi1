@@ -1,7 +1,7 @@
 // AI を別の処理（ワーカー）で考えさせるための橋渡し。使えない環境では null を返し、画面側で考える
 export const newWorker = () => {
   try {
-    return new Worker(new URL('./aiworker.js', import.meta.url), { type: 'module' });
+    return new Worker(new URL('./aiworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
   } catch (e) {
     return null;
   }

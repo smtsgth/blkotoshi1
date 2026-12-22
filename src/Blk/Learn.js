@@ -1,7 +1,7 @@
 // 学習用ワーカーの橋渡し（作れない環境では null）
 export const newWorkerImpl = () => {
   try {
-    return new Worker(new URL('./trainworker.js', import.meta.url), { type: 'module' });
+    return new Worker(new URL('./trainworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
   } catch (e) {
     return null;
   }
