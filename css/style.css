@@ -387,3 +387,12 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 #learnBody { display: flex; flex-direction: column; gap: 16px; padding-top: 6px; }
 #learnBody .chips { justify-content: flex-start; }
 .learnOpen { align-self: stretch; min-height: 48px; font-size: 16px; }
+
+/* 操作の説明：横に並べる（入りきらなければ折り返す） */
+.howto { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.howto li { flex: 1 1 calc(50% - 6px); min-width: 0; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 8px 6px; text-align: center; font-size: 13px; line-height: 1.35; }
+.howto .ico { width: auto; }
+.howto .keys { min-width: 0; flex-wrap: wrap; }
+.howto .tx { flex: none; }
+.howto .tx b { display: block; margin: 0 0 2px; font-size: 14px; }
+@media (min-width: 560px) { .howto li { flex-basis: calc(25% - 6px); } }
