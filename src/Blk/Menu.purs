@@ -179,6 +179,7 @@ showOverlay app kind title text = do
   el "resumeBtn" >>= flip D.setHidden (kind /= "pause")
   el "startBtn" >>= flip D.setText (if kind == "menu" then "スタート" else if kind == "pause" then "最初から" else "もう一度")
   el "aiView" >>= flip D.setHidden true
+  el "learnView" >>= flip D.setHidden true
   el "menuView" >>= flip D.setHidden false
   renderMenu app
   ov <- el "overlay"
@@ -239,6 +240,19 @@ openAI app i = do
   el "menuView" >>= flip D.setHidden true
   el "aiView" >>= flip D.setHidden false
   el "aiView" >>= flip D.setScrollTop 0.0
+
+-- | 学習の画面を開く（メニューの代わりに出す）
+openLearn :: Effect Unit
+openLearn = do
+  el "menuView" >>= flip D.setHidden true
+  el "learnView" >>= flip D.setHidden false
+  el "learnView" >>= flip D.setScrollTop 0.0
+
+closeLearn :: App -> Effect Unit
+closeLearn app = do
+  el "learnView" >>= flip D.setHidden true
+  el "menuView" >>= flip D.setHidden false
+  renderMenu app
 
 closeAI :: App -> Effect Unit
 closeAI app = do

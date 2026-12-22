@@ -90,9 +90,7 @@
       <button id="startBtn" class="main">スタート</button>
     </div>
     <p class="record" id="record"></p>
-    <details class="statsBox" id="learnBox"><summary>ニューラルネットCPUの学習</summary>
-      <div id="learnBody"></div>
-    </details>
+    <button type="button" class="chip all learnOpen" id="learnOpen">ニューラルネットCPUの学習 ›</button>
     <details class="statsBox" id="statsBox"><summary>成績をくわしく見る</summary>
       <div class="stats" id="statsBody"></div>
       <div class="chips"><button type="button" class="chip all" id="statsClear">成績をすべて消す</button></div>
@@ -142,6 +140,15 @@
         <li>積み上がって新しいブロックが出せなくなったら負け。最後まで残った人が勝ち。</li>
       </ul>
     </div>
+  </div>
+
+  <!-- ニューラルネットCPUの学習 -->
+  <div class="card" id="learnView" hidden>
+    <div class="head">
+      <button id="learnBack" class="back" aria-label="戻る">←</button>
+      <h2>ニューラルネットCPUの学習</h2>
+    </div>
+    <div id="learnBody"></div>
   </div>
 
   <!-- AIの調整 -->

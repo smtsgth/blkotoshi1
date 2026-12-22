@@ -36,7 +36,7 @@ import Effect.Random (random)
 import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
-import Blk.Menu (adjust, applyTheme, changeSize, closeAI, fmtParam, garbageHtml, hideOverlay, modifyAI, openAI, renderAI, renderGarbage, renderMenu, renderPresets, renderRecord, renderSound, saveAIs, saveSound, seg, setGarbage, showOverlay, unsafeHead)
+import Blk.Menu (adjust, applyTheme, changeSize, closeAI, closeLearn, openLearn, fmtParam, garbageHtml, hideOverlay, modifyAI, openAI, renderAI, renderGarbage, renderMenu, renderPresets, renderRecord, renderSound, saveAIs, saveSound, seg, setGarbage, showOverlay, unsafeHead)
 import Blk.Screen (App, applyHelp, Player, aiBudget, aiCfg, aiLabel, applySkin5, boardRect, buzz, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, goZoom, heard, holdCount, inGame, isHumanSlot, layout, maybe', nameOf, openZoom, paint, resetCallouts, setSize, sfx, showZoomPos, traverse_, vibrate)
 
 -- ===== 進行 =====
@@ -541,7 +541,6 @@ main = do
       perf <- d "perf"
       minifps <- d "minifps"
       help <- d "help"
-      learn <- d "learn"
       let
         restart = whenIdle (clearPlayers app *> layout app)
       case unit of
@@ -620,12 +619,6 @@ main = do
               Ref.modify_ (_ { attackFx = v }) app.set
               D.storeSet "attackFx" v
               renderMenu app
-          | Just v <- learn -> do
-              s <- Ref.read app.set
-              sz <- Ref.read app.size
-              Learn.action v
-                { cols: sz.cols, rows: sz.rows, pieces: s.pieces, pentoRatio: toNumber s.pentoRatio / 100.0
-                , comboRate: s.comboRate, delayMs: s.garbageDelay }
           | Just v <- help -> do
               Ref.modify_ (_ { help = v == "1" }) app.set
               D.storeSet "help" (v == "1")
@@ -654,8 +647,19 @@ main = do
           | otherwise -> pure unit
   el "startBtn" >>= \b -> D.on b "click" \_ -> start app
   -- ニューラルネットCPUの学習：開いたときに中身を作る
-  learnBox <- el "learnBox"
-  D.on learnBox "toggle" \_ -> Learn.render
+  el "learnOpen" >>= \b -> D.on b "click" \_ -> Learn.render *> openLearn
+  el "learnBack" >>= \b -> D.on b "click" \_ -> closeLearn app
+  learnView <- el "learnView"
+  D.on learnView "click" \e -> do
+    mb <- closestN (D.target e) "button"
+    for_ mb \b -> do
+      learn <- dataOf b "learn"
+      for_ learn \v -> do
+        s <- Ref.read app.set
+        sz <- Ref.read app.size
+        Learn.action v
+          { cols: sz.cols, rows: sz.rows, pieces: s.pieces, pentoRatio: toNumber s.pentoRatio / 100.0
+          , comboRate: s.comboRate, delayMs: s.garbageDelay }
   Learn.render
   -- 成績：開いたときに中身を作る。「すべて消す」は押し間違えないよう2回押しで
   statsBox <- el "statsBox"

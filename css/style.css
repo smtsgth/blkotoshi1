@@ -380,10 +380,10 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 
 .b64box { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font: 12px/1.4 monospace; color: var(--ink); resize: vertical; word-break: break-all; }
 
-/* 学習の項目名（押すと説明の吹き出しが出る） */
-.llabel { background: transparent; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 0; font-size: 14px; font-weight: 800; color: var(--ink); text-align: left; }
-.llabel i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--btn); color: var(--ink); font-size: 12px; font-style: normal; font-weight: 800; }
-.llabel[aria-expanded=true] i { background: var(--acc); color: #fff; }
-.ltip { background: var(--panel); color: var(--ink); border: 1px solid var(--acc); border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 14px rgba(0, 0, 0, .2); }
+/* 学習の画面：項目名とその説明 */
+.llabel { font-size: 15px; font-weight: 800; color: var(--ink); }
+.ldesc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim-d); }
 .record.sub { font-size: 14px; font-weight: 700; color: var(--dim-d); }
-.statsBox #learnBody { display: flex; flex-direction: column; gap: 14px; padding-top: 10px; }
+#learnBody { display: flex; flex-direction: column; gap: 16px; padding-top: 6px; }
+#learnBody .chips { justify-content: flex-start; }
+.learnOpen { align-self: stretch; min-height: 48px; font-size: 16px; }

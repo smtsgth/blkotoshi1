@@ -80,14 +80,13 @@ type St =
   , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
-  , tip :: Maybe String -- 吹き出しを出している項目（tips の key）
   }
 
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing, tip: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -225,11 +224,11 @@ render = do
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div><p class=\"hint\">学習したゲーム：" <> show s.total <> "</p>"
 
--- | 項目の名前（押すと、詳しい説明の吹き出しが出る）
+-- | 項目の名前と、その説明（すべて開いて出す）
 lab :: St -> String -> String -> String
-lab s k text =
-  "<button type=\"button\" class=\"llabel\" data-learn=\"tip:" <> k <> "\" aria-expanded=\"" <> (if s.tip == Just k then "true" else "false") <> "\">" <> text <> "<i>?</i></button>"
-    <> (if s.tip == Just k then "<div class=\"ltip\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) tips) <> "</div>" else "")
+lab _ k text =
+  "<span class=\"llabel\">" <> text <> "</span>"
+    <> "<p class=\"ldesc\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) tips) <> "</p>"
 
 -- | 詳しい説明（key と文）
 tips :: Array (Tuple String String)
@@ -426,7 +425,6 @@ action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   s <- Ref.read st
   case a of
-    _ | Just k <- Str.stripPrefix (Str.Pattern "tip:") a -> Ref.modify_ (_ { tip = if s.tip == Just k then Nothing else Just k }) st
     _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> unless s.running do
       Ref.write (v == "on") N.learnOn
       D.storeSet "learn" (v == "on")
