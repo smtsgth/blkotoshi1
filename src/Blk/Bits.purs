@@ -36,7 +36,7 @@ import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Blk.Shapes (Pt, cellsOf, rotateCells, types)
+import Blk.Shapes (Pt, cellsOf, kicks, rotateCells, spawnAt, types)
 
 -- ===== ビット盤面 =====
 -- 盤面は「行の配列」で、1行は整数1つ。x 列目のマスが埋まっていれば、下から x 番目のビットが 1。
@@ -49,8 +49,12 @@ import Blk.Shapes (Pt, cellsOf, rotateCells, types)
 type Form = { r :: Int, minX :: Int, maxX :: Int, dys :: Array Int, masks :: Array Int }
 
 -- | 盤面の大きさごとに1度だけ作る表。
--- |  full：1行が全部埋まった値、colBits：各列のビット（1 `shl` x）、forms：ブロックの種類ごとの、向きごとの Form
-type Env = { cols :: Int, rows :: Int, full :: Int, colBits :: Array Int, forms :: O.Object (Array Form) }
+-- |  full：1行が全部埋まった値、colBits：各列のビット（1 `shl` x）、forms：ブロックの種類ごとの、向きごとの Form、
+-- |  turns：回した順の全部の向き（添字＝回した回数。置き場所まで回せるかを調べる）、spawns：出てくる位置
+type Env =
+  { cols :: Int, rows :: Int, full :: Int, colBits :: Array Int
+  , forms :: O.Object (Array Form), turns :: O.Object (Array Form), spawns :: O.Object Pt
+  }
 
 -- | 盤面の大きさに合わせて、形の表を作る（AI が使う。回しても同じ向きも別の置き方として数える）
 mkEnv :: Int -> Int -> Env
@@ -62,10 +66,18 @@ mkEnvDedup = mkEnvWith true
 
 -- | ビット盤面用の環境（列数・行数・各ブロックの回転ごとの形）を作る。dedup：同じ形の回転を省くか
 mkEnvWith :: Boolean -> Int -> Int -> Env
-mkEnvWith dedup cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map (1 `shl` _) (A.range 0 (cols - 1)), forms: O.fromFoldable (map (\t -> Tuple t (formsOf t)) types) }
+mkEnvWith dedup cols rows =
+  { cols, rows, full: (1 `shl` cols) - 1, colBits: map (1 `shl` _) (A.range 0 (cols - 1))
+  , forms: table formsOf
+  , turns: table turnsOf
+  , spawns: table (spawnAt cols)
+  }
   where
+  table :: forall a. (String -> a) -> O.Object a
+  table f = O.fromFoldable (map (\t -> Tuple t (f t)) types)
+  turnsOf t = A.mapWithIndex (\r cs -> mkForm r cs) (rotations t)
   -- dedup のとき、回した形が前と同じ（回転しても重なる形。I・S・Z など）なら、置き場所が重複するので1つにする
-  formsOf t = (if dedup then A.nubByEq (\a b -> norm a == norm b) else identity) (A.mapWithIndex (\r cs -> mkForm r cs) (rotations t))
+  formsOf t = (if dedup then A.nubByEq (\a b -> norm a == norm b) else identity) (turnsOf t)
   norm f = map (\m -> m `shr` (-f.minX)) f.masks
   -- 回した形を順に（O は回しても同じなので1つだけ）
   rotations t =
@@ -136,27 +148,51 @@ topFrom rows b y = if y >= rows || runFn2 ix b y /= 0 then y else topFrom rows b
 topRow :: Env -> Array Int -> Int
 topRow env b = topFrom env.rows b 0
 
--- | 形を x 列に上から落として置き、そろった行を消した盤面と、消した行数を返す。
--- | 置けない（出てくる位置で重なる・盤面の上にはみ出す）なら Nothing。
--- | top は積まれた山のいちばん上の行。山が低いと出現位置で重なることはないので、判定は top が小さいときだけ行う
-dropAt :: Fn5 Env (Array Int) Form Int Int (Maybe { b :: Array Int, cleared :: Int })
-dropAt = mkFn5 \env b form x top ->
-  if top <= 5 && runFn5 hits env b form x 0 then Nothing
-  else
-    let
-      -- 積まれた山より上は当たらないので、そこから調べる（5マスのブロックは高さ5まで）
-      y = runFn6 fallImpl env.rows b form.dys form.masks x (max 0 (top - 5))
-    in
-      if y + runFn2 ix form.dys 0 < 0 then Nothing
-      else
+-- | 出てきた位置 p から、回転（エンジンと同じずらし方）→横移動の順で、r 回回した向きの列 x まで動かせるか。
+-- | 動かせるなら、そこでの段（落とし始める y）を返す。順番はエンジンの rotate・move と、AIControl の操作と同じ
+reach :: Env -> Array Int -> Array Form -> Pt -> Int -> Int -> Maybe Int
+reach env b turns p r x =
+  if fits 0 p.x p.y then turn 0 p.x p.y r else Nothing
+  where
+  n = A.length turns
+  -- 向き i で (px, py) に置けるか（壁の内側で、重ならない）
+  fits i px py = case A.index turns i of
+    Just f -> px >= f.minX && px <= f.maxX && not (runFn5 hits env b f px py)
+    Nothing -> false
+  turn i px py k
+    | k == 0 = slide i px py
+    | otherwise =
         let
-          nb = runFn5 placeImpl b form.dys form.masks x y
-          cleared = countFull env.full nb 0 0
+          j = (i + 1) `mod` n
         in
-          Just
-            { b: if cleared > 0 then runFn2 clearImpl nb env.full else nb
-            , cleared
-            }
+          case A.find (\d -> fits j (px + d.kx) (py + d.ky)) kicks of
+            Just d -> turn j (px + d.kx) (py + d.ky) (k - 1)
+            Nothing -> Nothing
+  slide i px py
+    | px == x = Just py
+    | otherwise =
+        let
+          nx = if px < x then px + 1 else px - 1
+        in
+          if fits i nx py then slide i nx py else Nothing
+
+-- | 形を x 列の y0 の段（重ならないと分かっている段）から落として置き、そろった行を消した盤面と、消した行数を返す。
+-- | 置けない（盤面の上にはみ出す）なら Nothing
+dropAt :: Fn5 Env (Array Int) Form Int Int (Maybe { b :: Array Int, cleared :: Int })
+dropAt = mkFn5 \env b form x y0 ->
+  let
+    y = runFn6 fallImpl env.rows b form.dys form.masks x y0
+  in
+    if y + runFn2 ix form.dys 0 < 0 then Nothing
+    else
+      let
+        nb = runFn5 placeImpl b form.dys form.masks x y
+        cleared = countFull env.full nb 0 0
+      in
+        Just
+          { b: if cleared > 0 then runFn2 clearImpl nb env.full else nb
+          , cleared
+          }
 
 -- そろっている行（full と等しい行）の数
 countFull :: Int -> Array Int -> Int -> Int -> Int
@@ -216,15 +252,21 @@ placements env b t =
   let
     top = topRow env b
     forms = fromMaybe [] (O.lookup t env.forms)
+    turns = fromMaybe [] (O.lookup t env.turns)
+    at0 = fromMaybe { x: 0, y: 0 } (O.lookup t env.spawns)
+    -- 落とし始める段。山が出てくる位置の近く（上から5段目まで）にあるときは、エンジンと同じく出てきた位置から
+    -- 動かして届くかを調べる。それより低ければ必ず届き、山の上の段から落としても結果は同じ（5マスのブロックは高さ5まで）
+    start r x = if top <= 5 then reach env b turns at0 r x else Just (top - 5)
   in
     -- 速さのため、置ける場所を1つの配列に順に足していく
     ST.run do
       out <- STA.new
       ST.foreach forms \form ->
         ST.for form.minX (form.maxX + 1) \x ->
-          case runFn5 dropAt env b form x top of
-            Just res -> void (STA.push { r: form.r, x, b: res.b, cleared: res.cleared } out)
-            Nothing -> pure unit
+          case start form.r x of
+            Just y0
+              | Just res <- runFn5 dropAt env b form x y0 -> void (STA.push { r: form.r, x, b: res.b, cleared: res.cleared } out)
+            _ -> pure unit
       STA.unsafeFreeze out
 
 

@@ -53,7 +53,7 @@ type Request =
   , queue :: Array String
   , alt :: Nullable (Array String)
   , hold :: String -- いまHOLDにあるブロック（空なら ""）。そのまま置くときの HOLD
-  , altHold :: String -- HOLDしたときの HOLD（今のブロック）
+  , altHold :: String -- HOLDしたあとの HOLD（hold と同じく、いちばん前の埋まった枠。枠が1つなら今のブロック）
   , cfg :: AICfg
   , cols :: Int
   , rows :: Int

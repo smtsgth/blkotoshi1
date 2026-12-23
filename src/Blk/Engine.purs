@@ -40,11 +40,11 @@ module Blk.Engine
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (any, foldl, minimum, sum)
+import Data.Foldable (any, foldl, sum)
 import Data.Int (floor, round, toNumber)
 import Data.Int.Bits (shl, xor, zshr)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Blk.Shapes (Pt, boxOf, cellsOf, pento, rotateCells, tetro)
+import Blk.Shapes (Pt, cellsOf, kicks, pento, rotateCells, spawnAt, tetro)
 
 -- | 出てくるブロックの組み合わせ（id は設定に保存する値）
 pieceSets :: Array { id :: String, name :: String }
@@ -290,7 +290,7 @@ fillQueue g
   | otherwise = let t = takeFromBag g in fillQueue (t.game { queue = A.snoc t.game.queue t.kind })
 
 -- | 盤面の中央、いちばん上の段から出す。fromHold があれば、それを出す（HOLD との入れ替え）
--- | （位置は、形の幅で左右の中央にそろえる。出した場所で重なったら負け）
+-- | （位置は Blk.Shapes の spawnAt。出した場所で重なったら負け）
 spawn :: String -> Game -> Game
 spawn fromHold g0 =
   let
@@ -299,8 +299,7 @@ spawn fromHold g0 =
       if fromHold /= "" then { kind: fromHold, g2: g1 }
       else { kind: at "I" g1.queue 0, g2: g1 { queue = A.drop 1 g1.queue } }
     cells = cellsOf kind
-    x = (g2.cfg.cols - max (boxOf kind) 3) / 2
-    y = -(fromMaybe 0 (minimum (map _.y cells)))
+    { x, y } = spawnAt g2.cfg.cols kind
     piece = { kind, cells, x, y, rot: 0 }
     g3 = g2 { piece = piece, pieceId = g2.pieceId + 1, gravityT = 0.0, lockT = 0.0, resets = 0 }
   in
@@ -353,7 +352,6 @@ rotate g
       let
         p = g.piece
         r = rotateCells p.kind p.cells
-        kicks = [ { kx: 0, ky: 0 }, { kx: -1, ky: 0 }, { kx: 1, ky: 0 }, { kx: -2, ky: 0 }, { kx: 2, ky: 0 }, { kx: 0, ky: -1 } ]
       in
         case A.find (\k -> not (collides (size g) g.board r (p.x + k.kx) (p.y + k.ky))) kicks of
           Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + 1) `mod` 4 } }))
@@ -498,29 +496,38 @@ applyGarbage g =
     , events: [ Garbage n ]
     }
 
--- | HOLD：今のブロックを枠にしまい、枠にあったブロック（空なら次のブロック）を出す。slot を指定するとその枠と入れ替える。
--- | 指定がなければ空いた枠へ。全部埋まっていれば一番古い枠と入れ替える。1つのブロックにつき1回まで
+-- | HOLD したときの枠の動き：出てくるもの（out。空なら次のブロックが出る）と、そのあとの枠の中身。
+-- | slot を指定するとその枠と入れ替える。指定がなければ空いた枠へ。全部埋まっていれば一番古い枠と入れ替える
+swapHold :: Int -> Game -> { out :: String, holds :: Array String }
+swapHold slot g =
+  let
+    cur = g.piece.kind
+  in
+    if slot >= 0 && slot < g.cfg.holdCount then { out: at "" g.holds slot, holds: fromMaybe g.holds (A.updateAt slot cur g.holds) }
+    else case A.elemIndex "" g.holds of
+      Just i -> { out: "", holds: fromMaybe g.holds (A.updateAt i cur g.holds) }
+      Nothing -> { out: at "" g.holds 0, holds: A.snoc (A.drop 1 g.holds) cur }
+
+-- | HOLD：今のブロックを枠にしまい、枠にあったブロック（空なら次のブロック）を出す（枠の選び方は swapHold）。
+-- | 1つのブロックにつき1回まで
 hold :: Int -> Game -> Maybe Game
 hold slot g
   | g.over || g.cfg.holdCount == 0 || not g.canHold = Nothing
   | otherwise =
       let
-        cur = g.piece.kind
-        r =
-          if slot >= 0 && slot < g.cfg.holdCount then { out: at "" g.holds slot, holds: fromMaybe g.holds (A.updateAt slot cur g.holds) }
-          else case A.elemIndex "" g.holds of
-            Just i -> { out: "", holds: fromMaybe g.holds (A.updateAt i cur g.holds) }
-            Nothing -> { out: at "" g.holds 0, holds: A.snoc (A.drop 1 g.holds) cur }
+        r = swapHold slot g
         g' = spawn r.out (g { holds = r.holds })
       in
         Just (g' { canHold = false })
 
--- | HOLD したら次に出てくるブロック（AIが比べるため）
--- | （HOLD のブロックがあればそれ、空なら次のブロック）
-holdPreview :: Game -> { kind :: String, rest :: Array String }
-holdPreview g = case A.elemIndex "" g.holds of
-  Just _ -> { kind: at "" g.queue 0, rest: A.drop 1 g.queue }
-  Nothing -> { kind: at "" g.holds 0, rest: g.queue }
+-- | HOLD したら次に出てくるブロック（kind と、その次から rest）と、そのあとの HOLD の枠（AIが比べるため）
+holdPreview :: Game -> { kind :: String, rest :: Array String, holds :: Array String }
+holdPreview g =
+  let
+    r = swapHold (-1) g
+  in
+    if r.out == "" then { kind: at "" g.queue 0, rest: A.drop 1 g.queue, holds: r.holds }
+    else { kind: r.out, rest: g.queue, holds: r.holds }
 
 -- | おじゃまを受け取る（遅れのぶん、せり上がれるのは後になる）
 receive :: Int -> Game -> Game

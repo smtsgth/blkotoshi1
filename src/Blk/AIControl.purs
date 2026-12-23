@@ -206,7 +206,7 @@ request net g c =
     , queue: A.cons g.piece.kind g.queue
     , alt: toNullable alt
     , hold: fromMaybe "" (A.find (_ /= "") g.holds)
-    , altHold: g.piece.kind
+    , altHold: fromMaybe "" (A.find (_ /= "") hp.holds)
     , cfg:
         { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
         , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk, net: toNullable net }

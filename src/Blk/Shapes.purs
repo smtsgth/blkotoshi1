@@ -9,12 +9,14 @@ module Blk.Shapes
   , boxOf
   , colorKey
   , rotateCells
+  , kicks
+  , spawnAt
   ) where
 
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (maximum)
+import Data.Foldable (maximum, minimum)
 import Data.Maybe (fromMaybe)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
@@ -95,3 +97,11 @@ rotateCells :: String -> Array Pt -> Array Pt
 rotateCells t cells
   | t == "O" = cells
   | otherwise = let n = boxOf t in map (\c -> { x: n - 1 - c.y, y: c.x }) cells
+
+-- | 回した形が重なるとき、ずらして入るかを試す順（エンジンの回転と、AI が届くかを確かめるときに使う）
+kicks :: Array { kx :: Int, ky :: Int }
+kicks = [ { kx: 0, ky: 0 }, { kx: -1, ky: 0 }, { kx: 1, ky: 0 }, { kx: -2, ky: 0 }, { kx: 2, ky: 0 }, { kx: 0, ky: -1 } ]
+
+-- | 出てくる位置（左右は形の入る四角で中央にそろえ、上は形のいちばん上の段を盤面の上端に合わせる）
+spawnAt :: Int -> String -> Pt
+spawnAt cols t = { x: (cols - max (boxOf t) 3) / 2, y: -(fromMaybe 0 (minimum (map _.y (cellsOf t)))) }
