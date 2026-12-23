@@ -156,7 +156,7 @@ draw fx = do
   -- 流れ星の尾を覚えておく（動かしている間に増えた弾は残す）
   Ref.modify_ (\now -> updated <> A.drop (A.length updated) now) fx.shots
 
--- | 弾を1コマ進めて、部品の位置・透明度を更新する（種類ごとに動きが違う）
+-- | 弾の今の経過時間（t）に合わせて、部品の位置・透明度を更新する（種類ごとに動きが違う。t を進めるのは別の処理）
 showShot :: Shot -> Effect Shot
 showShot s
   | s.style == "beam" = do

@@ -141,7 +141,7 @@ resume s = Ref.read s.graph >>= for_ <@> \g -> A.resume g.ac
 
 -- ===== 効果音 =====
 
--- | 効果音1つ：id・名前・鳴らし方（部品・やわらかさ・その回の番号）
+-- | 効果音1つ：id・名前・鳴らし方（道具 Kit・鳴らし始める時刻・連続消去の数などの引数）
 type Sfx = { id :: String, name :: String, play :: Kit -> Number -> Int -> Effect Unit }
 
 -- | 効果音の一覧（22種類）。name はメニューの試聴ボタンに出る

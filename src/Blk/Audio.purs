@@ -288,7 +288,7 @@ bell kit b m t amp decay = do
     tone kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
     tone kit b tone0 { f = mtof m * 2.0, t = t, gain = amp * 0.18 * (1.0 - 0.8 * k), decay = decay * 0.5 }
 
--- | 音の並び（notes）を、gap の間隔で順に鳴らす
+-- | 鐘の音（MIDI の番号 notes）を、gap 秒の間隔で順に鳴らす（amp：音量、decay：余韻。効果音の流れだけ）
 arp :: Kit -> Array Int -> Number -> Number -> Number -> Number -> Effect Unit
 arp kit notes t gap amp decay =
   forWithIndex_ notes \i m -> bell kit kit.g.sfxBus (toNumber m) (t + toNumber i * gap * sfxShort) amp decay

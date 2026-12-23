@@ -276,3 +276,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（Screen・Menu ほか）
 - `Screen.purs` の `App` の項目（`rushT`・`clearArmed`・`lastTag`）と、`Menu.purs` の `renderMenu` の説明を、コードに合わせて直した。`Engine`・`Input`・`Stats`・`Learn`・`Main` の主な説明は合っていた。
+
+## 注釈の確認（残りの定義）
+- Effects・Render・Look・AIControl・AttackFx・Audio・Sound・Perf・Bits などの定義を一つずつコードと突き合わせた。直したのは3か所：効果音（`Sfx`）の鳴らし方の引数、`arp`（鐘の音を鳴らす）、`showShot`（時間を進めるのは別の処理）。ほかは合っていた。
