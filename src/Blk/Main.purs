@@ -40,14 +40,17 @@ import Blk.Menu (adjust, applyTheme, changeSize, closeAI, closeLearn, openLearn,
 import Blk.Screen (App, applyHelp, Player, aiBudget, aiCfg, aiLabel, applySkin5, boardRect, buzz, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, goZoom, heard, holdCount, inGame, isHumanSlot, layout, maybe', nameOf, openZoom, paint, resetCallouts, setSize, sfx, showZoomPos, traverse_, vibrate)
 
 -- ===== 進行 =====
+-- 全体の流れ：start でゲームを作る → loop が毎フレーム「時間を進める・AI を動かす・脱落を判定する・描く」を繰り返す
+-- → 決着がつくと finish（結果の画面）。1手ごとの処理は Blk.Engine が「新しい状態＋起きたこと（Event）」で返し、
+-- ここではその Event に応じて音・振動・攻撃などを行う。プレイヤーは Player（盤面の状態 game を Ref で持つ）。
 
--- | 新しい状態にしてから、起きたことを順に知らせる
+-- | エンジンの結果（新しい状態と起きたこと）を受けて、状態を入れ替え、起きたことを1つずつ onEvent で処理する
 runStep :: App -> Player -> Step -> Effect Unit
 runStep app p st = do
   Ref.write st.game p.game
   for_ st.events (onEvent app p)
 
--- | 動けた・回せた・HOLD できたら true
+-- | 移動・回転・HOLD のような「できないこともある」操作。成功したら状態を入れ替えて true、できなければ何もせず false
 tryStep :: Player -> (Game -> Maybe Game) -> Effect Boolean
 tryStep p f = do
   g <- Ref.read p.game
@@ -55,6 +58,10 @@ tryStep p f = do
     Just g' -> Ref.write g' p.game *> pure true
     Nothing -> pure false
 
+-- | エンジンが知らせた「起きたこと」に応じた反応：
+-- |  Locked＝着地（演出・効果音。消した行数・連続で音を変える）、Garbage＝おじゃまがせり上がった、
+-- |  LevelUp＝レベルが上がった、Cleared＝行を消した（振動）、Attack＝攻撃を送る（attack へ）。
+-- |  効果音は heard（その盤面の音を鳴らしてよいか。人の盤面か、AI だけの観戦のとき）で絞る
 onEvent :: App -> Player -> Event -> Effect Unit
 onEvent app p = case _ of
   Locked info -> do
@@ -73,7 +80,8 @@ onEvent app p = case _ of
   Cleared n -> when (p.human && p.i == 0) (vibrate app (fromMaybe [ 0 ] (idx buzz (min n 4))))
   Attack lines -> attack app p lines
 
--- | 攻撃は、まだ残っているほかのプレイヤーからランダムに1人へ
+-- | 攻撃（lines 段のおじゃま）を、まだ残っているほかのプレイヤーからランダムに1人へ送る。
+-- | 受け取った側の game に E.receive で待機おじゃまを足し、送る演出（AttackFx）を出す
 attack :: App -> Player -> Int -> Effect Unit
 attack app p lines = do
   ps <- Ref.read app.players
@@ -104,6 +112,9 @@ handleOf app p =
   , softDrop: Ref.read p.game >>= runStep app p <<< E.softDrop
   }
 
+-- | ゲームを始める：設定（人数・ブロックの種類・盤面の大きさ・おじゃま）から、人数ぶんの Player を作る。
+-- | 人以外のプレイヤーには AI（AC.newCtl）をつける。乱数のたねはプレイヤーごとに別（同じ並びにならないように）。
+-- | 最後に表示を整えて、毎フレームの loop を始める
 start :: App -> Effect Unit
 start app = do
   clearPlayers app -- 前のゲームのワーカーを止める
@@ -152,6 +163,11 @@ start app = do
 frameCount :: Ref Int
 frameCount = unsafePerformEffect (Ref.new 0)
 
+-- | 毎フレームの処理（requestAnimationFrame から呼ばれる）。順に：
+-- |  ①前のフレームからの経過時間 dt を出す（100ms を超えたら100msとみなす。タブを離れたあとに一気に進まないため）
+-- |  ②攻撃の演出を進める ③各プレイヤーについて、演出の時間を進め、AI に考えさせ（ワーカーがなければ画面側で）、エンジンを dt 進める
+-- |  ④対戦なら自動せり上がり（rush） ⑤脱落した人に順位をつける ⑥盤面を描く（変わったところだけ）
+-- |  ⑦終わり（一人用の目標・全員脱落・自分が脱落）なら finish、そうでなければ次のフレームを予約
 loop :: App -> Number -> Effect Unit
 loop app now = do
   running <- Ref.read app.running
@@ -225,6 +241,8 @@ loop app now = do
   where
   infinity = N.infinity
 
+-- | 自動せり上がり。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ rows 段を送る。
+-- | rows は20秒ごとに1段ずつ増える。rushStart が 0 のときは何もしない。最初の1回だけ「おじゃまタイム！」を出す
 -- | 長引いた対戦の決着用：一定時間後、全員の下から定期的にせり上がる。段数はだんだん増える
 rush :: App -> Number -> Effect Unit
 rush app dt = do
@@ -248,14 +266,18 @@ rush app dt = do
         g <- Ref.read p.game
         unless g.over (Ref.write (E.receive rows g) p.game)
 
+-- | 成績に記録する、1ゲームぶんの数字
 gameInfo :: Game -> S.GameInfo
 gameInfo g =
   { score: g.score, lines: g.lines, placed: g.placed, maxCombo: g.maxCombo
   , quads: fromMaybe 0 (idx g.clearCounts 4), pentas: fromMaybe 0 (idx g.clearCounts 5) }
 
+-- | 成績を端末（localStorage の blk-stats）に保存する
 saveStats :: App -> Effect Unit
 saveStats app = Ref.read app.stats >>= D.storeSet "stats"
 
+-- | ゲームの終わり。対戦なら順位を決めて（最後の1人は1位）、人なら成績に記録し、結果の画面（順位・数字）を出す。
+-- | 1位が2人以上なら引き分け。一人用は finishSolo へ。
 -- | done：一人用のモードで目標まで遊びきったか（ラインを消しきった・時間になった）
 finish :: App -> Boolean -> Effect Unit
 finish app done = do
@@ -295,6 +317,7 @@ finish app done = do
       showRanking app
       showResultStats app me false Nothing
 
+-- | 一人用の結果。モード（sprint・ultra・endless）ごとのタイトルを決め、人なら記録して、新記録かどうかを画面に出す
 finishSolo :: App -> Player -> Boolean -> Effect Unit
 finishSolo app me done = do
   g <- Ref.read me.game
@@ -351,6 +374,7 @@ showResultStats app p solo res = do
   D.setHtml e ((if p.human then "" else "<p class=\"hint\">AIの結果は記録しません</p>") <> Str.joinWith "" rows)
   D.setHidden e false
 
+-- | 結果の画面の順位表（順位の小さい順。まだ残っている人は「残り」）
 showRanking :: App -> Effect Unit
 showRanking app = do
   ps <- Ref.read app.players
@@ -364,6 +388,7 @@ showRanking app = do
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
   D.setHidden e false
 
+-- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、メニューを出す
 pause :: App -> Effect Unit
 pause app = do
   running <- Ref.read app.running
@@ -373,6 +398,7 @@ pause app = do
     sfx app "pause"
     showOverlay app "pause" "一時停止" "AIの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
 
+-- | 再開：時間の基準（last）を今にそろえて、loop を動かし直す（止めていた間が経過時間にならないように）
 resume :: App -> Effect Unit
 resume app = do
   running <- Ref.read app.running
@@ -411,6 +437,7 @@ act app a slot = do
 -- | アプリの中の表示では、ページを入れる枠が「実際に見えている範囲」より高いことがある
 -- | （窓の高さを測っても枠の高さしか分からない）。そこで、ページ全体を覆う見えない目印を置き、
 -- | 画面に実際に映っている部分の大きさを調べて、ゲームをその範囲に収める
+-- | 見えている範囲の高さ（--app-h）と上の位置（--app-top）を CSS の変数に入れる。画面の配置はこの変数で決まる
 applyAppHeight :: App -> Effect Unit
 applyAppHeight app = do
   v <- Ref.read app.vis
@@ -423,6 +450,7 @@ applyAppHeight app = do
   where
   floor' = floor
 
+-- | 窓の高さを測り直して、applyAppHeight でゲームの高さを合わせ直す
 fitAppHeight :: App -> Effect Unit
 fitAppHeight app = do
   h <- D.viewportHeight
@@ -431,6 +459,10 @@ fitAppHeight app = do
 
 -- ===== 起動 =====
 
+-- | 起動：①ブラウザごとの調整（Firefox は画素の倍率を抑える）②保存してある設定・成績・重みを読む
+-- | ③画面全体の状態（App）を作る ④ボタン・タッチ・キーを、それぞれの処理に結びつける ⑤最初のメニューを出す。
+-- | App の中身は、設定（set）、演出（fxo）、音（snd）、AI の設定（ais）、成績（stats）、プレイヤー（players）、
+-- | 進み具合（running・paused・elapsed・playTime）など。どれも Ref（あとから書き換えられる箱）で、画面の各部分が共有する
 main :: Effect Unit
 main = do
   ua <- D.userAgent
@@ -481,7 +513,8 @@ main = do
       game <- inGame app
       unless game f
 
-  -- AI の調整画面
+  -- AI の調整画面：スライダーやスイッチを動かすたびに、その CPU の設定を更新して保存する。
+  -- プリセットのボタンは、決まった設定を一度に入れる。「全AIにこの設定を使う」は、今の設定を全員に写す
   paramList <- el "paramList"
   D.on paramList "input" \e -> do
     let t = D.target e
@@ -516,7 +549,8 @@ main = do
   el "aiBack" >>= \b -> D.on b "click" \_ -> closeAI app
   el "aiDone" >>= \b -> D.on b "click" \_ -> closeAI app
 
-  -- メニューのボタン
+  -- メニューのボタン：押されたボタンの data-○○ 属性を見て、何の設定かを決める（1つの listener で全部受ける）。
+  -- 人数・モード・ブロックの種類・色・見た目・演出・音など、押した項目の値を設定（set）に入れて保存し、メニューを描き直す
   menuView <- el "menuView"
   D.on menuView "click" \e -> do
     mb <- closestN (D.target e) "button"
@@ -646,6 +680,7 @@ main = do
               renderMenu app
           | otherwise -> pure unit
   el "startBtn" >>= \b -> D.on b "click" \_ -> start app
+  -- 学習の画面：開くときに中身を作り、中のボタンは data-learn 属性で Learn.action に渡す
   -- ニューラルネットCPUの学習：開いたときに中身を作る
   el "learnOpen" >>= \b -> D.on b "click" \_ -> Learn.render *> openLearn
   el "learnBack" >>= \b -> D.on b "click" \_ -> closeLearn app
@@ -687,6 +722,7 @@ main = do
       D.setText statsClear "消しました"
       void (D.setTimeout_ 1400 (D.setText statsClear "成績をすべて消す"))
       renderMenu app
+  -- 盤面をタップすると拡大（観戦用。人が操作している盤面は拡大しない）
   -- 盤面をタップすると拡大（自分が操作している盤面は除く）。拡大中はタップで戻る
   arena <- el "arena"
   D.on arena "click" \e -> do
@@ -702,6 +738,7 @@ main = do
         ps <- Ref.read app.players
         unless (maybe' false _.human (idx ps i)) (openZoom app i)
       _, _, _ -> pure unit
+  -- 再開・一時停止。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める
   el "resumeBtn" >>= \b -> D.on b "click" \_ -> resume app
   el "pauseBtn" >>= \b -> D.on b "click" \_ -> pause app
   D.onDoc "visibilitychange" \_ -> do
@@ -777,7 +814,7 @@ main = do
       let slot = R.holdSlotAt (D.clientY e - r.top) v.u hc
       when (slot >= 0) (D.preventDefault e *> act app "hold" slot)
 
-  -- おじゃまのルール（表から部品を作る）
+  -- おじゃまのルール：Settings.garbageRules の表から、スライダーと −／＋ボタンの部品を作る（項目を足すときは表に1行足すだけ）
   el "garbageVols" >>= flip D.setHtml (A.foldMap garbageHtml garbageRules)
   tipT <- Ref.new Nothing
   let
@@ -864,7 +901,7 @@ main = do
     el "ratioOut" >>= flip D.setText (show v <> "%")
     renderRecord app
 
-  -- 画面の高さ
+  -- 画面の高さ：窓の大きさや向きが変わるたびに、ゲームの高さを合わせ直す（アプリ内の表示では枠が見えている範囲より高いことがある）
   fitAppHeight app
   D.onWindow "resize" (fitAppHeight app)
   D.onViewportResize (fitAppHeight app)
