@@ -62,7 +62,7 @@ seg xs f = A.foldMap f xs
 
 -- | メニューの中身を、今の設定・状態から作り直す。人数・モード・ブロックの種類・見た目・演出・音・プレイヤー欄など、
 -- | 選んでいる項目に aria-pressed="true" を付ける（ボタンの結びつけは Main.main 側で、この HTML の data-○○ 属性を読む）。
--- | ゲーム中は、次のゲームから反映される項目に注意書きを出す
+-- | 盤面の大きさを変えてゲーム中のときは「次のゲームから」の注意書き（sizeNote）を出し、操作ボタンの表示も切り替える
 renderMenu :: App -> Effect Unit
 renderMenu app = do
   s <- Ref.read app.set

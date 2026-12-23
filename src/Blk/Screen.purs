@@ -100,12 +100,12 @@ type App =
   , last :: Ref Number -- 前のフレームの時刻（経過時間を出すため）
   , editing :: Ref Int -- AI の調整画面で、どの CPU を編集中か
   , elapsed :: Ref Number -- 対戦の経過時間（自動せり上がりの判定用）
-  , rushT :: Ref Number -- 自動せり上がりの、前回からの時間
+  , rushT :: Ref Number -- おじゃまタイム（自動せり上がり）の、前回のせり上がりからの時間（0 は、まだ始まっていない）
   , match :: Ref (Maybe Match) -- いまのゲームの決まりごと
   , playTime :: Ref Number -- プレイ時間(ms)（成績・タイム用）
   , size :: Ref Size -- 盤面の大きさ
-  , clearArmed :: Ref Number -- 「成績を消す」を1回押した時刻（2回押しで消すため）
-  , lastTag :: Ref String -- 前に測った名前欄の大きさ（変わったときだけ配置し直す）
+  , clearArmed :: Ref Number -- 「成績をすべて消す」を1回押した時刻（3秒以内にもう一度押すと消える）
+  , lastTag :: Ref String -- 前に測った P1 の名前欄の幅×高さ（変わったときだけ配置し直す）
   -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
   , measuring :: Ref Boolean
   -- | 窓の高さ（winH）と、見えている範囲の上の位置・高さ（アプリ内表示の調整用。applyAppHeight が読む）

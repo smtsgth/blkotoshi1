@@ -273,3 +273,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## Canvas の注釈を確かめた
 - `Canvas.js` と突き合わせ、`sprite`（引数は大きさと画素の倍率）の説明が違っていたので直し、`roundRect`・`font`・`drawImage` の説明を正確にした。ほかは合っていた。
+
+## 注釈の確認（Screen・Menu ほか）
+- `Screen.purs` の `App` の項目（`rushT`・`clearArmed`・`lastTag`）と、`Menu.purs` の `renderMenu` の説明を、コードに合わせて直した。`Engine`・`Input`・`Stats`・`Learn`・`Main` の主な説明は合っていた。
