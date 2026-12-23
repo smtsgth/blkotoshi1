@@ -173,7 +173,7 @@ newCtl h cfg useWorker = do
 hasWorker :: Ctl -> Effect Boolean
 hasWorker ctl = isJust <$> Ref.read ctl.worker
 
--- | ワーカーに問い合わせて返事を待ち始めた時刻
+-- | 画面側で考える場合に、順番待ちを始めた時刻（0 なら待っていない）
 waitSince :: Ctl -> Effect Number
 waitSince ctl = _.waitSince <$> Ref.read ctl.st
 

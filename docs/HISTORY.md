@@ -267,3 +267,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 残りのファイルにも注釈を足した
 - Effects・Render・Look・AIControl・Sound・Audio・AttackFx・Settings・Canvas・Dom・Perf・Worker・TrainWorker・NetFile・Shapes・Net・Train・AI・Bits・Engine で、注釈のなかった定義・型に1行の説明を足した。動きは変えていない。
+
+## 注釈のずれを直した
+- 注釈を実際のコードと突き合わせ、ずれていた4か所を直した：曲のメロディ（seed から決まった並び）、腕前の測定の「生き残った割合」（maxPieces まで積み続けた割合）、AI の `decide` の説明（文が崩れていた）、`waitSince`（画面側で考えるときの順番待ちの開始時刻）。

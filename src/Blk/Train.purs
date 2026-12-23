@@ -249,7 +249,7 @@ resolve c
 
 -- ===== 腕前の測定 =====
 
--- | 腕前の測定結果：ゲーム数・平均ライン・平均手数・生き残った割合
+-- | 腕前の測定結果：ゲーム数・平均ライン・平均手数・最大手数（maxPieces）まで積み続けたゲームの割合
 type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 -- | 学習なし・ランダムなし・おじゃまなしで1人で積み上げて、平均の消したライン数と手数を測る

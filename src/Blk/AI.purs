@@ -210,7 +210,7 @@ choose env c nextK hold r = do
       }
 
 -- | 1手ぶんの判断。まずそのまま置く場合を調べ、HOLD できるなら HOLD した場合（alt）も調べて、
--- | HOLD のほうが（最善の点数で）良ければ hold = true を返す。：置き場所と、HOLDしたほうが良いか。ワーカーでも画面側でも同じ関数を使う
+-- | 置き場所（plan）と、HOLD したほうが良いか（HOLD したときの最善の点数のほうが高ければ hold = true）を返す。ワーカーでも画面側でも同じ関数を使う
 decide :: Request -> Effect Result
 decide req = do
   let env = mkEnv req.cols req.rows

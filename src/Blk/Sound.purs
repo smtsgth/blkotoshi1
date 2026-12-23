@@ -44,7 +44,7 @@ import Foreign.Object as O
 -- | 音量など（0〜1）。画面側の設定をそのつど読む
 type Opts = { sfx :: Number, bgm :: Number, soft :: Number, inst :: String }
 
--- | 曲のメロディ（1拍ごとの音の度数。Nothing は休み）。曲を選ぶたびに乱数で作る
+-- | 曲のメロディ（1拍ごとの音の度数。Nothing は休み）。曲の seed から決まった並びで作る（composeSong）
 type Song = { melody :: Array (Maybe Int) }
 
 -- | いま流れている BGM：曲の設定（track）・メロディ・何拍目か・次の拍を鳴らす時刻
