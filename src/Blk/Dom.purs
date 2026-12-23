@@ -115,7 +115,7 @@ foreign import byIdN :: String -> Effect (Nullable Element)
 storeGet :: String -> Effect (Maybe Json)
 storeGet k = toMaybe <$> storeGetImpl k
 
--- | JSON の値が数なら取り出す
+-- | JSON の値が（有限の）数なら取り出す
 asNumber :: Json -> Maybe Number
 asNumber v
   | typeOf v == "number", isFinite (unsafeFromForeign v) = Just (unsafeFromForeign v)

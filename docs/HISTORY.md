@@ -279,3 +279,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（残りの定義）
 - Effects・Render・Look・AIControl・AttackFx・Audio・Sound・Perf・Bits などの定義を一つずつコードと突き合わせた。直したのは3か所：効果音（`Sfx`）の鳴らし方の引数、`arp`（鐘の音を鳴らす）、`showShot`（時間を進めるのは別の処理）。ほかは合っていた。
+
+## 注釈の確認（小さな道具）
+- Dom・Shapes・Settings の小さな関数の説明を一つずつ確かめた。直したのは `asNumber`（有限の数だけ）、`getI`（四捨五入）、`closestN`（要素自身も含む）、`intOf`（切り下げ）の4か所。形の数（4マス7種＋5マス18種）は数えて合っていた。

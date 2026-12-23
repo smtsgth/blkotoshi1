@@ -77,7 +77,7 @@ garbageRules =
 getN :: String -> Number -> Effect Number
 getN k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asNumber)
 
--- | 保存してある整数を読む（なければ既定値）
+-- | 保存してある整数を読む（小数なら四捨五入。なければ既定値）
 getI :: String -> Int -> Effect Int
 getI k d = getN k (toNumber d) <#> \n -> floor (n + 0.5)
 
@@ -218,10 +218,10 @@ dataOf e k = D.getData e k <#> \v -> case toMaybe v of
 numOf :: String -> Number
 numOf s = fromMaybe 0.0 (N.fromString s)
 
--- | 文字を整数にする（切り捨て）
+-- | 文字を整数にする（小数点以下は切り下げ。読めなければ 0）
 intOf :: String -> Int
 intOf s = floor (numOf s)
 
--- | 要素から親をさかのぼって、セレクタに合う最初の要素を探す
+-- | 要素自身から親へさかのぼって、セレクタに合う最初の要素を探す
 closestN :: D.Element -> String -> Effect (Maybe D.Element)
 closestN e sel = toMaybe <$> D.closest e sel
