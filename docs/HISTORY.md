@@ -285,3 +285,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（foreign import）
 - Audio・Bits・Net・NetFile の `foreign import` の説明を、JS 側の実装と突き合わせた。`statsImpl` の説明が15個の戻り値のうち一部しか挙げていなかったので、全部書き直した。ほかは合っていた。
+
+## 注釈の確認（JS の橋渡しファイル）
+- `Net.js`・`Bits.js`・`NetFile.js`・`Learn.js`・`AIControl.js`・`Stats.js`・`TrainWorker.js`・`Worker.js` と `js/` の入口のコメントを、コードと突き合わせた。直したのは3か所：`NetFile.js` の冒頭（JSON だけでなく safetensors・base64 も扱う）、`Net.js` の「切り替わり」の数え方（壁・床・山の上の扱い）、`TrainWorker.js` の setTimeout の間引きの書き方。

@@ -1,4 +1,4 @@
-// 重みのファイル（JSON）の文字との変換だけの橋渡し
+// 重みのファイルまわりの橋渡し：JSON の文字との変換、safetensors のバイト列の読み書き、base64 の変換。判断は持たない
 export const stringify = v => JSON.stringify(v);
 export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 
