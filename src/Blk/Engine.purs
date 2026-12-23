@@ -91,27 +91,27 @@ type Garb = { n :: Int, at :: Number }
 -- | 盤面の1マスは、ブロックの種類の文字（空きは ""、おじゃまは "G"）
 type Game =
   { cfg :: Cfg
-  , board :: Array (Array String)
-  , bag :: Array String
-  , queue :: Array String
+  , board :: Array (Array String) -- 盤面（上の行が先頭）。1マスはブロックの種類の文字
+  , bag :: Array String -- 今の「1セット」の残り（ここから queue に補充する）
+  , queue :: Array String -- これから出てくるブロック（NEXT。AI の先読みにも使う）
   , score :: Int
-  , lines :: Int
-  , level :: Int
-  , incoming :: Array Garb
-  , clock :: Number
-  , over :: Boolean
-  , pieceId :: Int
-  , combo :: Int
+  , lines :: Int -- 消した行の合計
+  , level :: Int -- 10ライン消すごとに1上がり、落ちる速さと得点が増える
+  , incoming :: Array Garb -- まだせり上がっていないおじゃま（古い順）
+  , clock :: Number -- このゲームの経過時間(ms)。おじゃまの「せり上がれる時刻」と比べる
+  , over :: Boolean -- 負け（新しいブロックが出せない・せり上がりで押し出された）
+  , pieceId :: Int -- 何個目のブロックか（AI が「新しいブロックか」を見分けるのに使う）
+  , combo :: Int -- 連続で消している回数（消せなかったら 0）
   , maxCombo :: Int
-  , placed :: Int
-  , clearCounts :: Array Int
-  , holds :: Array String
-  , canHold :: Boolean
-  , piece :: Piece
-  , gravityT :: Number
-  , lockT :: Number
-  , resets :: Int
-  , seed :: Int
+  , placed :: Int -- 置いたブロックの数
+  , clearCounts :: Array Int -- 一度に消した行数ごとの回数（添字＝行数、5以上は5にまとめる）
+  , holds :: Array String -- HOLD の枠（空きは ""）
+  , canHold :: Boolean -- このブロックでまだ HOLD していないか
+  , piece :: Piece -- いま動かしているブロック
+  , gravityT :: Number -- 次の1段に落ちるまでにたまった時間
+  , lockT :: Number -- 着地してからの時間（lockDelay で固定）
+  , resets :: Int -- 着地後に動かして固定を延ばした回数
+  , seed :: Int -- 乱数の種（Game の中に持つので、同じ状態からは同じ結果になる）
   }
 
 -- | 置いたときの様子（演出用）。colors は rows と同じ順の、消えた行の中身
@@ -124,6 +124,7 @@ type LockInfo =
   , combo :: Int
   }
 
+-- | 操作の結果として起きたこと。画面側（Main.onEvent）が、演出・音・攻撃の送信に使う
 data Event
   = Locked LockInfo
   | Attack Int -- 相手に送る段数
@@ -131,6 +132,7 @@ data Event
   | Garbage Int -- せり上がった段数
   | LevelUp Int
 
+-- | 1回の操作の結果：新しい状態と、起きたことの一覧
 type Step = { game :: Game, events :: Array Event }
 
 -- | 消したライン数ごとの得点（5行は5マスの棒で消せる）
@@ -199,15 +201,19 @@ shuffle xs0 seed0 = go (A.length xs0 - 1) xs0 seed0
     Nothing -> unsafeHead xs
 
 -- ===== 盤面 =====
+-- 空の1行
 emptyRow :: Int -> Array String
 emptyRow cols = A.replicate cols ""
 
+-- 空の盤面
 emptyBoard :: Size -> Array (Array String)
 emptyBoard s = A.replicate s.rows (emptyRow s.cols)
 
+-- (x, y) のマスの中身（空きは ""）。範囲の外は読まない決まりで、呼ぶ側（collides）が先に壁として扱う
 cell :: Array (Array String) -> Int -> Int -> String
 cell b x y = at "" (at [] b y) x
 
+-- | ブロック（cells）を (x, y) に置くと、盤面や壁（左右と下。上は空き）と重なるか
 collides :: Size -> Array (Array String) -> Array Pt -> Int -> Int -> Boolean
 collides s b cells x y = any hit cells
   where
@@ -218,19 +224,23 @@ collides s b cells x y = any hit cells
     in
       px < 0 || px >= s.cols || py >= s.rows || (py >= 0 && cell b px py /= "")
 
+-- | (x, y) から真下に落としたとき、止まる y
 dropY :: Size -> Array (Array String) -> Array Pt -> Int -> Int -> Int
 dropY s b cells x y = if collides s b cells x (y + 1) then y else dropY s b cells x (y + 1)
 
+-- | 盤面の大きさ
 size :: Game -> Size
 size g = { cols: g.cfg.cols, rows: g.cfg.rows }
 
--- | 1マス落ちるまでのミリ秒
+-- | 1マス落ちるまでのミリ秒。レベルが1上がるごとに70msずつ速くなり、70ms が下限
 speed :: Game -> Number
 speed g = max 70.0 (800.0 - toNumber (g.level - 1) * 70.0)
 
+-- | 着地しているか（1段下に動けないか）
 grounded :: Game -> Boolean
 grounded g = collides (size g) g.board g.piece.cells g.piece.x (g.piece.y + 1)
 
+-- | 一気に落としたときの y（ゴースト＝落下位置の影の表示にも使う）
 ghostY :: Game -> Int
 ghostY g = dropY (size g) g.board g.piece.cells g.piece.x g.piece.y
 
@@ -258,6 +268,7 @@ refill g =
   in
     g { bag = set.xs, seed = set.seed }
 
+-- | 袋から1つ取る（空なら補充する）。袋の後ろから取る
 takeFromBag :: Game -> { kind :: String, game :: Game }
 takeFromBag g0 =
   let
@@ -267,12 +278,14 @@ takeFromBag g0 =
       Just { init, last } -> { kind: last, game: g { bag = init } }
       Nothing -> { kind: "I", game: g }
 
+-- | queue（NEXT）を、先の分（queueLen+1 個）まで袋から補充する
 fillQueue :: Game -> Game
 fillQueue g
   | A.length g.queue >= queueLen + 1 = g
   | otherwise = let t = takeFromBag g in fillQueue (t.game { queue = A.snoc t.game.queue t.kind })
 
 -- | 盤面の中央、いちばん上の段から出す。fromHold があれば、それを出す（HOLD との入れ替え）
+-- | （位置は、形の幅で左右の中央にそろえる。出した場所で重なったら負け）
 spawn :: String -> Game -> Game
 spawn fromHold g0 =
   let
@@ -317,6 +330,7 @@ newGame cfg seed =
     }
 
 -- ===== 操作 =====
+-- 着地中に動かしたら、固定までの時間を戻す（ただし maxResets 回まで。無限に延ばせないように）
 touched :: Game -> Game
 touched g = if g.resets < maxResets then g { lockT = 0.0, resets = g.resets + 1 } else g
 
@@ -326,7 +340,7 @@ move dx g
   | g.over || collides (size g) g.board g.piece.cells (g.piece.x + dx) g.piece.y = Nothing
   | otherwise = Just (touched (g { piece = g.piece { x = g.piece.x + dx } }))
 
--- | 回す。壁際でもずらして回す。回せたら Just
+-- | 時計回りに回す。回した形が重なるときは、左右・上に少しずらして（キック）入れば回す。回せたら Just
 rotate :: Game -> Maybe Game
 rotate g
   | g.over = Nothing
@@ -340,12 +354,14 @@ rotate g
           Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + 1) `mod` 4 } }))
           Nothing -> Nothing
 
+-- | 1段下げる（得点+1）。すでに着地していれば、そこで固定する
 softDrop :: Game -> Step
 softDrop g
   | g.over = { game: g, events: [] }
   | grounded g = lock false g
   | otherwise = { game: g { piece = g.piece { y = g.piece.y + 1 }, score = g.score + 1, gravityT = 0.0 }, events: [] }
 
+-- | 一気に落として固定する（落ちた段数×2点）
 hardDrop :: Game -> Step
 hardDrop g
   | g.over = { game: g, events: [] }
@@ -362,7 +378,8 @@ pending g = sum (map _.n g.incoming)
 pendingReady :: Game -> Int
 pendingReady g = sum (map (\x -> if x.at <= g.clock then x.n else 0) g.incoming)
 
--- | 時間を進める（重力と、着地してからの固定）
+-- | 時間 dt(ms) を進める。着地していなければ、たまった時間に応じて重力で落とす（speed ごとに1段）。
+-- | 着地していれば、固定までの時間 lockT を進め、lockDelay を超えたら固定する
 update :: Number -> Game -> Step
 update dt g0
   | g0.over = { game: g0, events: [] }
@@ -394,6 +411,11 @@ place b p
     in
       fromMaybe bd (A.modifyAt y (\row -> fromMaybe row (A.updateAt x p.kind row)) bd)
 
+-- | ブロックを固定して、そのあとの処理をまとめて行う。順に：
+-- |  ①盤面に置く（置けなければ負け）②そろった行を消す ③連続（combo）・得点・レベルを更新
+-- |  ④攻撃の段数（消した行数の表＋連続ボーナス）を出し、まず自分に溜まったおじゃまを打ち消して、残りを相手へ（Attack）
+-- |  ⑤何も消せなかったときは、せり上がれるおじゃまをせり上げる ⑥次のブロックを出す。
+-- |  hard：一気に落としての固定か（演出に使う）
 lock :: Boolean -> Game -> Step
 lock hard g0 = case place g0.board g0.piece of
   Nothing -> { game: g0 { over = true }, events: [] }
@@ -434,7 +456,7 @@ lock hard g0 = case place g0.board g0.piece of
     in
       { game: g5, events: [ Locked info ] <> evClear <> evAtk <> gb.events }
 
--- | 攻撃でおじゃまを打ち消す
+-- | 攻撃 a 段で、溜まったおじゃまを古い順に打ち消す。打ち消しきれずに残った攻撃（left）と、残ったおじゃま（incoming）を返す
 offset :: Int -> Array Garb -> { left :: Int, incoming :: Array Garb }
 offset a xs = case A.uncons xs of
   Just { head, tail } | a > 0 ->
@@ -445,7 +467,8 @@ offset a xs = case A.uncons xs of
       else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
   _ -> { left: a, incoming: xs }
 
--- | せり上がれるものだけ、古い順に一度に8段まで
+-- | せり上がれる時刻になったおじゃまを、古い順に一度に8段まで、盤面の下から押し上げる。
+-- | 各段は1か所だけ空き（位置は乱数）。押し上げて上の行が押し出されたら負け
 applyGarbage :: Game -> Step
 applyGarbage g =
   let
@@ -469,7 +492,7 @@ applyGarbage g =
     , events: [ Garbage n ]
     }
 
--- | HOLD：今のブロックを枠にしまう。slot を指定するとその枠と入れ替える。
+-- | HOLD：今のブロックを枠にしまい、枠にあったブロック（空なら次のブロック）を出す。slot を指定するとその枠と入れ替える。
 -- | 指定がなければ空いた枠へ。全部埋まっていれば一番古い枠と入れ替える。1つのブロックにつき1回まで
 hold :: Int -> Game -> Maybe Game
 hold slot g
@@ -487,6 +510,7 @@ hold slot g
         Just (g' { canHold = false })
 
 -- | HOLD したら次に出てくるブロック（AIが比べるため）
+-- | （HOLD のブロックがあればそれ、空なら次のブロック）
 holdPreview :: Game -> { kind :: String, rest :: Array String }
 holdPreview g = case A.elemIndex "" g.holds of
   Just _ -> { kind: at "" g.queue 0, rest: A.drop 1 g.queue }

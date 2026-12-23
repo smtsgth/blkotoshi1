@@ -64,6 +64,7 @@ slotMax = 16
 
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
+-- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
 type St =
   { workers :: Array Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜4）
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
@@ -82,6 +83,7 @@ type St =
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   }
 
+-- | 学習画面の状態の本体（モジュール全体で1つ）
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
@@ -130,12 +132,14 @@ save = do
   when (isJust s.target || isJust s.outTo) (saveSlots s.slots)
 
 -- 学習する重み：選んだ保存済みの重み、なければ今の重み
+-- | 学習の元にする重み（「今の重み」か、選んだ保存枠の重み）
 targetWeights :: St -> Effect (Array Number)
 targetWeights s = case s.target >>= A.index s.slots of
   Just sl -> pure sl.w
   Nothing -> N.current
 
 -- 学習で変わった重みを戻す先：学習を始めるときに決めた保存先（outTo）。なければ今の重み
+-- | 学習した重みの書き戻し先（outTo の保存枠、なければ今の重み）に入れる
 putWeights :: Array Number -> Effect Unit
 putWeights w = do
   s <- Ref.read st
@@ -151,12 +155,15 @@ finished = do
     save
     Ref.write 0 N.updates
 
+-- 小数1けたの文字
 fix1 :: Number -> String
 fix1 x = show (toNumber (round (x * 10.0)) / 10.0)
 
+-- 割合を % の文字にする
 pct :: Number -> String
 pct x = show (round (x * 100.0)) <> "%"
 
+-- 学習中の様子（ゲーム数・手数・平均）の文
 -- 学習中の様子と腕前の文
 statusText :: St -> String
 statusText s =
@@ -244,17 +251,20 @@ tips =
   , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
   ]
 
+-- 「結果の保存先」の選択ボタン（学習中は変えられない）
 destChip :: St -> Int -> String -> String
 destChip s i name =
   "<button type=\"button\" class=\"chip\" data-learn=\"dest:" <> show i <> "\" aria-pressed=\"" <> (if s.dest == i then "true" else "false") <> "\""
     <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
 
+-- 「学習する重み」の選択ボタン
 targetChip :: St -> Int -> String -> String
 targetChip s i name =
   "<button type=\"button\" class=\"chip\" data-learn=\"target:" <> show i <> "\" aria-pressed=\"" <> (if (if i < 0 then isNothing s.target else s.target == Just i) then "true" else "false") <> "\""
     <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
 
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
+-- | 「使う重み」「重みの保存」「ファイル」の部分の HTML（保存枠の一覧つき）
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
   "<div class=\"field\">" <> lab s "use" "使う重み" <> "<div class=\"chips\">"
@@ -309,10 +319,12 @@ putSlot name keepName w msg = do
   saveSlots slots
 
 -- ファイル名に使う日時（例 20261219-1230）
+-- 書き出すファイル名に付ける日時
 fileStamp :: Number -> String
 fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replaceAll (Str.Pattern ":") (Str.Replacement "") (Str.replaceAll (Str.Pattern " ") (Str.Replacement "-") (fmtDate t)))
 
 -- ファイル名から拡張子を除く
+-- 読み込んだファイル名の拡張子を外す（保存枠の名前にする）
 stripExt :: String -> String
 stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f <|> Str.stripSuffix (Str.Pattern ".safetensors.b64.txt") f <|> Str.stripSuffix (Str.Pattern ".safetensors") f)
 
@@ -323,6 +335,7 @@ writeFile fmt t name w
   | fmt == "safetensors" = downloadBytes ("blk-net-" <> fileStamp t <> ".safetensors") (toSafetensors name w)
   | otherwise = downloadText ("blk-net-" <> fileStamp t <> ".json") (toFile name w)
 
+-- 保存枠の一覧を端末（localStorage の netslots）に保存する
 saveSlots :: Array Slot -> Effect Unit
 saveSlots = D.storeSet "netslots"
 
@@ -348,8 +361,11 @@ poolOf = do
     Ref.modify_ (_ { workers = ws }) st
     pure ws
 
+-- | ワーカーからの知らせ。type は progress（学習中の1秒ごと）・stopped（止めた）・bench（腕前の測定結果）。
+-- | w は学習中の重み、games・moves・avg○○ は、そのワーカーが今回の学習で遊んだ数と平均
 type Msg = { type :: String, w :: Array Number, games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number, survived :: Number }
 
+-- | i 番目のワーカーからの知らせを、種類ごとに処理する（progress は gather、stopped は全員そろったら finish）
 onWorker :: Int -> Msg -> Effect Unit
 onWorker i m = do
   case m.type of
@@ -367,7 +383,7 @@ onWorker i m = do
       render
     _ -> pure unit
 
--- 並列のワーカーの重みを平均する（同じ形の配列を前提）
+-- 並列のワーカーの重みを平均する。各ワーカーは別々に学習した重みを持ち、平均して配り直すことで1本の重みに合わせる（同じ形の配列を前提）
 averageW :: Array Msg -> Array Number
 averageW ms = case A.uncons ms of
   Nothing -> []
@@ -375,6 +391,7 @@ averageW ms = case A.uncons ms of
     let n = toNumber (1 + A.length tail)
     in A.mapWithIndex (\k x -> (x + sum (map (\m -> fromMaybe 0.0 (A.index m.w k)) tail)) / n) head.w
 
+-- 知らせの数字の平均
 mean :: (Msg -> Number) -> Array Msg -> Number
 mean f ms = sum (map f ms) / toNumber (max 1 (A.length ms))
 
@@ -420,7 +437,11 @@ restoreOnline = do
   s <- Ref.read st
   Ref.write s.wasOnline N.learnOn
 
--- | メニューのボタン：online（遊びながら学習のオン・オフ）、players:人数、start、stop、bench、initial、random
+-- | 学習画面のボタン。a は data-learn の値で、「種類:値」（online:on、players:3、par:2、saveto:1、dest:-3、target:0 など）
+-- | か、決まった名前（start・stop・bench・initial・random・slot-save など）。
+-- | 学習を始めるときは、結果の書き戻し先を決め、ワーカーに start を送る（遊びながらの学習は止める）。
+-- | 終わったら必ず render で画面を作り直す。
+-- | （online：遊びながら学習のオン・オフ、players：人数、bench：腕前の測定、initial：最初の重み、random：乱数から作り直し）
 action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   s <- Ref.read st

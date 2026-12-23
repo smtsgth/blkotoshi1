@@ -79,51 +79,58 @@ type Painted = { g :: Maybe Game, busy :: Boolean, tag :: String }
 -- | いまのゲームの決まりごと（mode は1人のときだけ。対戦は "vs"）
 type Match = { n :: Int, mode :: String, target :: Int, rule :: Rule }
 
+-- | アプリ全体の状態。どれも Ref（あとから書き換えられる箱）で、Main・Menu・描画が同じものを共有する
 type App =
-  { set :: Ref Settings
-  , fxo :: Ref FxOpts
-  , snd :: Ref SoundSet
-  , ais :: Ref (Array AIParams)
-  , stats :: Ref S.Data
-  , theme :: Ref Theme
-  , sound :: Snd.Sound
-  , attack :: AF.AttackFx
-  , players :: Ref (Array Player)
-  , views :: Ref (Array View)
-  , zoomIdx :: Ref (Maybe Int)
-  , zoomViews :: Ref (Array ZView)
-  , painted :: Ref (Array (Maybe Painted))
-  , zpainted :: Ref (Array (Maybe Painted))
-  , running :: Ref Boolean
-  , paused :: Ref Boolean
-  , last :: Ref Number
-  , editing :: Ref Int
-  , elapsed :: Ref Number
-  , rushT :: Ref Number
-  , match :: Ref (Maybe Match)
-  , playTime :: Ref Number
-  , size :: Ref Size
-  , clearArmed :: Ref Number
-  , lastTag :: Ref String
+  { set :: Ref Settings -- メニューの設定（人数・ブロックの種類・見た目など。localStorage に保存）
+  , fxo :: Ref FxOpts -- 演出の設定
+  , snd :: Ref SoundSet -- 音の設定
+  , ais :: Ref (Array AIParams) -- 各 CPU の設定（P1 から順）
+  , stats :: Ref S.Data -- 成績
+  , theme :: Ref Theme -- 今の色のテーマ
+  , sound :: Snd.Sound -- 音を鳴らす部品
+  , attack :: AF.AttackFx -- おじゃまを送る演出
+  , players :: Ref (Array Player) -- 今のゲームのプレイヤー（ゲーム中以外は空）
+  , views :: Ref (Array View) -- 盤面ごとのキャンバス（人数ぶん）
+  , zoomIdx :: Ref (Maybe Int) -- 拡大表示している盤面の番号（出していなければ Nothing）
+  , zoomViews :: Ref (Array ZView) -- 拡大表示用のキャンバス
+  , painted :: Ref (Array (Maybe Painted)) -- 盤面ごとに、前に描いたときの様子（paint が変化の有無を見る）
+  , zpainted :: Ref (Array (Maybe Painted)) -- 拡大表示用の同じもの
+  , running :: Ref Boolean -- ゲーム中か（一時停止中も true）
+  , paused :: Ref Boolean -- 一時停止中か
+  , last :: Ref Number -- 前のフレームの時刻（経過時間を出すため）
+  , editing :: Ref Int -- AI の調整画面で、どの CPU を編集中か
+  , elapsed :: Ref Number -- 対戦の経過時間（自動せり上がりの判定用）
+  , rushT :: Ref Number -- 自動せり上がりの、前回からの時間
+  , match :: Ref (Maybe Match) -- いまのゲームの決まりごと
+  , playTime :: Ref Number -- プレイ時間(ms)（成績・タイム用）
+  , size :: Ref Size -- 盤面の大きさ
+  , clearArmed :: Ref Number -- 「成績を消す」を1回押した時刻（2回押しで消すため）
+  , lastTag :: Ref String -- 前に測った名前欄の大きさ（変わったときだけ配置し直す）
   -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
   , measuring :: Ref Boolean
+  -- | 窓の高さ（winH）と、見えている範囲の上の位置・高さ（アプリ内表示の調整用。applyAppHeight が読む）
   , vis :: Ref { winH :: Number, top :: Number, h :: Number }
   }
 
 -- ===== いまの様子 =====
 
+-- | i 番目の CPU の設定（なければ「ふつう」）
 aiCfg :: App -> Int -> Effect AIParams
 aiCfg app i = Ref.read app.ais <#> \a -> fromMaybe (AC.makeConfig "normal") (idx a i)
 
+-- | i 番目の CPU の強さの名前（プリセット名か「カスタム」）
 aiLabel :: App -> Int -> Effect String
 aiLabel app i = AC.presetName <$> aiCfg app i
 
+-- | i 番目の枠が人か（P1 だけ人にできる）
 isHumanSlot :: Settings -> Int -> Boolean
 isHumanSlot s i = i == 0 && s.p1 == "human"
 
+-- | ゲーム中か（一時停止中を含む）
 inGame :: App -> Effect Boolean
 inGame app = (||) <$> Ref.read app.running <*> Ref.read app.paused
 
+-- | 画面に出す盤面の数（ゲーム中はそのゲームの人数、メニューのときは選んでいる人数）
 shownCount :: App -> Effect Int
 shownCount app = do
   g <- inGame app
@@ -131,6 +138,7 @@ shownCount app = do
   s <- Ref.read app.set
   pure if g && not (A.null ps) then A.length ps else s.count
 
+-- | 人が操作する盤面があるか（なければ AI 観戦の画面にする）
 hasHuman :: App -> Effect Boolean
 hasHuman app = do
   g <- inGame app
@@ -140,6 +148,7 @@ hasHuman app = do
     Just p | g -> p.human
     _ -> s.p1 == "human"
 
+-- | i 番目のプレイヤーが人か
 humanAt :: App -> Int -> Effect Boolean
 humanAt app i = do
   ps <- Ref.read app.players
@@ -148,9 +157,11 @@ humanAt app i = do
     Just p -> p.human
     Nothing -> isHumanSlot s i
 
+-- | 名前欄に出す名前（人は「あなた」、CPU は P1〜）
 nameOf :: App -> Int -> Effect String
 nameOf app i = humanAt app i <#> \h -> if h then "あなた" else "P" <> show (i + 1)
 
+-- | HOLD の枠の数（ゲーム中はそのゲームの値、そうでなければ設定の値）
 holdCount :: App -> Effect Int
 holdCount app = do
   ps <- Ref.read app.players
@@ -158,17 +169,21 @@ holdCount app = do
     Just p -> _.cfg.holdCount <$> Ref.read p.game
     Nothing -> _.hold <$> Ref.read app.set
 
+-- | 今のブロックの見た目（4マス用）
 skinNow :: App -> Effect Sk.Skin
 skinNow app = Sk.skinById <<< _.skin <$> Ref.read app.set
 
+-- | 5マスのブロックの見た目を、設定から反映する
 applySkin5 :: App -> Effect Unit
 applySkin5 app = do
   s <- Ref.read app.set
   Look.setPentoSkin (A.find (\k -> k.id == s.skin5) Sk.skins)
 
+-- | 効果音を鳴らす（間引きあり）
 sfx :: App -> String -> Effect Unit
 sfx app name = Snd.play app.sound name false 0
 
+-- | 振動（設定でオンのときだけ）
 vibrate :: App -> Array Int -> Effect Unit
 vibrate app p = do
   o <- Ref.read app.fxo
@@ -183,6 +198,7 @@ heard app p
       z <- Ref.read app.zoomIdx
       pure (not (maybe' false _.human (A.head ps)) && p.i == fromMaybe 0 z)
 
+-- | Maybe の値を取り出す（なければ既定値 d）
 maybe' :: forall a b. b -> (a -> b) -> Maybe a -> b
 maybe' d f = case _ of
   Nothing -> d
@@ -206,6 +222,7 @@ sideRatio app units = do
   sz <- Ref.read app.size
   pure (4.6 * min 0.5 ((toNumber sz.rows - 0.2) / (units + calloutUnits)))
 
+-- | 盤面の部品（名前欄・キャンバス・消去の枠）を、人数ぶんの数にそろえる。2人目以降は HTML を足して作る
 buildPanes :: App -> Int -> Effect Unit
 buildPanes app n = do
   vs <- Ref.read app.views
@@ -231,6 +248,7 @@ buildPanes app n = do
       pure { cv, side, ctx: Nothing, sctx: Nothing, cell: 0.0, u: 0.0, layer }
     Ref.write views app.views
 
+-- | 配列の各要素に処理を順に行う（for_ の引数の順を入れ替えたもの）
 traverse_ :: forall a. (a -> Effect Unit) -> Array a -> Effect Unit
 traverse_ = flip for_
 
@@ -243,6 +261,10 @@ type Plan = { kind :: String, m :: Int, cols :: Int }
 -- | 人が操作するとき：P1 を大きく、ほかは右に縦並び か 下に横並び（P1 が大きくなるほう）
 -- | 全員 AI のとき　：全員を同じ大きさで、いちばん大きく映る列の数で並べる
 -- | 小さな盤面の名前欄は、文字を小さくした「mini」にして場所をとらないようにする
+-- | 画面の配置を決める。流れ：①盤面の数・人の有無を調べる ②名前欄の大きさを測る（文字を最大にして測るので、
+-- | 前の配置に左右されない）③使える幅 w×高さ h に入る「盤面1マスの大きさ」を、並べ方ごとに計算して最大のものを選ぶ
+-- | ④キャンバスの大きさと位置を決め、画素にそろえて描き直す。
+-- | 縦長の画面と横長の画面（wide）で、名前欄の置き場所（上／左）が変わる
 layout :: App -> Effect Unit
 layout app = do
   n <- shownCount app
@@ -446,6 +468,7 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
     cw <- D.clientWidth z
     D.setScrollLeft z (toNumber zi * cw)
 
+-- | i 番目の盤面を拡大表示する（全員の盤面を横に並べ、i 番目が見える位置にする）
 openZoom :: App -> Int -> Effect Unit
 openZoom app i = do
   ps <- Ref.read app.players
@@ -457,6 +480,7 @@ openZoom app i = do
     showZoomPos app
     draw app
 
+-- | 拡大表示を閉じる（拡大用のキャンバスも捨てる）
 closeZoom :: App -> Effect Unit
 closeZoom app = do
   Ref.write Nothing app.zoomIdx
@@ -464,6 +488,7 @@ closeZoom app = do
   Ref.write [] app.zoomViews
   el "zpages" >>= flip D.setHtml ""
 
+-- | 拡大表示の「n / 人数」と、前へ・次への矢印の有効・無効を更新する
 showZoomPos :: App -> Effect Unit
 showZoomPos app = do
   zi <- fromMaybe 0 <$> Ref.read app.zoomIdx
@@ -472,6 +497,7 @@ showZoomPos app = do
   el "zprev" >>= flip D.setDisabled (zi <= 0)
   el "znext" >>= flip D.setDisabled (zi >= n - 1)
 
+-- | 拡大表示を d 枚ぶん左右に切り替える（横スクロールを動かす。動きを減らす設定のときはなめらかに動かさない）
 goZoom :: App -> Int -> Effect Unit
 goZoom app d = do
   zi <- fromMaybe 0 <$> Ref.read app.zoomIdx
@@ -628,6 +654,9 @@ draw app = do
 -- | 毎フレーム：前に描いたときから変わったところだけ描き直す
 -- | （盤面：置かれたブロック・落ちているブロック・おじゃまの帯・演出、横の帯：HOLD と NEXT、名前欄：数字）
 -- | skipMini：小さい盤面は、すでに描いてあれば今回は描かない
+-- | （手順）各盤面について、①前に描いたときの様子（painted）と今の状態を比べる ②盤面・横の帯・名前欄の
+-- | 変わった部分だけを描く ③今の様子を painted に残す。拡大表示は、見ている盤面と両隣だけ描く。
+-- | Perf.flag "nodraw"／"notag" は、遅さの原因を切り分けるためのスイッチ
 paint :: App -> Boolean -> Effect Unit
 paint app skipMini = do
   vs <- Ref.read app.views

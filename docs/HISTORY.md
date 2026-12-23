@@ -254,3 +254,9 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## Main.purs に注釈を足した
 - ゲーム進行の全体の流れ（start → loop → finish）、`onEvent`・`attack`・`loop`（毎フレームの手順）・`rush`・`finish`・`finishSolo`・`pause`／`resume`・画面の高さ、起動（`main`）の各ブロックの役割を書いた。動きは変えていない。
+
+## Engine.purs・Screen.purs・Learn.purs に注釈を足した
+- `Engine.purs`：`Game` の各項目の意味、`Event`・`Step`、固定（`lock`）の手順、おじゃまの打ち消しとせり上がり、HOLD、回転のキック、重力と固定までの時間などを書いた。
+- `Screen.purs`：`App` の各項目の意味、配置（`layout`）の考え方、拡大表示、変わったところだけ描く `paint` の手順を書いた。
+- `Learn.purs`：学習画面の状態（`St`）、ワーカーからの知らせ（`Msg`）と平均して配り直す仕組み、ボタンの `data-learn` の書き方を書いた。
+- 動きは変えていない（ビルド警告なし、aisim・画面・学習の動作は同じ）。
