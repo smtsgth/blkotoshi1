@@ -154,7 +154,7 @@ features env b pending next hold =
 pieceHot :: String -> Array Number
 pieceHot k = map (\t -> if t == k then 1.0 else 0.0) types
 
--- 盤面から特徴のもとになる数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横と縦の切り替わり・でこぼこ・井戸の深さと場所・埋まったマス。計算は Net.js の statsImpl）
+-- 盤面から特徴のもとになる15個の数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横の切り替わり・縦の切り替わり・でこぼこ・いちばん深い井戸の深さと列（なければ -1）・埋まったマス・あと1〜2マスで消える行の数・深さ1以上・2以上・3以上の溝の数。計算は Net.js の statsImpl）
 foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Number)
 
 -- ===== 計算 =====

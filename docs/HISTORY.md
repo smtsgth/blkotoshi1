@@ -282,3 +282,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（小さな道具）
 - Dom・Shapes・Settings の小さな関数の説明を一つずつ確かめた。直したのは `asNumber`（有限の数だけ）、`getI`（四捨五入）、`closestN`（要素自身も含む）、`intOf`（切り下げ）の4か所。形の数（4マス7種＋5マス18種）は数えて合っていた。
+
+## 注釈の確認（foreign import）
+- Audio・Bits・Net・NetFile の `foreign import` の説明を、JS 側の実装と突き合わせた。`statsImpl` の説明が15個の戻り値のうち一部しか挙げていなかったので、全部書き直した。ほかは合っていた。
