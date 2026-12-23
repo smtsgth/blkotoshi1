@@ -119,10 +119,13 @@ ruleName r = "幅" <> show r.cols <> "×高さ" <> show r.rows <> "・" <> piece
 -- | best：エンドレス・時間制限は得点、ライン消しはタイム(ms)。lines：エンドレスの最多ライン
 type Solo = { best :: Nullable Number, plays :: Int, done :: Int, at :: Nullable Number, lines :: Nullable Int }
 
+-- | 対戦の成績（人数ごと）。games：遊んだ数、win：1位になった数、ranks：順位ごとの回数（添字＝順位-1）
 type Vs = { games :: Int, win :: Int, ranks :: Array Int }
 
+-- | 全体の合計：ゲーム数・プレイ時間・消したライン・置いたブロック・4行消し・5行消しの回数・最大の連続
 type Total = { games :: Int, time :: Number, lines :: Int, placed :: Int, quads :: Int, pentas :: Int, maxCombo :: Int }
 
+-- | 最近の記録の1行（t：時刻、text：表示する文、rule：そのときのルールの名前）
 type Recent = { t :: Number, text :: String, rule :: String }
 
 -- | legacy：人数別に分ける前の対戦の勝敗
@@ -199,13 +202,17 @@ addTotal g ms t = t
 addRecent :: Number -> String -> String -> Array Recent -> Array Recent
 addRecent now text rule xs = A.take recentMax (A.cons { t: now, text, rule } xs)
 
+-- | 一人用の記録の鍵（モード・目標・ルールの組。ルールが違うと別の記録にする）
 soloKey :: String -> Int -> Rule -> String
 soloKey mode target rule = mode <> (if mode == "endless" then "" else show target) <> "|" <> ruleKey rule
 
+-- | そのモード・目標・ルールのベスト記録（なければ Nothing）
 soloBest :: Data -> String -> Int -> Rule -> Maybe Solo
 soloBest d mode target rule = O.lookup (soloKey mode target rule) d.solo
 
--- | 一人用の結果を記録する。done：目標を達成したか（40ラインを消しきった、時間まで続けた）。now：いまの時刻(ms)
+-- | 一人用の結果を記録する。ベストの決め方：ライン消し（sprint）は、消しきったときだけタイム（短いほど良い）、
+-- | それ以外は得点（高いほど良い）。エンドレスは最多ラインも残す。全体の合計と「最近」にも追加する。
+-- | done：目標を達成したか（40ラインを消しきった、時間まで続けた）。now：いまの時刻(ms)
 recordSolo
   :: Number
   -> { mode :: String, target :: Int, rule :: Rule, game :: GameInfo, ms :: Number, done :: Boolean }

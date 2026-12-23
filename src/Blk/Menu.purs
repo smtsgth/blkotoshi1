@@ -34,6 +34,8 @@ import Blk.Screen (App, aiCfg, aiLabel, clearPlayers, draw, holdCount, inGame, i
 
 -- ===== テーマ =====
 
+-- | 色のテーマを反映する：テーマの色を CSS の変数（--bg・--panel・--acc など）に入れ、ブラウザの上部の色も変えて、
+-- | メニューと盤面を描き直す。選んだテーマは保存する（localStorage の theme）
 applyTheme :: App -> String -> Effect Unit
 applyTheme app id = do
   let t = fromMaybe (unsafeHead T.themes) (A.find (\x -> x.id == id) T.themes)
@@ -46,6 +48,7 @@ applyTheme app id = do
   renderMenu app
   draw app
 
+-- | 配列の先頭（空でないと分かっている配列用。空なら止まらない：テーマ・プリセットの表は空にならない前提）
 unsafeHead :: forall a. Array a -> a
 unsafeHead xs = case A.head xs of
   Just x -> x
@@ -53,9 +56,13 @@ unsafeHead xs = case A.head xs of
 
 -- ===== メニュー =====
 
+-- | 表（配列）の各項目をボタンなどの HTML にして、つなげる
 seg :: forall a. Array a -> (a -> String) -> String
 seg xs f = A.foldMap f xs
 
+-- | メニューの中身を、今の設定・状態から作り直す。人数・モード・ブロックの種類・見た目・演出・音・プレイヤー欄など、
+-- | 選んでいる項目に aria-pressed="true" を付ける（ボタンの結びつけは Main.main 側で、この HTML の data-○○ 属性を読む）。
+-- | ゲーム中は、次のゲームから反映される項目に注意書きを出す
 renderMenu :: App -> Effect Unit
 renderMenu app = do
   s <- Ref.read app.set
@@ -195,6 +202,7 @@ hideOverlay app = do
 
 -- ===== AI の調整画面（params の表から作る） =====
 
+-- | AI 調整のスライダーの値の文字（刻みが1未満なら小数2けた。単位があれば付ける）
 fmtParam :: Number -> String -> Number -> String
 fmtParam step unit v =
   let
@@ -202,6 +210,7 @@ fmtParam step unit v =
   in
     if unit == "" then n else n <> " " <> unit
 
+-- | AI 調整画面のプリセットのボタン。今の設定が、どれかのプリセットと同じならそれを選んだ状態に、違えば「カスタム」にする
 renderPresets :: App -> Effect Unit
 renderPresets app = do
   e <- Ref.read app.editing
@@ -211,6 +220,8 @@ renderPresets app = do
     "<button type=\"button\" data-preset=\"" <> p.id <> "\" aria-pressed=\"" <> attrBool (Just p.id == cur) <> "\">" <> p.name <> "</button>")
     <> "<button type=\"button\" disabled aria-pressed=\"" <> attrBool (isNothing cur) <> "\">カスタム</button>")
 
+-- | AI 調整画面を、AIControl.params の表から作る（表に1行足すだけでスライダーやスイッチが増える）。
+-- | 見出し（group）が変わるところに小見出しを入れる
 renderAI :: App -> Effect Unit
 renderAI app = do
   e <- Ref.read app.editing
@@ -233,6 +244,7 @@ renderAI app = do
         { group: if p.group /= "" then p.group else acc.group, html: acc.html <> head <> body }
   el "paramList" >>= flip D.setHtml (A.foldl step { group: "", html: "" } AC.params).html
 
+-- | AI の調整画面を開く（i 番目の CPU）。メニューの代わりに出す
 openAI :: App -> Int -> Effect Unit
 openAI app i = do
   Ref.write i app.editing
@@ -254,6 +266,7 @@ closeLearn app = do
   el "menuView" >>= flip D.setHidden false
   renderMenu app
 
+-- | AI の調整画面を閉じてメニューに戻る（設定を反映するため、盤面も描き直す）
 closeAI :: App -> Effect Unit
 closeAI app = do
   el "aiView" >>= flip D.setHidden true
@@ -261,17 +274,21 @@ closeAI app = do
   renderMenu app
   draw app
 
+-- | 全 CPU の設定を端末（localStorage の ais）に保存する
 saveAIs :: App -> Effect Unit
 saveAIs app = Ref.read app.ais >>= D.storeSet "ais"
 
+-- | i 番目の CPU の設定を f で書き換える（保存は saveAIs で別に行う）
 modifyAI :: App -> Int -> (AIParams -> AIParams) -> Effect Unit
 modifyAI app i f = Ref.modify_ (\a -> fromMaybe a (A.modifyAt i f a)) app.ais
 
 -- ===== 音 =====
 
+-- | 音の設定を端末（localStorage の sound）に保存する
 saveSound :: App -> Effect Unit
 saveSound app = Ref.read app.snd >>= D.storeSet "sound"
 
+-- | 音の設定（BGM・効果音の音色・音量・やわらかさ）を画面に反映する
 renderSound :: App -> Effect Unit
 renderSound app = do
   s <- Ref.read app.snd
@@ -303,6 +320,7 @@ garbageHtml r =
   btn d sym word = "<button type=\"button\" data-adj=\"" <> r.key <> "\" data-d=\"" <> jsNum d
     <> "\" aria-label=\"" <> r.fineName <> word <> "\">" <> sym <> "</button>"
 
+-- | おじゃま設定のスライダーと数字を、今の設定の値に合わせる。連続の倍率の説明には、今の値での例（2連続 +○…）を出す
 renderGarbage :: App -> Effect Unit
 renderGarbage app = do
   s <- Ref.read app.set

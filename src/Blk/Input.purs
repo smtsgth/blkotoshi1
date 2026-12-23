@@ -18,7 +18,7 @@ import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Ref as Ref
 
--- | 押しっぱなしで続けて動く操作
+-- | 押しっぱなしで続けて動く操作（回転・落下・HOLD は押しっぱなしでは続かない）
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
@@ -39,6 +39,11 @@ type Controls =
   , active :: Effect Boolean
   }
 
+-- | 入力を結びつける。操作は文字（left・right・down・rotate・drop・hold）にして、c.act に渡す。
+-- | ①ボタン：押した瞬間に1回、続けて押していれば170ms後から55msごとにくり返す
+-- | ②盤面のタッチ：動かさずに離せば回転、横に1マス以上ずらすたびに移動、下にずらすと1段下げ、
+-- |   220ms 以内にさっと下へはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）
+-- | ③キーボード：keys の表のとおり。P・Esc は一時停止
 bindControls :: Controls -> Effect Unit
 bindControls c = do
   -- ボタン：押しっぱなしで連続入力
