@@ -22,6 +22,7 @@ foreign import post :: forall a. a -> Effect Unit
 foreign import later :: Effect Unit -> Effect Unit
 foreign import now :: Effect Number
 
+-- | 学習ワーカーの状態
 type St =
   { running :: Boolean, w :: Weights, cfg :: T.Config, games :: Int, moves :: Int
   , avgMoves :: Number, avgLines :: Number, wins1 :: Number, errAvg :: Number
@@ -35,6 +36,7 @@ slice = 60.0
 benchEvery :: Number
 benchEvery = 45000.0
 
+-- | 腕前の測定で遊ぶゲームの数
 benchGames :: Int
 benchGames = 6
 
@@ -42,6 +44,7 @@ benchGames = 6
 epsFor :: T.Config -> Int -> Number
 epsFor c games = max 0.02 (c.eps * pow 0.9985 (toNumber games))
 
+-- | 学習ワーカーの入口：start・stop・setw・bench を受けて、60ms ずつ学習し、1秒ごとに知らせる
 main :: Effect Unit
 main = do
   st <- Ref.new

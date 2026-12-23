@@ -44,10 +44,13 @@ import Foreign.Object as O
 -- | 音量など（0〜1）。画面側の設定をそのつど読む
 type Opts = { sfx :: Number, bgm :: Number, soft :: Number, inst :: String }
 
+-- | 曲のメロディ（1拍ごとの音の度数。Nothing は休み）。曲を選ぶたびに乱数で作る
 type Song = { melody :: Array (Maybe Int) }
 
+-- | いま流れている BGM：曲の設定（track）・メロディ・何拍目か・次の拍を鳴らす時刻
 type Bgm = { track :: Track, song :: Song, step :: Int, next :: Number }
 
+-- | 音の全体：設定の読み出し、Web Audio の部品（最初に音を出すときに作る）、効果音ごとの前回の時刻（間引き用）、BGM を下げる量（duck）、BGM の状態とタイマー
 type Sound =
   { opts :: Effect Opts
   , graph :: Ref.Ref (Maybe Graph)
@@ -57,6 +60,7 @@ type Sound =
   , timer :: Ref.Ref (Maybe A.Timer)
   }
 
+-- | 音の入れ物を作る（まだ Web Audio は作らない。ブラウザは操作のあとでないと音を出せないため）
 newSound :: Effect Opts -> Effect Sound
 newSound opts = do
   graph <- Ref.new Nothing
@@ -66,6 +70,7 @@ newSound opts = do
   timer <- Ref.new Nothing
   pure { opts, graph, last, duck, bgm, timer }
 
+-- | 効果音のやわらかさ（0〜1）
 softOf :: Sound -> Effect Number
 softOf s = s.opts <#> \o -> max 0.0 (min 1.0 o.soft)
 
@@ -98,6 +103,7 @@ unlock s = do
       when (st == "suspended") (A.resume g'.ac)
       pure true
 
+-- | 音の通り道を作る：本線（out）と残響（verb）に、reverb の量で分けて送る
 bus :: A.Ctx -> A.Node -> A.Node -> Number -> Effect { g :: A.Node, send :: A.Node }
 bus ac out verb reverb = do
   g <- A.gain ac
@@ -108,6 +114,7 @@ bus ac out verb reverb = do
   A.connect send verb
   pure { g, send }
 
+-- | 設定の音量を、本線・残響・BGM の大きさに反映する（BGM は duck で下げる）
 applyVolume :: Sound -> Effect Unit
 applyVolume s = Ref.read s.graph >>= case _ of
   Nothing -> pure unit
@@ -120,17 +127,21 @@ applyVolume s = Ref.read s.graph >>= case _ of
     A.targetAt (A.gainParam g.sfxSend) (0.18 + 0.32 * k) t 0.05 -- やわらかいほど残響を深く
     A.targetAt (A.gainParam g.bgmBus.node) (o.bgm * 0.55 * d) t 0.15
 
+-- | BGM を一時的に下げる割合を決める（効果音を聞こえやすくするため）
 setDuck :: Sound -> Number -> Effect Unit
 setDuck s v = Ref.write v s.duck *> applyVolume s
 
+-- | 音を止める（一時停止中など）
 suspend :: Sound -> Effect Unit
 suspend s = Ref.read s.graph >>= for_ <@> \g -> A.suspend g.ac
 
+-- | 音を再開する
 resume :: Sound -> Effect Unit
 resume s = Ref.read s.graph >>= for_ <@> \g -> A.resume g.ac
 
 -- ===== 効果音 =====
 
+-- | 効果音1つ：id・名前・鳴らし方（部品・やわらかさ・その回の番号）
 type Sfx = { id :: String, name :: String, play :: Kit -> Number -> Int -> Effect Unit }
 
 -- | 効果音の一覧（22種類）。name はメニューの試聴ボタンに出る
@@ -193,6 +204,7 @@ sfxList =
   where
   sb s = s.g.sfxBus
 
+-- | id から効果音を引く表（sfxList から作る）
 sfxTable :: O.Object Sfx
 sfxTable = O.fromFoldable (map (\x -> Tuple x.id x) sfxList)
 
@@ -220,15 +232,19 @@ type Track =
   { id :: String, name :: String, bpm :: Number, root :: Int, scale :: Array Int, prog :: Array Int
   , arp :: String, hat :: Boolean, seed :: Int, density :: Number }
 
+-- | 長音階の半音の並び
 major :: Array Int
 major = [ 0, 2, 4, 5, 7, 9, 11 ]
 
+-- | 短音階の半音の並び
 minor :: Array Int
 minor = [ 0, 2, 3, 5, 7, 8, 10 ]
 
+-- | ドリアン音階の半音の並び
 dorian :: Array Int
 dorian = [ 0, 2, 3, 5, 7, 9, 10 ]
 
+-- | BGM の曲の表（音階・和音の進行・速さ・音色など）
 tracks :: Array Track
 tracks =
   [ { id: "soyokaze", name: "そよかぜ", bpm: 84.0, root: 60, scale: major, prog: [ 0, 4, 5, 3 ], arp: "pluck", hat: false, seed: 3, density: 0.55 }
@@ -254,9 +270,11 @@ rng seed0 =
   in
     { seed, v: un / 4294967296.0 }
 
+-- | 配列の i 番目（範囲外は 0）
 at :: Array Int -> Int -> Int
 at xs i = fromMaybe 0 (Arr.index xs i)
 
+-- | 曲の度数 deg を、MIDI の音の番号にする（7度ごとに1オクターブ上がる）
 midiOf :: Track -> Int -> Int
 midiOf tr deg = tr.root + 12 * (deg `div` 7) + at tr.scale (deg `mod` 7)
 
@@ -297,9 +315,11 @@ composeSong tr =
                 loop (s + 1) cur' r2.seed (Arr.snoc out (Just cur'))
   absI x = if x < 0 then -x else x
 
+-- | 分散和音の順（和音の何番目の音を鳴らすか）
 arpOrder :: Array Int
 arpOrder = [ 0, 2, 1, 2, 0, 2, 1, 2 ]
 
+-- | BGM の1拍を鳴らす：パッド（小節の頭）・ベース・分散和音・ハイハット・メロディ
 playStep :: Kit -> Track -> Song -> Int -> Number -> Number -> Effect Unit
 playStep kit tr song step t sd = do
   let
@@ -328,11 +348,13 @@ playStep kit tr song step t sd = do
         holdLen l = if l < 4 && noteAt ((step + l) `mod` melodyLen) == Nothing then holdLen (l + 1) else l
       tone kit b tone0 { f = mtofI (midiOf tr m), t = t, dur = sd * toNumber len * 0.85, typ = if tr.arp == "bell" then "sine" else "triangle", gain = 0.06, attack = 0.03, release = 0.25, cutoff = 1800.0 }
 
+-- | BGM が流れているか
 hasBgm :: Sound -> Effect Boolean
 hasBgm s = Ref.read s.bgm <#> case _ of
   Just _ -> true
   Nothing -> false
 
+-- | BGM を止める（タイマーも捨てる）
 stopBgm :: Sound -> Effect Unit
 stopBgm s = do
   Ref.read s.timer >>= for_ <@> A.clearInterval

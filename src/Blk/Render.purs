@@ -41,6 +41,7 @@ import Blk.Shapes (cellsOf)
 sprites :: Ref.Ref (O.Object C.Image)
 sprites = unsafePerformEffect (Ref.new O.empty)
 
+-- | 1マスの絵を、見た目（skin）に従って (x, y) に大きさ s で描く
 cellImage :: C.Ctx -> Skin -> Number -> Number -> Number -> String -> Effect Unit
 cellImage ctx skin x y s color = do
   d <- C.pixelRatio
@@ -170,6 +171,7 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
         col <- colorOf theme t
         cellImage c sk (toNumber x * cell) y0 cell col
 
+-- | 1〜n（n が 0 以下なら空）
 upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n
 
@@ -178,12 +180,15 @@ upTo n = if n <= 0 then [] else A.range 1 n
 boxW :: Number
 boxW = 4.6
 
+-- | HOLD・NEXT の1つの枠の高さ（1マス＝1 の単位）
 boxH :: Number
 boxH = 2.8
 
+-- | 枠の上の見出し（HOLD・NEXT）の高さ
 labelH :: Number
 labelH = 1.3
 
+-- | 枠どうしのすき間
 sepH :: Number
 sepH = 0.6
 
@@ -193,6 +198,7 @@ sideUnits next hold =
   (if hold > 0 then labelH + toNumber hold * boxH + (if next > 0 then sepH else 0.0) else 0.0)
     + (if next > 0 then labelH + toNumber next * boxH else 0.0)
 
+-- | 横の帯の幅（単位 u から画素へ）
 sideWidth :: Number -> Number
 sideWidth u = boxW * u
 
@@ -204,6 +210,7 @@ holdSlotAt y u hold =
   in
     if hold > 0 && y / u >= labelH && i < hold then i else -1
 
+-- | 小さな枠（盤面の色の角丸）を描き、その中にブロック t を小さく描く（HOLD・NEXT 用。t が空なら枠だけ。a：透明度）
 drawMini :: C.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Number -> Effect Unit
 drawMini ctx t x y u theme skin a = do
   C.fillStyle ctx theme.board

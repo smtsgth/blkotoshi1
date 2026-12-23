@@ -22,6 +22,7 @@ import Foreign.Object as O
 -- | マスの位置（左上を原点）
 type Pt = { x :: Int, y :: Int }
 
+-- | 点を作る
 p :: Int -> Int -> Pt
 p x y = { x, y }
 
@@ -56,18 +57,23 @@ shapeList =
   , { name: "S5", cells: [ p 1 0, p 2 0, p 1 1, p 0 2, p 1 2 ] }
   ]
 
+-- | ブロックの名前から、マスの並びを引く表
 shapes :: O.Object (Array Pt)
 shapes = O.fromFoldable (map (\s -> Tuple s.name s.cells) shapeList)
 
+-- | 4マスのブロックの名前
 tetro :: Array String
 tetro = [ "I", "O", "T", "S", "Z", "J", "L" ]
 
+-- | 全部のブロックの名前（4マス7種＋5マス18種）
 types :: Array String
 types = map _.name shapeList
 
+-- | 5マスのブロックの名前
 pento :: Array String
 pento = A.filter (\t -> not (A.elem t tetro)) types
 
+-- | ブロックのマスの並び（知らない名前なら空）
 cellsOf :: String -> Array Pt
 cellsOf t = fromMaybe [] (O.lookup t shapes)
 

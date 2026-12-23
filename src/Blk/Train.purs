@@ -38,6 +38,7 @@ type Config =
   , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean
   }
 
+-- | 学習の既定の条件
 defaultConfig :: Config
 defaultConfig =
   { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
@@ -55,11 +56,13 @@ type Side =
   { bits :: Array Int, bag :: Array String, hold :: String, incoming :: Array Garb, combo :: Int
   , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
 
+-- | 自己対戦の1人ぶんの新しい状態
 newSide :: Env -> Side
 newSide env = { bits: A.replicate env.rows 0, bag: [], hold: "", incoming: [], combo: 0, prev: Nothing, alive: true, lines: 0, moves: 0 }
 
 -- ===== ブロックの袋 =====
 
+-- | 配列をランダムに並べ替える
 shuffle :: forall a. Array a -> Effect (Array a)
 shuffle xs = do
   keyed <- foldM (\acc x -> random <#> \u -> A.snoc acc (Tuple u x)) [] xs
@@ -86,6 +89,7 @@ fill c s
 
 -- ===== 攻撃とおじゃま =====
 
+-- | 消した行数と連続回数から、送る段数を出す（本番と同じ計算）
 attackOf :: Config -> Int -> Int -> Int
 attackOf c cleared combo =
   if cleared <= 0 then 0
@@ -99,6 +103,7 @@ offsetBy a xs = case A.uncons xs of
     in if head.n - k == 0 then offsetBy (a - k) tail else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
   _ -> { left: a, incoming: xs }
 
+-- | 溜まっているおじゃまの合計段数
 pendingOf :: Array Garb -> Int
 pendingOf = foldl (\t g -> t + g.n) 0
 
@@ -244,6 +249,7 @@ resolve c
 
 -- ===== 腕前の測定 =====
 
+-- | 腕前の測定結果：ゲーム数・平均ライン・平均手数・生き残った割合
 type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 -- | 学習なし・ランダムなし・おじゃまなしで1人で積み上げて、平均の消したライン数と手数を測る

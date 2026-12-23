@@ -32,6 +32,7 @@ import Data.Traversable (for)
 import Effect (Effect)
 import Effect.Ref as Ref
 
+-- | おじゃまを送る演出の種類の表（メニューの選択肢になる）
 styles :: Array { id :: String, name :: String }
 styles =
   [ { id: "none", name: "なし" }
@@ -56,18 +57,22 @@ trailLen = 16
 -- | 盤面の画面上の位置（getBoundingClientRect と同じ形）
 type Rect = { left :: Number, top :: Number, width :: Number, height :: Number }
 
+-- | 画面上の点
 type P = { x :: Number, y :: Number }
 
 -- | 1つの弾の部品：head 光の玉、trail 流れ星の尾、ring 届いたときの輪、beam 光線（外側と芯）
 type Parts = { head :: Array D.Element, trail :: Array D.Element, ring :: Array D.Element, beam :: Array D.Element }
 
+-- | 飛んでいる弾1つ：種類・出発点 a・到着点 b・途中の点 mid・おじゃまの段数 n・経過と寿命・届いたときの処理・尾・部品
 type Shot =
   { style :: String, a :: P, b :: P, mid :: P, n :: Int, t :: Number, life :: Number
   , hit :: Maybe (Effect Unit), trail :: Array P, parts :: Parts
   }
 
+-- | 演出の入れ物：描く先の層（#fxLayer）と、いま飛んでいる弾の一覧
 type AttackFx = { layer :: D.Element, shots :: Ref.Ref (Array Shot) }
 
+-- | 演出の入れ物を作る
 newAttackFx :: D.Element -> Effect AttackFx
 newAttackFx layer = do
   shots <- Ref.new []
@@ -79,9 +84,11 @@ clear fx = do
   Ref.read fx.shots >>= traverse_ removeParts
   Ref.write [] fx.shots
 
+-- | 弾の部品（画面の要素）を取り除く
 removeParts :: Shot -> Effect Unit
 removeParts s = traverse_ D.remove (s.parts.head <> s.parts.trail <> s.parts.ring <> s.parts.beam)
 
+-- | 配列の各要素に処理を順に行う
 traverse_ :: forall a. (a -> Effect Unit) -> Array a -> Effect Unit
 traverse_ = flip for_
 
@@ -149,6 +156,7 @@ draw fx = do
   -- 流れ星の尾を覚えておく（動かしている間に増えた弾は残す）
   Ref.modify_ (\now -> updated <> A.drop (A.length updated) now) fx.shots
 
+-- | 弾を1コマ進めて、部品の位置・透明度を更新する（種類ごとに動きが違う）
 showShot :: Shot -> Effect Shot
 showShot s
   | s.style == "beam" = do
@@ -206,18 +214,23 @@ line e a x y w alpha = do
   D.setStyle e "transform" (translate (a.x - w / 2.0) (a.y - w / 2.0) <> " rotate(" <> show (atan2 dy dx) <> "rad)")
   D.setStyle e "opacity" (show alpha)
 
+-- | 要素を見えなくする
 hide :: D.Element -> Effect Unit
 hide e = D.setStyle e "opacity" "0"
 
+-- | 数を CSS の px にする
 px :: Number -> String
 px n = show n <> "px"
 
+-- | CSS の translate の文字を作る
 translate :: Number -> Number -> String
 translate x y = "translate(" <> px x <> "," <> px y <> ")"
 
+-- | 動きの緩急（はじめ速く、終わりゆっくり）
 ease :: Number -> Number
 ease p = 1.0 - pow (1.0 - p) 3.0
 
+-- | 3点の曲線（弾の軌道）上の、割合 t の点
 bezier :: P -> P -> P -> Number -> P
 bezier a m b t =
   let

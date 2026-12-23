@@ -105,6 +105,7 @@ tensorsOf s =
   , { name: "fc3.weight", shape: [ 1, s.b ] }, { name: "fc3.bias", shape: [ 1 ] }
   ]
 
+-- | 形（各次元の大きさ）から要素の数を出す
 count :: Array Int -> Int
 count = A.foldl (*) 1
 

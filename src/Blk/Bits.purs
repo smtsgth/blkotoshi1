@@ -60,6 +60,7 @@ mkEnv = mkEnvWith false
 mkEnvDedup :: Int -> Int -> Env
 mkEnvDedup = mkEnvWith true
 
+-- | ビット盤面用の環境（列数・行数・各ブロックの回転ごとの形）を作る。dedup：同じ形の回転を省くか
 mkEnvWith :: Boolean -> Int -> Int -> Env
 mkEnvWith dedup cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map (1 `shl` _) (A.range 0 (cols - 1)), forms: O.fromFoldable (map (\t -> Tuple t (formsOf t)) types) }
   where
@@ -131,6 +132,7 @@ hits = mkFn5 \env b form x y -> hitsFrom env.rows b form x y 0
 topFrom :: Int -> Array Int -> Int -> Int
 topFrom rows b y = if y >= rows || runFn2 ix b y /= 0 then y else topFrom rows b (y + 1)
 
+-- | いちばん高いブロックのある行
 topRow :: Env -> Array Int -> Int
 topRow env b = topFrom env.rows b 0
 

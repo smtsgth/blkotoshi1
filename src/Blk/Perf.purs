@@ -30,16 +30,20 @@ import Blk.Dom as D
 lateMs :: Number
 lateMs = 34.0
 
+-- | 計測の集計：フレーム数・処理時間の合計と最大・描画時間・間隔の最大・遅れた回数・AI の回数と時間
 type Acc =
   { frames :: Int, work :: Number, workMax :: Number, paint :: Number, gapMax :: Number, late :: Int, since :: Number
   , ai :: Int, aiSum :: Number, aiMax :: Number }
 
+-- | 空の集計を作る
 empty :: Number -> Acc
 empty since = { frames: 0, work: 0.0, workMax: 0.0, paint: 0.0, gapMax: 0.0, late: 0, since, ai: 0, aiSum: 0.0, aiMax: 0.0 }
 
+-- | 計測を出す要素（出すときに作る）
 hud :: Ref.Ref (Maybe D.Element)
 hud = unsafePerformEffect (Ref.new Nothing)
 
+-- | いまの集計
 acc :: Ref.Ref Acc
 acc = unsafePerformEffect (Ref.new (empty 0.0))
 
@@ -60,9 +64,11 @@ flag k = A.elem k params
 bitmapRef :: Ref.Ref Boolean
 bitmapRef = unsafePerformEffect (Ref.new false)
 
+-- | ビットマップ描画を使うか（切り分け用）
 setBitmap :: Boolean -> Effect Unit
 setBitmap = flip Ref.write bitmapRef
 
+-- | ビットマップ描画を使うか（設定か ?bitmap）
 bitmapOn :: Effect Boolean
 bitmapOn = (\r -> r || flag "bitmap") <$> Ref.read bitmapRef
 
@@ -70,6 +76,7 @@ bitmapOn = (\r -> r || flag "bitmap") <$> Ref.read bitmapRef
 shown :: Effect Boolean
 shown = Ref.read shownRef
 
+-- | 計測表示を出しているか
 shownRef :: Ref.Ref Boolean
 shownRef = unsafePerformEffect (Ref.new false)
 

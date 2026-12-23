@@ -18,6 +18,7 @@ foreign import data Timer :: Type
 -- | 端末に保存してあった値（JSON）。読むときは asNumber などで型を確かめる
 type Json = Foreign
 
+-- | 画面上の四角（左・上・幅・高さ）
 type Rect = { left :: Number, top :: Number, width :: Number, height :: Number }
 
 foreign import byId :: String -> Effect Element
@@ -114,17 +115,21 @@ foreign import byIdN :: String -> Effect (Nullable Element)
 storeGet :: String -> Effect (Maybe Json)
 storeGet k = toMaybe <$> storeGetImpl k
 
+-- | JSON の値が数なら取り出す
 asNumber :: Json -> Maybe Number
 asNumber v
   | typeOf v == "number", isFinite (unsafeFromForeign v) = Just (unsafeFromForeign v)
   | otherwise = Nothing
 
+-- | JSON の値が文字なら取り出す
 asString :: Json -> Maybe String
 asString v = if typeOf v == "string" then Just (unsafeFromForeign v) else Nothing
 
+-- | JSON の値が真偽なら取り出す
 asBool :: Json -> Maybe Boolean
 asBool v = if typeOf v == "boolean" then Just (unsafeFromForeign v) else Nothing
 
+-- | JSON の値が配列なら取り出す
 asArray :: Json -> Maybe (Array Json)
 asArray v = if isArray v then Just (unsafeFromForeign v) else Nothing
 

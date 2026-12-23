@@ -30,6 +30,7 @@ type Settings =
   }
 
 
+-- | 対戦の人数の上限
 maxPlayers :: Int
 maxPlayers = 4
 
@@ -44,6 +45,7 @@ type GarbageRule =
   , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
   }
 
+-- | おじゃまの調整の表（画面のスライダーも、保存・読み込みもこの表から作る）
 garbageRules :: Array GarbageRule
 garbageRules =
   [ { key: "garbageDelay", id: "delay", label: "遅れ", aria: "おじゃまの遅れ"
@@ -71,15 +73,19 @@ garbageRules =
 
 -- ===== 端末に保存 =====
 
+-- | 保存してある数を読む（なければ既定値 d）
 getN :: String -> Number -> Effect Number
 getN k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asNumber)
 
+-- | 保存してある整数を読む（なければ既定値）
 getI :: String -> Int -> Effect Int
 getI k d = getN k (toNumber d) <#> \n -> floor (n + 0.5)
 
+-- | 保存してある文字を読む（なければ既定値）
 getS :: String -> String -> Effect String
 getS k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asString)
 
+-- | 保存してある真偽を読む（なければ既定値）
 getB :: String -> Boolean -> Effect Boolean
 getB k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asBool)
 
@@ -114,6 +120,7 @@ loadAIs = do
     Nothing -> d
     Just x -> f x
 
+-- | 保存してあるメニューの設定を全部読む（なかった項目は初期値）
 loadSettings :: Effect Settings
 loadSettings = do
   count <- getI "count" 2
@@ -146,12 +153,15 @@ loadSettings = do
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
   pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30, help }
 
+-- | id の一人用モード（知らない id ならエンドレス）
 modeOf :: String -> S.Mode
 modeOf id = fromMaybe { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "" } (A.find (\m -> m.id == id) S.modes)
 
+-- | モードの目標の初期値
 modeDef :: String -> Int
 modeDef = _.def <<< modeOf
 
+-- | モードの目標の選択肢
 modeTargets :: String -> Array Int
 modeTargets = _.targets <<< modeOf
 
@@ -169,6 +179,7 @@ ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max 5 s.cols, rows: 
 
 -- ===== 小さな道具 =====
 
+-- | id の要素を取る
 el :: String -> Effect D.Element
 el = D.byId
 
@@ -176,18 +187,23 @@ el = D.byId
 jsNum :: Number -> String
 jsNum n = let s = show n in fromMaybe s (Str.stripSuffix (Str.Pattern ".0") s)
 
+-- | 数を CSS の px にする
 px :: Number -> String
 px n = jsNum n <> "px"
 
+-- | 小数2けたの文字
 fixed2 :: Number -> String
 fixed2 = toStringWith (fixed 2)
 
+-- | 配列の i 番目（なければ Nothing）
 idx :: forall a. Array a -> Int -> Maybe a
 idx = A.index
 
+-- | a〜b の整数の並び（b が小さければ空）
 upTo :: Int -> Int -> Array Int
 upTo a b = if b < a then [] else A.range a b
 
+-- | 真偽を属性の文字（"true"／"false"）にする
 attrBool :: Boolean -> String
 attrBool b = if b then "true" else "false"
 
@@ -198,11 +214,14 @@ dataOf e k = D.getData e k <#> \v -> case toMaybe v of
   Just "" -> Nothing
   x -> x
 
+-- | 文字を数にする（読めなければ 0）
 numOf :: String -> Number
 numOf s = fromMaybe 0.0 (N.fromString s)
 
+-- | 文字を整数にする（切り捨て）
 intOf :: String -> Int
 intOf s = floor (numOf s)
 
+-- | 要素から親をさかのぼって、セレクタに合う最初の要素を探す
 closestN :: D.Element -> String -> Effect (Maybe D.Element)
 closestN e sel = toMaybe <$> D.closest e sel

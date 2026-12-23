@@ -62,6 +62,7 @@ type Request =
 -- | feat・rew：ニューラルネットのとき、置いたあとの盤面の特徴とその手の加点（遊びながらの学習に使う）
 type Plan = { r :: Int, x :: Int, s :: Number, feat :: Nullable (Array Number), rew :: Number }
 
+-- | 考えた結果：手（plan）と、HOLD してから置くか
 type Result = { plan :: Nullable Plan, hold :: Boolean }
 
 -- | 5行消しを狙うのは、5マスの棒がこの手数以内に来るときだけ（先読みを深くしても遠い先の棒はあてにしない）

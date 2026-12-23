@@ -45,6 +45,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 
+-- | "#rrggbb" を数にする
 parseHex :: String -> Int
 parseHex hex = fromMaybe 0 (fromStringAs hexadecimal (drop 1 hex))
 
@@ -92,6 +93,7 @@ hslToHex h s l =
   fmod x m = x - m * toNumber (floorInt (x / m))
   floorInt x = let r = round x in if toNumber r > x then r - 1 else r
 
+-- | 色のテーマ：背景・パネル・盤面・文字・弱い文字・強調・ボタン・おじゃま、各ブロックの色
 type Theme =
   { id :: String
   , name :: String
@@ -107,6 +109,7 @@ type Theme =
   , pento :: O.Object String
   }
 
+-- | 色のテーマの表（メニューの選択肢になる）
 themes :: Array Theme
 themes =
   [ mk "soda" "ソーダ" { bg: "#d6f1ff", panel: "#ffffff", board: "#f2faff", ink: "#16324f", dim: "#5b7590", acc: "#ff5d8f", btn: "#bfe6ff", garbage: "#b3c3d3" }
@@ -121,6 +124,7 @@ themes =
       (O.fromHomogeneous { "I": "#4fc3f7", "O": "#ffd166", "T": "#b277ff", "S": "#5fd39b", "Z": "#ff6f91", "J": "#6d7cff", "L": "#ffa26b" })
   ]
 
+-- | テーマを作る：id・名前・基本の色・ブロックごとの色
 mk :: String -> String -> { bg :: String, panel :: String, board :: String, ink :: String, dim :: String, acc :: String, btn :: String, garbage :: String } -> O.Object String -> Theme
 mk id name c blocks =
   { id, name, bg: c.bg, panel: c.panel, board: c.board, ink: c.ink, dim: c.dim, acc: c.acc, btn: c.btn, garbage: c.garbage, blocks, pento: pentoColors id blocks }
@@ -153,8 +157,10 @@ offset = case _ of
 -- | (ctx, x, y, 1マスの大きさ, 色) で1マスを描く
 type Draw = C.Ctx -> Number -> Number -> Number -> String -> Effect Unit
 
+-- | ブロックの見た目：id・名前・1マスを描く関数
 type Skin = { id :: String, name :: String, draw :: Draw }
 
+-- | ブロックの見た目の表
 skins :: Array Skin
 skins =
   [ { id: "gloss", name: "つやつや", draw: gloss }
@@ -164,11 +170,13 @@ skins =
   , { id: "glass", name: "ガラス", draw: glass }
   ]
 
+-- | id から見た目を探す（なければ光沢）
 skinById :: String -> Skin
 skinById id = fromMaybe gl (A.find (\k -> k.id == id) skins)
   where
   gl = { id: "gloss", name: "つやつや", draw: gloss }
 
+-- | 見た目：光沢
 gloss :: Draw
 gloss c x y s col = do
   C.fillStyle c col *> C.fillRect c x y s s
@@ -179,6 +187,7 @@ gloss c x y s col = do
   C.lineWidth c 1.0
   C.strokeRect c (x + 0.5) (y + 0.5) (s - 1.0) (s - 1.0)
 
+-- | 見た目：ベタ塗り（少し濃いふち取りつき）
 flat :: Draw
 flat c x y s col = do
   C.fillStyle c col *> C.fillRect c x y s s
@@ -187,6 +196,7 @@ flat c x y s col = do
   C.lineWidth c w
   C.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
 
+-- | 見た目：レトロ（左上が明るく右下が暗い、立体的な枠）
 retro :: Draw
 retro c x y s col = do
   let b = max 1.0 (s * 0.17)
@@ -205,6 +215,7 @@ retro c x y s col = do
     C.fill c
   pairs pts = A.mapMaybe (\i -> { x: _, y: _ } <$> A.index pts (2 * i) <*> A.index pts (2 * i + 1)) (A.range 0 (A.length pts / 2 - 1))
 
+-- | 見た目：ゼリー
 jelly :: Draw
 jelly c x y s col = do
   g <- C.radialGradient c (x + s * 0.35) (y + s * 0.3) (s * 0.05) (x + s * 0.5) (y + s * 0.5) (s * 0.75)
@@ -217,6 +228,7 @@ jelly c x y s col = do
   C.ellipse c (x + s * 0.32) (y + s * 0.27) (s * 0.13) (s * 0.08) (-0.5)
   C.fill c
 
+-- | 見た目：ガラス
 glass :: Draw
 glass c x y s col = do
   a <- C.getAlpha c
@@ -231,14 +243,18 @@ glass c x y s col = do
   C.lineTo c (x + w) (y + s * 0.55)
   C.fill c
 
+-- | 画面の背景の模様（CSS の background の部品）
 type Background = { id :: String, name :: String, image :: String, size :: String, position :: String }
 
+-- | 色 c を背景色と p% で混ぜた CSS の色
 mix :: String -> Int -> String
 mix c p = "color-mix(in srgb, " <> c <> " " <> show p <> "%, var(--bg))"
 
+-- | 背景の模様を作る（大きさ・位置は既定）
 bg :: String -> String -> String -> Background
 bg id name image = { id, name, image, size: "", position: "" }
 
+-- | 背景の模様の表（色はテーマの CSS 変数から作る）
 backgrounds :: Array Background
 backgrounds =
   [ bg "plain" "無地" "none"
@@ -289,12 +305,15 @@ applyBackground id el scale = do
 pentoColorsRef :: Ref.Ref Boolean
 pentoColorsRef = unsafePerformEffect (Ref.new true)
 
+-- | 5マスのブロックだけに使う見た目（なければ4マスと同じ）
 pentoSkinRef :: Ref.Ref (Maybe Skin)
 pentoSkinRef = unsafePerformEffect (Ref.new Nothing)
 
+-- | 5マスのブロックを別の色にするか
 setPentoColors :: Boolean -> Effect Unit
 setPentoColors on = Ref.write on pentoColorsRef
 
+-- | 5マスのブロックの見た目を決める
 setPentoSkin :: Maybe Skin -> Effect Unit
 setPentoSkin s = Ref.write s pentoSkinRef
 

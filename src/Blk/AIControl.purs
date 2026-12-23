@@ -50,6 +50,7 @@ type AIParams =
   , wHeight :: Number, wLines :: Number, wTetris :: Number, wPenta :: Number, wHoles :: Number, wBump :: Number
   }
 
+-- | 調整項目の種類：スイッチ（Toggle）かスライダー（Slider）
 data ParamKind
   = Slider { min :: Number, max :: Number, step :: Number, unit :: String, get :: AIParams -> Number, set :: Number -> AIParams -> AIParams }
   | Toggle { get :: AIParams -> Boolean, set :: Boolean -> AIParams -> AIParams }
@@ -57,6 +58,7 @@ data ParamKind
 -- | 調整画面の1行。group があれば見出しの下にまとめる
 type Param = { key :: String, label :: String, hint :: String, group :: String, kind :: ParamKind }
 
+-- | スライダーの項目を作る（最小・最大・刻み・単位・説明・見出し・読み書きの関数）
 slider :: String -> String -> Number -> Number -> Number -> String -> String -> String -> (AIParams -> Number) -> (Number -> AIParams -> AIParams) -> Param
 slider key label min max stp unit hint group get set = { key, label, hint, group, kind: Slider { min, max, step: stp, unit, get, set } }
 
@@ -81,6 +83,7 @@ params =
   where
   g = "置き方の好み"
 
+-- | 強さのプリセット：id・名前・設定
 type Preset = { id :: String, name :: String, cfg :: AIParams }
 
 -- | 4行消しの加点は強さごとに変える（先読みのない AI は大きくすると詰まりやすい）
@@ -91,12 +94,14 @@ tetrisBonus = { easy: 0.0, normal: 2.0, hard: 5.0, max: 10.0 }
 pentaBonus :: { easy :: Number, normal :: Number, hard :: Number, max :: Number }
 pentaBonus = { easy: 0.0, normal: 2.0, hard: 6.0, max: 12.0 }
 
+-- | プリセットの土台になる設定
 base :: AIParams
 base =
   { step: 170.0, think: 170.0, noise: 0.15, depth: 0.0, width: 4.0, useHold: true, drop: true, useNet: false
   , wHeight: 0.51, wLines: 0.76, wHoles: 0.36, wBump: 0.18, wTetris: 0.0, wPenta: 0.0
   }
 
+-- | 強さのプリセットの表
 presets :: Array Preset
 presets =
   [ { id: "easy", name: "よわい", cfg: base { step = 230.0, think = 300.0, noise = 1.0, useHold = false, wTetris = tetrisBonus.easy, wPenta = pentaBonus.easy } }
@@ -106,9 +111,11 @@ presets =
   , { id: "neural", name: "ニューラルネット", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 3.0, width = 6.0, useNet = true } }
   ]
 
+-- | id のプリセットの設定（なければ「ふつう」）
 makeConfig :: String -> AIParams
 makeConfig id = fromMaybe base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal } (_.cfg <$> A.find (\p -> p.id == id) presets)
 
+-- | 調整項目 p について、a と b が同じ値か
 sameParam :: AIParams -> AIParams -> Param -> Boolean
 sameParam a b p = case p.kind of
   Slider s -> s.get a == s.get b
@@ -118,6 +125,7 @@ sameParam a b p = case p.kind of
 presetOf :: AIParams -> Maybe String
 presetOf c = _.id <$> A.find (\p -> all (sameParam p.cfg c) params) presets
 
+-- | 設定に当てはまるプリセットの名前（なければ「カスタム」）
 presetName :: AIParams -> String
 presetName c = fromMaybe "カスタム" (presetOf c >>= \id -> _.name <$> A.find (\p -> p.id == id) presets)
 
@@ -161,12 +169,15 @@ newCtl h cfg useWorker = do
     Ref.modify_ (_ { asked = -1 }) st
   pure ctl
 
+-- | AI のワーカーが動いているか
 hasWorker :: Ctl -> Effect Boolean
 hasWorker ctl = isJust <$> Ref.read ctl.worker
 
+-- | ワーカーに問い合わせて返事を待ち始めた時刻
 waitSince :: Ctl -> Effect Number
 waitSince ctl = _.waitSince <$> Ref.read ctl.st
 
+-- | 今のブロックの手を、まだ求めていない・頼んでもいないか（＝新しく頼むべきか。終わったゲームでは false）
 needsPlan :: Ctl -> Effect Boolean
 needsPlan ctl = do
   g <- ctl.h.game
@@ -304,6 +315,7 @@ update ctl dt canThink = do
       step ctl
       slow stepMs
 
+-- | AI のワーカーを止める（残さないため、ゲームの終わりに必ず呼ぶ）
 stop :: Ctl -> Effect Unit
 stop ctl = do
   Ref.read ctl.worker >>= for_ <@> terminate

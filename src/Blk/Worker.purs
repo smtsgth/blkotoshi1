@@ -10,5 +10,6 @@ import Effect (Effect)
 foreign import onAsk :: (Int -> AI.Request -> Effect Unit) -> Effect Unit
 foreign import answer :: Int -> AI.Result -> Effect Unit
 
+-- | ワーカーの入口：問い合わせ（盤面）を受けて AI に考えさせ、答えを返す
 main :: Effect Unit
 main = onAsk \id req -> AI.decide req >>= answer id

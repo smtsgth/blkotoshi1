@@ -47,81 +47,106 @@ foreign import clearIntervalImpl :: EffectFn1 Timer Unit
 -- | 32ビットの掛け算（Math.imul）
 foreign import imul :: Int -> Int -> Int
 
+-- | Web Audio を作る（使えなければ null）
 newContext :: Effect (Nullable Ctx)
 newContext = newContextImpl
 
+-- | Web Audio の状態（running・suspended など）
 state :: Ctx -> Effect String
 state = runEffectFn1 stateImpl
 
+-- | Web Audio の現在時刻（秒）
 now :: Ctx -> Effect Number
 now = runEffectFn1 nowImpl
 
+-- | 音を再開する
 resume :: Ctx -> Effect Unit
 resume = runEffectFn1 resumeImpl
 
+-- | 音を止める
 suspend :: Ctx -> Effect Unit
 suspend = runEffectFn1 suspendImpl
 
+-- | 音が大きくなりすぎないようにする部品を作る
 compressor :: Ctx -> Effect Node
 compressor = runEffectFn1 compressorImpl
 
+-- | 音量の部品を作る
 gain :: Ctx -> Effect Node
 gain = runEffectFn1 gainImpl
 
+-- | 発振器（波の形 typ）を作る
 osc :: Ctx -> String -> Effect Node
 osc = runEffectFn2 oscImpl
 
+-- | フィルター（種類・周波数・Q）を作る
 filter :: Ctx -> String -> Number -> Number -> Effect Node
 filter = runEffectFn4 filterImpl
 
+-- | 音のデータ（バッファ）を鳴らす部品を作る
 source :: Ctx -> Buffer -> Effect Node
 source = runEffectFn2 sourceImpl
 
+-- | 残響の部品（バッファ＝反響の形）を作る
 convolver :: Ctx -> Buffer -> Effect Node
 convolver = runEffectFn2 convolverImpl
 
+-- | 部品をつなぐ（a から b へ）
 connect :: Node -> Node -> Effect Unit
 connect = runEffectFn2 connectImpl
 
+-- | 値をすぐ設定する
 setValue :: Param -> Number -> Effect Unit
 setValue = runEffectFn2 setValueImpl
 
+-- | 指定した時刻に値を設定する
 setAt :: Param -> Number -> Number -> Effect Unit
 setAt = runEffectFn3 setAtImpl
 
+-- | 指定した時刻までに、直線的に値を変える
 linearTo :: Param -> Number -> Number -> Effect Unit
 linearTo = runEffectFn3 linearToImpl
 
+-- | 指定した時刻までに、指数的に値を変える
 expTo :: Param -> Number -> Number -> Effect Unit
 expTo = runEffectFn3 expToImpl
 
+-- | 指定した時刻から、目標の値へなめらかに近づける（最後の数は近づく速さ）
 targetAt :: Param -> Number -> Number -> Number -> Effect Unit
 targetAt = runEffectFn4 targetAtImpl
 
+-- | 指定した時刻に鳴らし始め、止める
 startStop :: Node -> Number -> Number -> Effect Unit
 startStop = runEffectFn3 startStopImpl
 
+-- | 残響用の反響の形を作る（長さ：秒）
 impulse :: Ctx -> Number -> Effect Buffer
 impulse = runEffectFn2 impulseImpl
 
+-- | ノイズのバッファを作る
 newNoise :: Ctx -> Effect Buffer
 newNoise = runEffectFn1 noiseImpl
 
+-- | 一定の間隔(ms)で処理を行う（BGM の拍用）
 setInterval :: Int -> Effect Unit -> Effect Timer
 setInterval = runEffectFn2 setIntervalImpl
 
+-- | setInterval を止める
 clearInterval :: Timer -> Effect Unit
 clearInterval = runEffectFn1 clearIntervalImpl
 
 -- | 鳴らす先。sfx は効果音の流れ（やわらかさが効く）
 type Bus = { node :: Node, sfx :: Boolean }
 
+-- | 音の配線の全体：本線・残響・効果音とBGMそれぞれの通り道と残響への送り・ノイズの素
 type Graph =
   { ac :: Ctx, out :: Node, verb :: Node, sfxBus :: Bus, sfxSend :: Node, bgmBus :: Bus, bgmSend :: Node, noiseBuf :: Buffer }
 
+-- | MIDI の音の番号を周波数(Hz)にする
 mtof :: Number -> Number
 mtof m = 440.0 * pow 2.0 ((m - 69.0) / 12.0)
 
+-- | mtof の整数版
 mtofI :: Int -> Number
 mtofI = mtof <<< toNumber
 
@@ -132,6 +157,7 @@ type ToneOpts =
   { f :: Number, t :: Number, dur :: Number, typ :: String, gain :: Number, attack :: Number, decay :: Number
   , release :: Number, cutoff :: Number, glide :: Number, detune :: Number }
 
+-- | 音の既定値（これを書き換えて使う）
 tone0 :: ToneOpts
 tone0 = { f: 440.0, t: 0.0, dur: 0.2, typ: "sine", gain: 0.2, attack: 0.008, decay: 0.0, release: 0.15, cutoff: 3000.0, glide: 0.0, detune: 0.0 }
 
@@ -142,6 +168,7 @@ type Kit = { g :: Graph, soft :: Number, inst :: String }
 sfxShort :: Number
 sfxShort = 0.65
 
+-- | 音を1つ鳴らす：発振器→フィルター→音量の変化（立ち上がり・減衰・余韻）→通り道
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b oRaw = do
   let
@@ -175,11 +202,14 @@ tone kit b oRaw = do
   connect g b.node
   startStop o1 o.t (o.t + o.attack + (if o.decay > 0.0 then o.decay * 6.0 else o.dur + o.release) + 0.05)
 
+-- | ノイズ1つの設定：開始時刻・長さ・音量・周波数・フィルターの種類
 type NoiseOpts = { t :: Number, dur :: Number, gain :: Number, freq :: Number, typ :: String }
 
+-- | ノイズの既定値
 noise0 :: NoiseOpts
 noise0 = { t: 0.0, dur: 0.1, gain: 0.05, freq: 800.0, typ: "lowpass" }
 
+-- | ノイズを1つ鳴らす（打楽器や風の音に使う）
 noise :: Kit -> Bus -> NoiseOpts -> Effect Unit
 noise kit b o = do
   let
@@ -199,6 +229,7 @@ noise kit b o = do
 -- | 効果音の音色（メニューの「効果音の音色」。bell は今までの音）
 type Inst = { id :: String, name :: String }
 
+-- | 音色の表（note で選ぶ。鐘・木琴・マリンバなど、倍音と減衰の組み合わせ）
 instruments :: Array Inst
 instruments =
   [ { id: "bell", name: "ベル" }, { id: "xylo", name: "木琴" }, { id: "marimba", name: "マリンバ" }
@@ -257,6 +288,7 @@ bell kit b m t amp decay = do
     tone kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
     tone kit b tone0 { f = mtof m * 2.0, t = t, gain = amp * 0.18 * (1.0 - 0.8 * k), decay = decay * 0.5 }
 
+-- | 音の並び（notes）を、gap の間隔で順に鳴らす
 arp :: Kit -> Array Int -> Number -> Number -> Number -> Number -> Effect Unit
 arp kit notes t gap amp decay =
   forWithIndex_ notes \i m -> bell kit kit.g.sfxBus (toNumber m) (t + toNumber i * gap * sfxShort) amp decay

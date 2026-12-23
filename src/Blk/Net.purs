@@ -45,6 +45,7 @@ import Effect.Unsafe (unsafePerformEffect)
 import Blk.Bits (Env)
 import Blk.Shapes (types)
 
+-- | 重み全部を1本にした配列
 type Weights = Array Number
 
 foreign import getN :: Fn2 (Array Number) Int Number
@@ -57,12 +58,15 @@ foreign import newN :: Int -> Array Number
 nBoard :: Int
 nBoard = 17
 
+-- | 入力の数（盤面の特徴＋次のブロック＋HOLD のブロック）
 nIn :: Int
 nIn = nBoard + 2 * A.length types
 
+-- | 1つ目の隠れ層の数
 nH1 :: Int
 nH1 = 48
 
+-- | 2つ目の隠れ層の数
 nH2 :: Int
 nH2 = 24
 
@@ -70,15 +74,19 @@ nH2 = 24
 oB1 :: Int
 oB1 = nH1 * nIn
 
+-- | 重み配列の中の、2層目の重みの始まり
 oW2 :: Int
 oW2 = oB1 + nH1
 
+-- | 2層目の偏りの始まり
 oB2 :: Int
 oB2 = oW2 + nH2 * nH1
 
+-- | 出力の重みの始まり
 oW3 :: Int
 oW3 = oB2 + nH2
 
+-- | 出力の偏りの位置
 oB3 :: Int
 oB3 = oW3 + nH2
 
@@ -102,6 +110,7 @@ attackWeight = 0.15
 lineRewards :: Array Number
 lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
+-- | ライン n 行消したときの報酬（学習用）
 lineReward :: Int -> Number
 lineReward n = fromMaybe 0.0 (A.index lineRewards (min n 5))
 
@@ -190,9 +199,11 @@ fresh = do
 shared :: Ref.Ref Weights
 shared = unsafePerformEffect (Ref.new (newN nW))
 
+-- | いま使っている重み
 current :: Effect Weights
 current = Ref.read shared
 
+-- | ネットの形（入力 i・隠れ a・b）
 type Shape = { i :: Int, a :: Int, b :: Int }
 
 -- | 今の形
@@ -203,6 +214,7 @@ curShape = { i: nIn, a: nH1, b: nH2 }
 legacyShapes :: Array Shape
 legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: nBoard, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
 
+-- | 形から重みの数を出す
 weightsFor :: Shape -> Int
 weightsFor s = s.a * s.i + s.a + s.b * s.a + s.b + s.b + 1
 
@@ -234,6 +246,7 @@ replace w0 = case upgrade w0 of
     Ref.write (A.mapWithIndex (\_ x -> if x == x && abs x < 1.0e6 then x else 0.0) w) shared
     pure true
 
+-- | 重みを写し取る（元と別の配列にする）
 copyOf :: Weights -> Weights
 copyOf = A.mapWithIndex (\_ x -> x)
 

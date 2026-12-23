@@ -54,6 +54,7 @@ pieceSets =
   , { id: "pento", name: "5マスだけ" }
   ]
 
+-- | ブロックの種類の名前
 pieceSetName :: String -> String
 pieceSetName id = fromMaybe "" (_.name <$> A.find (\p -> p.id == id) pieceSets)
 
@@ -64,6 +65,7 @@ type Size = { cols :: Int, rows :: Int }
 sizeLimits :: { cols :: Array Int, rows :: Array Int }
 sizeLimits = { cols: [ 4, 16 ], rows: [ 8, 40 ] }
 
+-- | 盤面の大きさを範囲内（幅4〜16・高さ8〜40）にする
 clampSize :: Int -> Int -> Size
 clampSize c r = { cols: max 4 (min 16 c), rows: max 8 (min 40 r) }
 
@@ -83,6 +85,7 @@ type Cfg =
   , pentoRatio :: Number
   }
 
+-- | 動かしているブロック：種類・マス・位置・回転の向き
 type Piece = { kind :: String, cells :: Array Pt, x :: Int, y :: Int, rot :: Int }
 
 -- | まだせり上がっていないおじゃま（at: せり上がれる時刻）
@@ -159,6 +162,7 @@ garbageMark = "G"
 queueLen :: Int
 queueLen = 33
 
+-- | 配列の i 番目（範囲外は d）
 at :: forall a. a -> Array a -> Int -> a
 at d xs i = fromMaybe d (A.index xs i)
 
@@ -180,6 +184,7 @@ randInt n s =
   in
     { v: max 0 (min (n - 1) (floor (r * toNumber n))), seed: s' }
 
+-- | 乱数の種で配列を並べ替える（Fisher-Yates）。次の種も返す
 shuffle :: forall a. Array a -> Int -> { xs :: Array a, seed :: Int }
 shuffle xs0 seed0 = go (A.length xs0 - 1) xs0 seed0
   where
@@ -375,6 +380,7 @@ hardDrop g
 pending :: Game -> Int
 pending g = sum (map _.n g.incoming)
 
+-- | せり上がれる時刻になったおじゃまの合計段数
 pendingReady :: Game -> Int
 pendingReady g = sum (map (\x -> if x.at <= g.clock then x.n else 0) g.incoming)
 

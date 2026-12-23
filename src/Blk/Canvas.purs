@@ -67,105 +67,139 @@ foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx 
 fillStyle :: Ctx -> String -> Effect Unit
 fillStyle = runEffectFn2 fillStyleImpl
 
+-- | グラデーションで塗る色にする
 fillGradient :: Ctx -> Gradient -> Effect Unit
 fillGradient = runEffectFn2 fillGradientImpl
 
+-- | 線の色にする
 strokeStyle :: Ctx -> String -> Effect Unit
 strokeStyle = runEffectFn2 strokeStyleImpl
 
+-- | 線の太さにする
 lineWidth :: Ctx -> Number -> Effect Unit
 lineWidth = runEffectFn2 lineWidthImpl
 
+-- | 線の角の形（round など）にする
 lineJoin :: Ctx -> String -> Effect Unit
 lineJoin = runEffectFn2 lineJoinImpl
 
+-- | 透明度（0〜1）にする
 alpha :: Ctx -> Number -> Effect Unit
 alpha = runEffectFn2 alphaImpl
 
+-- | いまの透明度を読む
 getAlpha :: Ctx -> Effect Number
 getAlpha = runEffectFn1 getAlphaImpl
 
+-- | 四角を塗る（x y 幅 高さ）
 fillRect :: Ctx -> Number -> Number -> Number -> Number -> Effect Unit
 fillRect = runEffectFn5 fillRectImpl
 
+-- | 四角の枠線を描く
 strokeRect :: Ctx -> Number -> Number -> Number -> Number -> Effect Unit
 strokeRect = runEffectFn5 strokeRectImpl
 
+-- | 四角の範囲を消す
 clearRect :: Ctx -> Number -> Number -> Number -> Number -> Effect Unit
 clearRect = runEffectFn5 clearRectImpl
 
+-- | 新しい経路を始める
 beginPath :: Ctx -> Effect Unit
 beginPath = runEffectFn1 beginPathImpl
 
+-- | 経路のペンを移す
 moveTo :: Ctx -> Number -> Number -> Effect Unit
 moveTo = runEffectFn3 moveToImpl
 
+-- | 経路を直線でのばす
 lineTo :: Ctx -> Number -> Number -> Effect Unit
 lineTo = runEffectFn3 lineToImpl
 
+-- | 経路を2次曲線でのばす
 quadTo :: Ctx -> Number -> Number -> Number -> Number -> Effect Unit
 quadTo = runEffectFn5 quadImpl
 
+-- | 円の経路を作る（中心・半径）
 circle :: Ctx -> Number -> Number -> Number -> Effect Unit
 circle = runEffectFn4 arcImpl
 
+-- | だ円の経路を作る（中心・半径2つ・傾き）
 ellipse :: Ctx -> Number -> Number -> Number -> Number -> Number -> Effect Unit
 ellipse = runEffectFn6 ellipseImpl
 
+-- | 角丸の四角の経路を作る
 roundRect :: Ctx -> Number -> Number -> Number -> Number -> Number -> Effect Unit
 roundRect = runEffectFn6 roundRectImpl
 
+-- | 経路を塗る
 fill :: Ctx -> Effect Unit
 fill = runEffectFn1 fillImpl
 
+-- | 経路の線を描く
 stroke :: Ctx -> Effect Unit
 stroke = runEffectFn1 strokeImpl
 
+-- | 描き方の設定を保存する
 save :: Ctx -> Effect Unit
 save = runEffectFn1 saveImpl
 
+-- | 保存した描き方の設定に戻す
 restore :: Ctx -> Effect Unit
 restore = runEffectFn1 restoreImpl
 
+-- | 原点を動かす
 translate :: Ctx -> Number -> Number -> Effect Unit
 translate = runEffectFn3 translateImpl
 
+-- | 拡大・縮小する
 scale :: Ctx -> Number -> Number -> Effect Unit
 scale = runEffectFn3 scaleImpl
 
+-- | 回転する（ラジアン）
 rotate :: Ctx -> Number -> Effect Unit
 rotate = runEffectFn2 rotateImpl
 
+-- | 絵（作り置き）を指定の大きさで写す
 drawImage :: Ctx -> Image -> Number -> Number -> Number -> Number -> Effect Unit
 drawImage = runEffectFn6 drawImageImpl
 
+-- | 円形のグラデーションを作る
 radialGradient :: Ctx -> Number -> Number -> Number -> Number -> Number -> Number -> Effect Gradient
 radialGradient = runEffectFn7 radialImpl
 
+-- | 直線のグラデーションを作る
 linearGradient :: Ctx -> Number -> Number -> Number -> Number -> Effect Gradient
 linearGradient = runEffectFn5 linearImpl
 
+-- | グラデーションの色の位置を足す（0〜1）
 addStop :: Gradient -> Number -> String -> Effect Unit
 addStop = runEffectFn3 addStopImpl
 
+-- | 文字の書体・大きさにする
 font :: Ctx -> String -> Effect Unit
 font = runEffectFn2 fontImpl
 
+-- | 文字の幅を測る
 measure :: Ctx -> String -> Effect Number
 measure = runEffectFn2 measureImpl
 
+-- | 文字を塗って描く
 fillText :: Ctx -> String -> Number -> Number -> Effect Unit
 fillText = runEffectFn4 fillTextImpl
 
+-- | 文字の縁取りを描く
 strokeText :: Ctx -> String -> Number -> Number -> Effect Unit
 strokeText = runEffectFn4 strokeTextImpl
 
+-- | 文字の左右の基準にする
 textAlign :: Ctx -> String -> Effect Unit
 textAlign = runEffectFn2 textAlignImpl
 
+-- | 文字の上下の基準にする
 textBaseline :: Ctx -> String -> Effect Unit
 textBaseline = runEffectFn2 textBaselineImpl
 
+-- | キャンバスを画素の倍率に合わせた大きさにして、描く道具を返す
 sizeCanvas :: Canvas -> Number -> Number -> Effect Ctx
 sizeCanvas cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h false
 
@@ -174,6 +208,7 @@ sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
 sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 
 
+-- | 作り置き用の見えないキャンバスを作る
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
 
@@ -183,6 +218,7 @@ roundedFont px = "800 " <> show px <> "px \"M PLUS Rounded 1c\", system-ui, sans
 
 foreign import lineCapImpl :: EffectFn2 Ctx String Unit
 
+-- | 線の端の形にする
 lineCap :: Ctx -> String -> Effect Unit
 lineCap = runEffectFn2 lineCapImpl
 

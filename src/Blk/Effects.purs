@@ -60,6 +60,7 @@ fxOptions =
   , { key: "vibe", label: "スマホの振動" }
   ]
 
+-- | 演出の設定 o から、k の項目（flash・particles・shake・text・vibe）のオン・オフを読む
 getOpt :: String -> FxOpts -> Boolean
 getOpt k o = case k of
   "flash" -> o.flash
@@ -69,6 +70,7 @@ getOpt k o = case k of
   "vibe" -> o.vibe
   _ -> false
 
+-- | 演出の設定 o の k の項目を v にした新しい設定を返す
 setOpt :: String -> Boolean -> FxOpts -> FxOpts
 setOpt k v o = case k of
   "flash" -> o { flash = v }
@@ -95,6 +97,7 @@ type Tier =
   , dots :: Int, speed :: Number, stars :: Int, confetti :: Int, glow :: Number, shake :: Number
   }
 
+-- | 消した行数ごとの演出の強さの表（添字＝行数-1。4行以上は最後の段）
 tiers :: Array Tier
 tiers =
   [ { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
@@ -111,6 +114,7 @@ gravity = 26.0
 maxItems :: Int
 maxItems = 700
 
+-- | 演出の部品の種類：置いた光・行の光・光の帯・輪・全体の光・粒・きらめき・紙吹雪・文字
 data Kind
   = Land (Array Pt)
   | RowFlash (Array Int) Tier
@@ -122,12 +126,16 @@ data Kind
   | Conf { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number }
   | Text { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number }
 
+-- | 演出1つ分。t：経過時間、life：寿命、k：種類。t が life に達したら消える
 type Item = { t :: Number, life :: Number, k :: Kind }
 
+-- | 演出の状態：いま出ているもの（items）と、画面のゆれの残り時間・強さ
 type State = { items :: Array Item, shakeT :: Number, shakeMag :: Number }
 
+-- | 盤面1つぶんの演出の入れ物。opts：設定、st：状態、callout：消した行数・連続を知らせる先
 type Fx = { opts :: Ref.Ref FxOpts, st :: Ref.Ref State, callout :: Ref.Ref (Int -> Int -> Effect Unit) }
 
+-- | 空の演出の入れ物を作る
 newFx :: Ref.Ref FxOpts -> Effect Fx
 newFx opts = do
   st <- Ref.new { items: [], shakeT: 0.0, shakeMag: 0.0 }
@@ -138,12 +146,15 @@ newFx opts = do
 setOnCallout :: Fx -> (Int -> Int -> Effect Unit) -> Effect Unit
 setOnCallout fx f = Ref.write f fx.callout
 
+-- | 演出を1つ足す
 push :: Fx -> Item -> Effect Unit
 push fx it = Ref.modify_ (\s -> s { items = A.snoc s.items it }) fx.st
 
+-- | 経過0の演出を作る
 item :: Number -> Kind -> Item
 item life k = { t: 0.0, life, k }
 
+-- | 配列からランダムに1つ選ぶ（空なら d）
 pick :: forall a. a -> Array a -> Effect a
 pick d xs = do
   u <- random
@@ -153,6 +164,7 @@ pick d xs = do
 upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n
 
+-- | 0〜1 の乱数
 rnd :: Effect Number
 rnd = random
 
@@ -404,8 +416,10 @@ draw fx c cell theme colsI rowsI = do
 -- ===== 文字の絵の作り置き =====
 -- 縁取りした文字は描くのが重い（とくに Firefox）ので、同じ文字・大きさ・色は1回だけ描いて、あとは写す
 
+-- | 作り置きした文字の絵と、その大きさ
 type TextSprite = { img :: C.Image, w :: Number, h :: Number }
 
+-- | 作り置きした文字の絵の入れ物（鍵＝文字・大きさ・色・画素倍率）
 textSprites :: Ref.Ref (O.Object TextSprite)
 textSprites = unsafePerformEffect (Ref.new O.empty)
 
@@ -417,6 +431,7 @@ measurer = unsafePerformEffect (Ref.new Nothing)
 clearTextCache :: Effect Unit
 clearTextCache = Ref.write O.empty textSprites
 
+-- | 文字の絵を返す（あれば使い回し、なければ縁取りして描いて作り置き）
 textSprite :: String -> Number -> String -> Effect TextSprite
 textSprite text px color = do
   d <- C.pixelRatio

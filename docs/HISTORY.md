@@ -264,3 +264,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 ## Menu.purs・Stats.purs・Input.purs に注釈を足した
 - `Menu.purs`：テーマの反映、メニュー・AI 調整画面を表から作ること、おじゃま設定の部品など。`Stats.purs`：成績のデータの形と、一人用のベストの決め方。`Input.purs`：ボタン・タッチ・キーボードの結びつけ方（くり返しの間隔、スワイプの判定）。
 - 動きは変えていない。
+
+## 残りのファイルにも注釈を足した
+- Effects・Render・Look・AIControl・Sound・Audio・AttackFx・Settings・Canvas・Dom・Perf・Worker・TrainWorker・NetFile・Shapes・Net・Train・AI・Bits・Engine で、注釈のなかった定義・型に1行の説明を足した。動きは変えていない。
