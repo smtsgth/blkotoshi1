@@ -13,7 +13,7 @@
 
 ## PureScript
 
-- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口の2行だけ（`js/main.js` が `Blk.Main` の、`js/aiworker.js` が `Blk.Worker` の `main` を呼ぶ）。
+- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口だけ（`js/main.js` が `Blk.Main` の、`js/aiworker.js` が `Blk.Worker` の、`js/trainworker.js` が `Blk.TrainWorker` の `main` を呼ぶ）。
 - ブラウザの機能（DOM・Canvas・Web Audio・Worker・localStorage）は、`*.js` の薄い橋渡し（FFI）から使う。橋渡しには判断を書かず、中身は PureScript に書く。
 
 ## ビルドと確認
@@ -33,7 +33,7 @@
 |---|---|
 | `index.html` | ページの骨組み（対戦画面の上に操作説明バー `#helpBar`。メニューの「操作説明を対戦画面に出す」で有／無、保存は `blk-help`。キー表示は PC（hover:hover）のときだけ） |
 | `css/style.css` | 見た目 |
-| `js/main.js` / `js/aiworker.js` | 入口（中身は PureScript）。ワーカーは AI を別処理で考えさせる |
+| `js/main.js` / `js/aiworker.js` / `js/trainworker.js` | 入口（中身は PureScript）。`aiworker` は AI を別処理で考えさせ、`trainworker` はニューラルネットの学習を別処理で行う |
 | `src/Blk/Main.purs` | ゲームの進行（1手の処理・AI への指示・攻撃・順位・決着）と、起動（ボタンやキーの結びつけ、画面の高さ）。おじゃまの調整は `garbageRules` の表から作る |
 | `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト、拡大表示、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
 | `src/Blk/Menu.purs` | メニュー：テーマの反映、メニューの表示、AI の調整画面、音、おじゃまの設定（表示と値の保存。ボタンの結びつけは Main の起動で行う） |
@@ -48,7 +48,7 @@
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定 |
 | `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる。複数本を並べて学習する |
-| `src/Blk/Learn.purs`（＋`Learn.js`） | メニューの「ニューラルCPUの学習」（遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
+| `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
 | `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |

@@ -1,6 +1,6 @@
 # ブロック落とし
 
-スマホのブラウザで遊べる、落ちものパズルゲームです。HTML・CSS・JavaScript だけで動き、インストールは要りません。
+スマホのブラウザで遊べる、落ちものパズルゲームです。ブラウザだけで動き、遊ぶためのインストールは要りません。
 
 ## できること
 
@@ -36,8 +36,8 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `css/style.css` | 見た目 |
 | `src/Blk/*.purs` | 中身のすべて：ルール・AI・描画・演出・音・成績・入力・メニュー（PureScript） |
 | `src/Blk/*.js` | ブラウザの機能を PureScript から使うための薄い橋渡し |
-| `js/main.js` / `js/aiworker.js` | 入口（PureScript を呼ぶだけ） |
+| `js/main.js` / `js/aiworker.js` / `js/trainworker.js` | 入口（PureScript を呼ぶだけ） |
 | `dist/` | ビルドしたもの（ページが読み込む） |
-| `tools/aisim.mjs` | AI を Node で動かす確かめ用 |
+| `tools/*.mjs` | AI・ニューラルネットを Node で動かす確かめ用と学習用（`aisim`・`arena`・`survive`・`speed`・`train`・`mkinit`・`netfile`） |
 
 外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。

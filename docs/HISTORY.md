@@ -291,3 +291,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（CSS・HTML）
 - CSS の古くなったコメント4か所を直した：`themes.js`・`main.js` と書いていた所を実際の置き場（`Look.purs` の `themes`、`Main.purs` の `applyAppHeight`、`Screen.purs` の `layout`）に、学習が別画面になったので折りたたみの説明から「学習」を外した。HTML のコメントは合っていた。
+
+## 注釈の確認（ドキュメント）
+- `CLAUDE.md` と `README.md` を、コード・`tools/` のコメントと突き合わせた。直したのは、`js/` の入口が3つ（`trainworker.js` を足した）、学習が別画面になったこと、README の「HTML・CSS・JavaScript だけ」の言い方と `tools/` の一覧。機能の数（先読み0〜32、HOLD 0〜5、NEXT 0〜6、18種、22種、5曲など）と `tools/` の使い方の説明は合っていた。
