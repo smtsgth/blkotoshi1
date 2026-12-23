@@ -39,11 +39,20 @@ import Foreign.Object as O
 import Blk.Shapes (Pt, cellsOf, rotateCells, types)
 
 -- ===== ビット盤面 =====
+-- 盤面は「行の配列」で、1行は整数1つ。x 列目のマスが埋まっていれば、下から x 番目のビットが 1。
+-- 例）幅10の行 0b0000000101 は、0列目と2列目だけ埋まっている。配列の添字 0 が盤面のいちばん上の行。
+-- 行を整数にすると、「そろったか」は full（全ビット1）との比較1回、「重なるか」は AND 1回で調べられる
+
+-- | ブロックを1つの向きで見た形。
+-- |  r：回した回数、minX／maxX：左右にずらせる範囲（形が盤面からはみ出さない x の最小・最大）、
+-- |  dys：形が占める行の相対位置（上から 0,1,2…）、masks：その行ごとの埋まりマス（x=0 を基準にしたビット）
 type Form = { r :: Int, minX :: Int, maxX :: Int, dys :: Array Int, masks :: Array Int }
 
+-- | 盤面の大きさごとに1度だけ作る表。
+-- |  full：1行が全部埋まった値、colBits：各列のビット（1 `shl` x）、forms：ブロックの種類ごとの、向きごとの Form
 type Env = { cols :: Int, rows :: Int, full :: Int, colBits :: Array Int, forms :: O.Object (Array Form) }
 
--- | 盤面の大きさに合わせて、形の表を作る
+-- | 盤面の大きさに合わせて、形の表を作る（AI が使う。回しても同じ向きも別の置き方として数える）
 mkEnv :: Int -> Int -> Env
 mkEnv = mkEnvWith false
 
@@ -73,6 +82,7 @@ mkEnvWith dedup cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map
       ys = map _.y cells
       y0 = fromMaybe 0 (minimum ys)
       y1 = fromMaybe 0 (maximum ys)
+      -- 形の上端〜下端の各行（dys）と、その行で埋まる列のビット（masks）を作る。minX は x=0 基準にするため左端を引いた値
       dys = A.range y0 y1
       masks = map (\dy -> foldl (\m c -> if c.y == dy then m .|. (1 `shl` c.x) else m) 0 cells) dys
     in
@@ -82,13 +92,17 @@ mkEnvWith dedup cols rows = { cols, rows, full: (1 `shl` cols) - 1, colBits: map
 toBits :: Array (Array String) -> Array Int
 toBits = map (\row -> A.foldr (\c m -> (m `shl` 1) .|. (if c == "" then 0 else 1)) 0 row)
 
+-- | ビットを x 列ぶん右（正）か左（負）へずらす。形のビット（x=0 基準）を、置く位置 x に合わせるのに使う
 shifted :: Fn2 Int Int Int
 shifted = mkFn2 \m x -> if x >= 0 then m `shl` x else m `shr` (-x)
 
 -- 範囲内と分かっているところで使う（配列をそのまま読む）
 foreign import ix :: Fn2 (Array Int) Int Int
 
--- 落とす・書き込む・行を消す、の数の計算のループ（Bits.js）
+-- 落とす・書き込む・行を消す、の数の計算のループ（Bits.js）。判断は持たず、数の計算だけ
+--  fallImpl：形が当たるまで1段ずつ落として、止まった y を返す（引数：行数・盤面・dys・masks・x・調べ始める y）
+--  placeImpl：止まった位置に形を書き込んだ新しい盤面を返す
+--  clearImpl：そろった行を消して、上に空き行を足した盤面を返す
 foreign import fallImpl :: Fn6 Int (Array Int) (Array Int) (Array Int) Int Int Int
 foreign import placeImpl :: Fn5 (Array Int) (Array Int) (Array Int) Int Int (Array Int)
 foreign import clearImpl :: Fn2 (Array Int) Int (Array Int)
@@ -97,7 +111,7 @@ foreign import clearImpl :: Fn2 (Array Int) Int (Array Int)
 -- よく呼ぶ処理は、ループを関数の外に出し（呼ぶたびに関数を作らないように）、
 -- 引数をまとめて渡す形（FnN）にしている。考えている中身は JavaScript 版と同じ
 
--- 形の i 段目以降が、盤面と重なるか、底を抜けるか
+-- 形を (x, y) に置いたとき、形の i 段目以降が盤面と重なるか、底を抜けるか（形の上から順に調べる）
 hitsFrom :: Int -> Array Int -> Form -> Int -> Int -> Int -> Boolean
 hitsFrom rows b form x y i
   | i >= A.length form.dys = false
@@ -109,6 +123,7 @@ hitsFrom rows b form x y i
         else if py >= 0 && (runFn2 ix b py .&. runFn2 shifted (runFn2 ix form.masks i) x) /= 0 then true
         else hitsFrom rows b form x y (i + 1)
 
+-- | 形を (x, y) に置くと盤面と重なる（または底を抜ける）か
 hits :: Fn5 Env (Array Int) Form Int Int Boolean
 hits = mkFn5 \env b form x y -> hitsFrom env.rows b form x y 0
 
@@ -119,7 +134,9 @@ topFrom rows b y = if y >= rows || runFn2 ix b y /= 0 then y else topFrom rows b
 topRow :: Env -> Array Int -> Int
 topRow env b = topFrom env.rows b 0
 
--- | 置いて、そろった行を消した盤面を返す（はみ出すなら Nothing）
+-- | 形を x 列に上から落として置き、そろった行を消した盤面と、消した行数を返す。
+-- | 置けない（出てくる位置で重なる・盤面の上にはみ出す）なら Nothing。
+-- | top は積まれた山のいちばん上の行。山が低いと出現位置で重なることはないので、判定は top が小さいときだけ行う
 dropAt :: Fn5 Env (Array Int) Form Int Int (Maybe { b :: Array Int, cleared :: Int })
 dropAt = mkFn5 \env b form x top ->
   if top <= 5 && runFn5 hits env b form x 0 then Nothing
@@ -139,9 +156,11 @@ dropAt = mkFn5 \env b form x top ->
             , cleared
             }
 
+-- そろっている行（full と等しい行）の数
 countFull :: Int -> Array Int -> Int -> Int -> Int
 countFull full b i k = if i >= A.length b then k else countFull full b (i + 1) (if runFn2 ix b i == full then k + 1 else k)
 
+-- 立っているビットの数（m .&. (m-1) は、いちばん下の1を消す）
 bitCountFrom :: Int -> Int -> Int
 bitCountFrom m n = if m == 0 then n else bitCountFrom (m .&. (m - 1)) (n + 1)
 
@@ -159,12 +178,15 @@ holesFrom rows full b y covered n =
     in
       holesFrom rows full b (y + 1) (covered .|. row) (n + bitCountFrom ((complement row) .&. covered .&. full) 0)
 
+-- 高さの合計
 sumFrom :: Array Int -> Int -> Int -> Int
 sumFrom h x t = if x >= A.length h then t else sumFrom h (x + 1) (t + runFn2 ix h x)
 
+-- でこぼこ：隣り合う列の高さの差の合計（x=1 から数える）
 bumpFrom :: Array Int -> Int -> Int -> Int
 bumpFrom h x t = if x >= A.length h then t else bumpFrom h (x + 1) (t + abs (runFn2 ix h x - runFn2 ix h (x - 1)))
 
+-- いちばん高い列の高さ
 maxFrom :: Array Int -> Int -> Int -> Int
 maxFrom h x m = if x >= A.length h then m else maxFrom h (x + 1) (if runFn2 ix h x > m then runFn2 ix h x else m)
 
@@ -183,8 +205,10 @@ wellFrom rows h x well wx =
       in
         if d > well then wellFrom rows h (x + 1) d x else wellFrom rows h (x + 1) well wx
 
+-- | 1つの置き方：r＝回した回数、x＝左端の列、b＝置いて行を消したあとの盤面、cleared＝消した行数
 type Place = { r :: Int, x :: Int, b :: Array Int, cleared :: Int }
 
+-- | そのブロックを置けるすべての場所（向き×列）を試して、結果の盤面を返す
 placements :: Env -> Array Int -> String -> Array Place
 placements env b t =
   let

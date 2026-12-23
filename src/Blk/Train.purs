@@ -46,8 +46,11 @@ defaultConfig =
   , selfGarbage: 0, selfGarbageLines: 1, useHold: true
   }
 
+-- | 待機中のおじゃま：n＝段数、age＝何手待ったか（delay 手たつとせり上がれる）
 type Garb = { n :: Int, age :: Int }
 
+-- | 自己対戦の1人ぶんの状態。bits＝盤面、bag＝これから出るブロック（先頭が今のブロック）、hold＝HOLD のブロック、
+-- | incoming＝待機中のおじゃま、combo＝連続消去の数、prev＝1手前の盤面の特徴（TD 学習の「前の状態」）
 type Side =
   { bits :: Array Int, bag :: Array String, hold :: String, incoming :: Array Garb, combo :: Int
   , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
@@ -113,6 +116,10 @@ takeReady delay xs = go 0 xs
 
 
 -- | 1手：置き場所を選んで、前の盤面の価値を学習する。戻り値は（自分、相手に送る段数、学習した誤差の大きさ）
+-- | 1手：①今のブロック（と、HOLD できるなら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
+-- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
+-- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
+-- | 置ける場所がなければ負け：前の盤面の目標を deathValue にして学習する
 move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int, err :: Number }
 move c env w s0 = do
   s <- fill c s0

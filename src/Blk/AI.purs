@@ -68,7 +68,10 @@ type Result = { plan :: Nullable Plan, hold :: Boolean }
 soon :: Int
 soon = 6
 
--- | 盤面の良さ。small：小さな消し（4行・5行未満）の行数（減点に使う）
+-- | 盤面の良さ（手で決めた式。ニューラルネットを使わないときの評価）。
+-- | 高さ・穴・でこぼこを減点し、消した行を加点する。4行消し・5行消しを狙う設定のときは、井戸（1列だけ空けた深い溝）を加点し、
+-- | 積み上がりすぎ（盤面の半分より高い）を強く減点する。
+-- | small：小さな消し（4行・5行未満）の行数（減点に使う）
 evaluate :: Fn7 Env AICfg (Array Int) Int Int Int Int Number
 evaluate = mkFn7 \env c b lines tetrises pentas small ->
   let
@@ -104,11 +107,19 @@ evaluate = mkFn7 \env c b lines tetrises pentas small ->
       in
         s3 - c.wBump * toNumber bump
 
+-- | ビームサーチの1つの候補（先読みの途中の盤面）。
+-- |  root：最初の1手が何番目の置き方か（最後に、どの最初の1手を選ぶかに使う）、b：その盤面、
+-- |  lines／tet／pen／small：ここまでに消した行数・4行消し・5行消し・小さな消し、rew：ここまでの加点の合計、s：この候補の点数
 type Node = { root :: Int, b :: Array Int, lines :: Int, tet :: Int, pen :: Int, small :: Int, rew :: Number, s :: Number }
 
 -- | 最初の置き方ごとに一番良い結果（ぶれはまだ足していない）
 type Best = { roots :: Array Place, scores :: M.Map Int Number }
 
+-- | いまのブロック（queue の先頭）の置き方ごとに点数を出す。
+-- | やり方（ビームサーチ）：①最初の1手の全候補を評価 ②点数の高い width 個だけ残す ③それぞれに次のブロックを置く全候補を作って評価
+-- | ④これを depth 手先まで繰り返す ⑤最後に、各「最初の1手」から出発した候補の最高点を、その1手の点数とする。
+-- | 点数は、ニューラルネットなら「ここまでの加点 + 盤面の価値」、そうでなければ手で決めた式（evaluate）。
+-- | hold：HOLD にあるブロック（ネットの入力に使う）
 bestMove :: Env -> AICfg -> Array Int -> Array String -> String -> Maybe Best
 bestMove env c bits queue hold =
   let
@@ -132,6 +143,7 @@ bestMove env c bits queue hold =
             { root: i, b: p.b, lines: p.cleared, tet, pen, small, rew: reward p.cleared, s: score p.b p.cleared tet pen small (reward p.cleared) (nextOf 0) }
       )
       first
+    -- 1段先に進める：今の候補から点数の高い width 個を残し、それぞれに queue の d 番目のブロックを置く全候補を作る
     grow beam d =
       let
         kept = A.take width (A.sortBy (\a b -> compare b.s a.s) beam)
@@ -154,6 +166,7 @@ bestMove env c bits queue hold =
           )
           kept
       in
+        -- 置ける場所がなければ（詰み）、そこまでの候補で決める
         if A.null next then beam else next -- 先で詰むなら、そこまでの結果で決める
     final = if depth >= 1 then foldl grow start (A.range 1 depth) else start
     scores = foldl (\m n -> M.insertWith max n.root n.s m) M.empty (if depth >= 1 then final else start)
@@ -169,7 +182,9 @@ uniqBoards ps = (foldl step { seen: Set.empty, out: [] } ps).out
     let k = Str.joinWith "," (map show p.b)
     in if Set.member k acc.seen then acc else { seen: Set.insert k acc.seen, out: A.snoc acc.out p }
 
--- | ぶれ（noise）を足して1つ選ぶ
+-- | 点数にぶれ（noise。弱い CPU ほど大きい）を足して、いちばん高い置き方を1つ選ぶ。
+-- | ネットのとき、選んだ置き方の盤面の特徴（feat）と加点（rew）も返す（遊びながらの学習で使う）。
+-- | nextK・hold：そのあとの次のブロックと HOLD のブロック（ネットの入力）
 choose :: Env -> AICfg -> String -> String -> Best -> Effect (Maybe Plan)
 choose env c nextK hold r = do
   picked <- foldM
@@ -193,7 +208,8 @@ choose env c nextK hold r = do
       , rew: N.moveReward p.cleared atk
       }
 
--- | 1手ぶんの判断：置き場所と、HOLDしたほうが良いか。ワーカーでも画面側でも同じ関数を使う
+-- | 1手ぶんの判断。まずそのまま置く場合を調べ、HOLD できるなら HOLD した場合（alt）も調べて、
+-- | HOLD のほうが（最善の点数で）良ければ hold = true を返す。：置き場所と、HOLDしたほうが良いか。ワーカーでも画面側でも同じ関数を使う
 decide :: Request -> Effect Result
 decide req = do
   let env = mkEnv req.cols req.rows

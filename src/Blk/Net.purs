@@ -111,6 +111,7 @@ moveReward cleared atk = lineReward cleared + attackWeight * toNumber atk
 
 -- ===== 盤面の特徴 =====
 
+-- | ネットへの入力（67個）を作る：盤面の特徴17個（0〜1ほどに割った値）＋次のブロックの種類（1つだけ 1）＋HOLD のブロックの種類（同じ）。
 -- | 置いたあとの盤面（bits）から特徴を作る。pending：受け取ったまま、まだせり上がっていないおじゃまの段数
 features :: Env -> Array Int -> Int -> String -> String -> Array Number
 features env b pending next hold =
