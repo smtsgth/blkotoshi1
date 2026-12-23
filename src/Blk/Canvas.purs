@@ -127,7 +127,7 @@ circle = runEffectFn4 arcImpl
 ellipse :: Ctx -> Number -> Number -> Number -> Number -> Number -> Effect Unit
 ellipse = runEffectFn6 ellipseImpl
 
--- | 角丸の四角の経路を作る
+-- | 角丸の四角の経路を作る（roundRect のないブラウザでは角の丸みなし）
 roundRect :: Ctx -> Number -> Number -> Number -> Number -> Number -> Effect Unit
 roundRect = runEffectFn6 roundRectImpl
 
@@ -159,7 +159,7 @@ scale = runEffectFn3 scaleImpl
 rotate :: Ctx -> Number -> Effect Unit
 rotate = runEffectFn2 rotateImpl
 
--- | 絵（作り置き）を指定の大きさで写す
+-- | 絵（作り置き）を (x, y) に、幅・高さを指定して写す
 drawImage :: Ctx -> Image -> Number -> Number -> Number -> Number -> Effect Unit
 drawImage = runEffectFn6 drawImageImpl
 
@@ -175,7 +175,7 @@ linearGradient = runEffectFn5 linearImpl
 addStop :: Gradient -> Number -> String -> Effect Unit
 addStop = runEffectFn3 addStopImpl
 
--- | 文字の書体・大きさにする
+-- | 文字の書体・大きさにする（文字を滑らかに描く設定も同時に入れる）
 font :: Ctx -> String -> Effect Unit
 font = runEffectFn2 fontImpl
 
@@ -208,7 +208,7 @@ sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
 sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 
 
--- | 作り置き用の見えないキャンバスを作る
+-- | ブロック1マスの絵を作り置きする、画面に出さない正方形のキャンバス（s：表示の大きさ、d：画素の倍率）
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
 
