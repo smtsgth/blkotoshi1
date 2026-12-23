@@ -1,4 +1,4 @@
-// できあがりを作る：PureScript をコンパイルした output/ と js/ をまとめて、dist/ に2つのファイルにする
+// できあがりを作る：PureScript をコンパイルした output/ と js/ をまとめて、dist/ に3つのファイルにする
 //   dist/app.js      … ページ本体（index.html が読み込む）
 //   dist/aiworker.js … AI を別の処理で考えるワーカー
 //   dist/trainworker.js … ニューラルネットを画面なしの自己対戦で学習するワーカー

@@ -298,3 +298,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 ## tools の注釈の確認と、netfile.mjs の欠落の修理
 - `tools/` のコメントを一行ずつコードと突き合わせた。環境変数（`PRESETS`・`DEPTH`・`WIDTH`・`PIECES`・`TIMING`・`MAXFRAMES`・`INIT`・`LR`・`EMA` など）が書いていなかったので足し、`train.mjs`・`mkinit.mjs` は safetensors でも読み書きできることを書き、`survive.mjs` の「形が違う重みは読めない」を実際の動き（昔の形は補って読める）に直した。
 - 見つかった不具合：`tools/netfile.mjs` の `readSafetensors`・`writeSafetensors` が、ニューラルの入力を広げたとき（b95e4a3）に消えていた。`.safetensors` の読み込みは「重みの形が合いません」になり、書き出しは例外になっていた。復元し、safetensors・`.net.json`・数の並びの JSON の書いて読み直す往復で、重みが戻ることを確かめた（safetensors は float32 の丸め差のみ）。
+
+## JS の不具合の点検
+- `src/Blk/*.js`・`js/*.js`・`build.mjs`・`tools/*.mjs` を点検した。①PureScript の `foreign import` と JS の `export` が過不足なく対応しているか、②ESLint（リポジトリには入れず、別の場所で実行）で未定義の名前・使っていない変数・重複などが無いか、③ツールを実際に動かす（`aisim`・`arena`・`survive`・`speed`・`train`・`mkinit`）。①②③とも問題なし（②は、直す前の `netfile.mjs` では未定義の2か所を正しく見つけた）。`build.mjs` の冒頭の「2つのファイル」が3つのままだったので直した。
