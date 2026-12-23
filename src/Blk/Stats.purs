@@ -10,10 +10,6 @@ module Blk.Stats
   , Recent
   , Data
   , GameInfo
-  , Raw
-  , RawSolo
-  , RawVs
-  , RawTotal
   , modes
   , modeLabel
   , recentMax
@@ -34,6 +30,7 @@ module Blk.Stats
 
 import Prelude
 
+import Blk.Dom as D
 import Blk.Engine (pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap, sum)
@@ -142,43 +139,40 @@ empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 
 
 -- ===== 読み込み（足りない項目は初期値で補う） =====
 
-type RawSolo = { best :: Nullable Number, plays :: Nullable Int, done :: Nullable Int, at :: Nullable Number, lines :: Nullable Int }
-type RawVs = { games :: Nullable Int, win :: Nullable Int, ranks :: Nullable (Array Int) }
-type RawTotal =
-  { games :: Nullable Int, time :: Nullable Number, lines :: Nullable Int, placed :: Nullable Int
-  , quads :: Nullable Int, pentas :: Nullable Int, maxCombo :: Nullable Int }
-
-type Raw =
-  { solo :: Nullable (O.Object RawSolo), vs :: Nullable (O.Object RawVs), total :: Nullable RawTotal
-  , recent :: Nullable (Array Recent), legacy :: Nullable { win :: Nullable Int, games :: Nullable Int } }
-
 or :: forall a. a -> Nullable a -> a
 or d x = fromMaybe d (toMaybe x)
 
--- | 保存してあったもの（無ければ null）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る。
+-- | 保存してあったもの（無ければ Nothing）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る。
 -- | 前の版は標準のルールしか記録を分けていなかった
-load :: Nullable Raw -> { best :: Number, win :: Int, games :: Int } -> Data
-load raw old = case toMaybe raw of
+load :: Maybe D.Json -> { best :: Number, win :: Int, games :: Int } -> Data
+load raw old = case raw >>= D.asObject of
   Nothing -> empty
     { solo = if old.best > 0.0 then O.singleton "endless|10x20|tetro" (solo0 { best = toNullable (Just old.best) }) else O.empty
     , legacy = { win: old.win, games: old.games }
     }
-  Just s ->
-    { solo: map fixSolo (or O.empty s.solo)
-    , vs: map fixVs (or O.empty s.vs)
-    , total: fixTotal (toMaybe s.total)
-    , recent: or [] s.recent
-    , legacy: case toMaybe s.legacy of
-        Nothing -> { win: 0, games: 0 }
-        Just l -> { win: or 0 l.win, games: or 0 l.games }
-    }
+  Just o ->
+    let
+      objectAt k = fromMaybe O.empty (O.lookup k o >>= D.asObject)
+    in
+      { solo: map fixSolo (objectAt "solo")
+      , vs: map fixVs (objectAt "vs")
+      , total: D.mergeTyped total0 (O.lookup "total" o)
+      , recent: A.mapMaybe fixRecent (fromMaybe [] (O.lookup "recent" o >>= D.asArray))
+      , legacy: D.mergeTyped { win: 0, games: 0 } (O.lookup "legacy" o)
+      }
   where
-  fixSolo r = { best: r.best, plays: or 0 r.plays, done: or 0 r.done, at: r.at, lines: r.lines }
-  fixVs v = { games: or 0 v.games, win: or 0 v.win, ranks: let rs = or [] v.ranks in rs <> A.replicate (4 - A.length rs) 0 }
-  fixTotal Nothing = total0
-  fixTotal (Just t) =
-    { games: or 0 t.games, time: or 0.0 t.time, lines: or 0 t.lines, placed: or 0 t.placed
-    , quads: or 0 t.quads, pentas: or 0 t.pentas, maxCombo: or 0 t.maxCombo }
+  -- 保存してあった値は型を確かめて読む。合わない項目は初期値にする（壊れた保存値で止まらないように）
+  numAt j k = D.field j k >>= D.asNumber
+  intAt j k = fromMaybe 0 (floor <$> numAt j k)
+  fixSolo j = { best: toNullable (numAt j "best"), plays: intAt j "plays", done: intAt j "done", at: toNullable (numAt j "at"), lines: toNullable (floor <$> numAt j "lines") }
+  fixVs j =
+    let
+      rs = A.mapMaybe (map floor <<< D.asNumber) (fromMaybe [] (D.field j "ranks" >>= D.asArray))
+    in
+      { games: intAt j "games", win: intAt j "win", ranks: rs <> A.replicate (4 - A.length rs) 0 }
+  fixRecent j = case D.field j "text" >>= D.asString of
+    Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString) }
+    Nothing -> Nothing
 
 solo0 :: Solo
 solo0 = { best: toNullable Nothing, plays: 0, done: 0, at: toNullable Nothing, lines: toNullable Nothing }

@@ -123,12 +123,12 @@ loadAIs = do
 -- | 保存してあるメニューの設定を全部読む（なかった項目は初期値）
 loadSettings :: Effect Settings
 loadSettings = do
-  count <- getI "count" 2
+  count0 <- getI "count" 2
   mode0 <- getS "mode" "endless"
   sprint0 <- getI "sprintLines" (modeDef "sprint")
   ultra0 <- getI "ultraMin" (modeDef "ultra")
-  next <- getI "next" 1
-  hold <- getI "hold" 1
+  next0 <- getI "next" 1
+  hold0 <- getI "hold" 1
   pieces <- getS "pieces" "tetro"
   pentoRatio <- getI "pentoRatio" 50
   pentoColor <- getB "pentoColor" true
@@ -148,6 +148,10 @@ loadSettings = do
   help <- getB "help" true
   -- 古い保存データや、表に無い値になっていたら初期値に戻す
   let
+    -- メニューで選べる範囲（人数 1〜maxPlayers、NEXT 0〜6、HOLD 0〜5）に収める（壊れた保存値で配列が作れなくなるのを避ける）
+    count = max 1 (min maxPlayers count0)
+    next = max 0 (min 6 next0)
+    hold = max 0 (min 5 hold0)
     mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else "endless"
     sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"

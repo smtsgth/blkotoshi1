@@ -480,7 +480,7 @@ main = do
   oldBest <- getN "best" 0.0
   oldWin <- getI "win" 0
   oldGames <- getI "games" 0
-  stats <- Ref.new (S.load (D.fromJson rawStats) { best: oldBest, win: oldWin, games: oldGames })
+  stats <- Ref.new (S.load rawStats { best: oldBest, win: oldWin, games: oldGames })
   theme <- Ref.new (unsafeHead T.themes)
   sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft, inst: s.inst })
   attackEl <- el "fxLayer"
