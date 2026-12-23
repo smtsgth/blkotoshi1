@@ -1,6 +1,9 @@
 // ニューラルネットの学習を Node で動かす（npm run build のあと node tools/train.mjs [分] [versus|solo|3|4] [出力ファイル]）
 //   画面なしの自己対戦で学習し、途中の腕前（1人で積み上げたときの平均ライン数）を表示する。
-//   重みは JSON で書き出す（出力ファイルを指定したとき。15秒ごとと終わりに書くので、途中で止まっても使える）
+//   重みを書き出す（出力ファイルを指定したとき。.net.json なら層ごとの行列の JSON、.safetensors なら safetensors、それ以外は数の並びの JSON）。
+//   15秒ごとと終わりに書くので、途中で止まっても使える
+//   環境変数：INIT=重みのファイル（そこから学習を続ける。無ければ乱数）、LR=学習の細かさ（既定 0.002）、PIECES=ブロックの種類（既定 tetro）、
+//   COLS・ROWS=盤面の大きさ、EMA=重みの移動平均の係数、BENCH_PIECES=腕前の測定で使うブロックの種類
 import * as T from '../output/Blk.Train/index.js';
 import * as N from '../output/Blk.Net/index.js';
 import fs from 'node:fs';

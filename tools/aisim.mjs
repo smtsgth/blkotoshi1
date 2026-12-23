@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';
 // NET=重み.json を付けると、ニューラルの重みをそれにする（無ければ src/Blk/NetInit.purs の重み）
 // LEARN=1 なら、遊びながらの学習もオンにする（重みが変わっても詰まらないかを見る）
+// PRESETS=neural,hard のようにカンマで区切ると、見るプリセットを選べる（既定は normal,hard,max,neural）。DEPTH=数・WIDTH=数 で先読みの手数・幅を上書きできる
+// 4マス・混ぜ・5マスの3通りで、最大 500 個ブロックを置くまで（詰まったら途中で終わる）の消したライン数と時間を出す
 if (process.env.LEARN) N.learnOn.value = true;
 N.replace(process.env.NET ? loadWeights(process.env.NET) : NI.initial)();
 const unJust = m => m instanceof M.Just ? m.value0 : null;

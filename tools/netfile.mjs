@@ -3,7 +3,7 @@
 //   saveWeights(パス, 重み, 名前) … パスが .net.json で終わるなら層ごとの行列の形式（blk-net）、.safetensors ならその形式（float32）、それ以外は数の並び
 //   safetensors のテンソルは fc1.weight [48,67]・fc1.bias・fc2.weight [24,48]・fc2.bias・fc3.weight [1,24]・fc3.bias（src/Blk/NetFile.purs と同じ）
 import fs from 'node:fs';
-const nIn = 17 + 2 * 25, nH1 = 48, nH2 = 24; const curShape = { i: nIn, a: nH1, b: nH2 }; const legacyShapes = [{ i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 }]; // 特徴が13個だったころの重み（649個）は、足した入力を0にして読む
+const nIn = 17 + 2 * 25, nH1 = 48, nH2 = 24; const curShape = { i: nIn, a: nH1, b: nH2 }; const legacyShapes = [{ i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 }]; // 昔の形（入力67・17・13個で、隠れ層は24と12。13個のときは649個）の重みは、足した入力を0、足した隠れのユニットを出力側0にして読む（upgradeWeights）
 const rows = (w, n, k, o) => Array.from({ length: n }, (_, j) => w.slice(o + j * k, o + (j + 1) * k));
 const tensorsOf = s => [['fc1.weight', [s.a, s.i]], ['fc1.bias', [s.a]], ['fc2.weight', [s.b, s.a]], ['fc2.bias', [s.b]], ['fc3.weight', [1, s.b]], ['fc3.bias', [1]]];
 const tensors = tensorsOf(curShape);
@@ -20,6 +20,27 @@ export const upgradeWeights = w => {
   const l2 = Array.from({ length: nH2 }, (_, k) => k < s.b ? [...w.slice(o2 + k * s.a, o2 + (k + 1) * s.a), ...Array(nH1 - s.a).fill(0)] : seed(500 + k, nH1)).flat();
   const b2 = [...w.slice(o2b, o3), ...Array(nH2 - s.b).fill(0)];
   return [...l1, ...b1, ...l2, ...b2, ...w.slice(o3, o3 + s.b), ...Array(nH2 - s.b).fill(0), w[o3 + s.b]];
+};
+// safetensors を読む。テンソルの名前・形・型・大きさを確かめて、数の並び（float64）にする。合わなければ例外
+const readSafetensors = (buf, tensors) => {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const hl = Number(dv.getBigUint64(0, true)), base = 8 + hl;
+  const h = JSON.parse(buf.subarray(8, base).toString('utf8'));
+  return tensors.flatMap(([name, shape]) => {
+    const t = h[name]; const n = shape.reduce((a, b) => a * b, 1);
+    if (!t || t.shape.join() !== shape.join() || !sizes[t.dtype] || t.data_offsets[1] - t.data_offsets[0] !== n * sizes[t.dtype]) throw new Error('safetensors の形が合いません: ' + name);
+    return Array.from({ length: n }, (_, i) => { const p = base + t.data_offsets[0] + i * sizes[t.dtype];
+      return t.dtype === 'F64' ? dv.getFloat64(p, true) : t.dtype === 'F32' ? dv.getFloat32(p, true) : t.dtype === 'F16' ? half(dv.getUint16(p, true)) : new Float32Array(new Uint32Array([dv.getUint16(p, true) << 16]).buffer)[0]; });
+  });
+};
+// safetensors に書く（float32）。ヘッダは8の倍数になるよう空白で埋める。数の並びは tensors の順
+const writeSafetensors = (w, name) => {
+  let off = 0; const header = { __metadata__: { format: 'blk-net', name } };
+  for (const [n, shape] of tensors) { const end = off + 4 * shape.reduce((a, b) => a * b, 1); header[n] = { dtype: 'F32', shape, data_offsets: [off, end] }; off = end; }
+  const h = Buffer.from(JSON.stringify(header)); const hl = Math.ceil(h.length / 8) * 8;
+  const out = Buffer.alloc(8 + hl + off, 0x20); out.writeBigUInt64LE(BigInt(hl), 0); h.copy(out, 8);
+  for (let i = 0; i < w.length; i++) out.writeFloatLE(w[i], 8 + hl + i * 4);
+  return out;
 };
 export const loadWeights = path => {
   if (path.endsWith('.safetensors')) {

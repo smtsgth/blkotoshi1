@@ -294,3 +294,7 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（ドキュメント）
 - `CLAUDE.md` と `README.md` を、コード・`tools/` のコメントと突き合わせた。直したのは、`js/` の入口が3つ（`trainworker.js` を足した）、学習が別画面になったこと、README の「HTML・CSS・JavaScript だけ」の言い方と `tools/` の一覧。機能の数（先読み0〜32、HOLD 0〜5、NEXT 0〜6、18種、22種、5曲など）と `tools/` の使い方の説明は合っていた。
+
+## tools の注釈の確認と、netfile.mjs の欠落の修理
+- `tools/` のコメントを一行ずつコードと突き合わせた。環境変数（`PRESETS`・`DEPTH`・`WIDTH`・`PIECES`・`TIMING`・`MAXFRAMES`・`INIT`・`LR`・`EMA` など）が書いていなかったので足し、`train.mjs`・`mkinit.mjs` は safetensors でも読み書きできることを書き、`survive.mjs` の「形が違う重みは読めない」を実際の動き（昔の形は補って読める）に直した。
+- 見つかった不具合：`tools/netfile.mjs` の `readSafetensors`・`writeSafetensors` が、ニューラルの入力を広げたとき（b95e4a3）に消えていた。`.safetensors` の読み込みは「重みの形が合いません」になり、書き出しは例外になっていた。復元し、safetensors・`.net.json`・数の並びの JSON の書いて読み直す往復で、重みが戻ることを確かめた（safetensors は float32 の丸め差のみ）。

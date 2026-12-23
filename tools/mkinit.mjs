@@ -1,4 +1,4 @@
-// 学習した重み（train.mjs が書き出した JSON）から、最初から入れておく重み src/Blk/NetInit.purs を作る
+// 学習した重み（train.mjs が書き出したファイル。JSON・safetensors どちらも読める）から、最初から入れておく重み src/Blk/NetInit.purs を作る
 //   使い方：node tools/mkinit.mjs 重み.json
 import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';

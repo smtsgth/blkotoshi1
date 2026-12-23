@@ -1,6 +1,8 @@
 // CPU どうしを本物のエンジンで対戦させて、勝率を見る（npm run build のあと node tools/arena.mjs 設定A 設定B 試合数）
 //   設定は AIControl のプリセット名（easy／normal／hard／max／neural）。ニューラルは NET=重み.json で重みを指定できる
 //   例：NET=重み.json node tools/arena.mjs neural max 20
+//   PIECES=tetro|mix|pento で出てくるブロック（既定 tetro）、MAXFRAMES=数 で1試合の長さの上限（既定 3000 フレーム）、
+//   TIMING=keep で操作・考える時間をプリセットのままにする（既定は両方 0）。A・B の割り当て（盤面の乱数の種）は1試合ごとに入れ替える
 import * as E from '../output/Blk.Engine/index.js';
 import * as AC from '../output/Blk.AIControl/index.js';
 import * as N from '../output/Blk.Net/index.js';
