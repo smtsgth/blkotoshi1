@@ -288,3 +288,6 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 
 ## 注釈の確認（JS の橋渡しファイル）
 - `Net.js`・`Bits.js`・`NetFile.js`・`Learn.js`・`AIControl.js`・`Stats.js`・`TrainWorker.js`・`Worker.js` と `js/` の入口のコメントを、コードと突き合わせた。直したのは3か所：`NetFile.js` の冒頭（JSON だけでなく safetensors・base64 も扱う）、`Net.js` の「切り替わり」の数え方（壁・床・山の上の扱い）、`TrainWorker.js` の setTimeout の間引きの書き方。
+
+## 注釈の確認（CSS・HTML）
+- CSS の古くなったコメント4か所を直した：`themes.js`・`main.js` と書いていた所を実際の置き場（`Look.purs` の `themes`、`Main.purs` の `applyAppHeight`、`Screen.purs` の `layout`）に、学習が別画面になったので折りたたみの説明から「学習」を外した。HTML のコメントは合っていた。

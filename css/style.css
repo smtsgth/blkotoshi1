@@ -2,7 +2,7 @@
 VOICE: 明るくてかわいい、でも整った携帯ゲーム
 IDEA: キャンディ色の携帯ゲーム機。色はテーマで差し替え
 PICTURE: 盤面そのもの。角丸でつやのあるブロック
-COLOUR: themes.js の値が CSS 変数として入る（ここは初期値）
+COLOUR: Look.purs の themes の値が CSS 変数として入る（ここは初期値）
 TYPE: M PLUS Rounded 1c。数字は太く大きく
 LAYOUT: 上に情報、中央に盤面（対戦時は右に小さくCPU）、下に操作ボタン
 */
@@ -24,7 +24,7 @@ body {
 button { font: inherit; color: var(--ink); border: 0; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 
-/* 画面の高さ：--app-h は main.js が見えている窓の高さ(px)を入れる。
+/* 画面の高さ：--app-h は Main.purs（applyAppHeight）が見えている窓の高さ(px)を入れる。
    それまでの間と、スクリプトが動かないときは 100vh / 100dvh を使う */
 :root { --app-h: 100vh; }
 @supports (height: 100dvh) { :root { --app-h: 100dvh; } }
@@ -42,7 +42,7 @@ button:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 body.watch .pads { display: none; }
 .icon { background: var(--panel); border-radius: 14px; font-size: 18px; font-weight: 800; min-height: 48px; }
 
-/* 盤面エリア（サイズは main.js が計算） */
+/* 盤面エリア（サイズは Screen.purs の layout が計算） */
 .arena { position: relative; flex: 1; min-height: 0; display: grid; justify-content: safe center; justify-items: center; align-content: center; align-items: start; gap: 14px 10px; overflow: hidden; padding: 6px; }
 /* 2〜4人でも1画面に収める（スクロールしない） */
 .pane { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
@@ -360,7 +360,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .rules li::before { content: ""; position: absolute; left: 4px; top: .7em; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
 .howto .tx { flex: 1; min-width: 0; }
 
-/* 折りたたみ（ニューラルネットCPUの学習・成績・効果音の試聴）はボタンの見た目にする */
+/* 折りたたみ（成績・効果音の試聴）はボタンの見た目にする */
 .statsBox summary, .sfxList summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 14px; background: var(--panel); color: var(--ink); font-weight: 800; box-shadow: 0 3px 0 rgba(0, 0, 0, .1); touch-action: manipulation; user-select: none; }
 .statsBox summary::-webkit-details-marker, .sfxList summary::-webkit-details-marker { display: none; }
 .statsBox summary::after, .sfxList summary::after { content: "▾"; color: var(--acc); transition: transform .2s; }
