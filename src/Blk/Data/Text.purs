@@ -62,7 +62,7 @@ board =
   , level: "Lv"
   , perRow: \x -> x <> "秒/段" -- 1段落ちるのにかかる時間
   , timeLeft: "残り" -- 時間制限の残り時間
-  , cleared: "消去", clearedCount: \n -> "×" <> show n, combo: "連続" -- 盤面の横の「消去」「連続」の枠
+  , cleared: "消去", clearedCount: \n -> "×" <> show n, combo: "連続" -- 盤面の右下の「消去」「連続」の枠
   , sentTo: \to n -> to <> "へ +" <> show n -- おじゃまを送ったとき
   , garbage: \n -> "おじゃま +" <> show n -- おじゃまがせり上がったとき
   , rush: "おじゃまタイム！" -- 自動せり上がりが始まるとき
@@ -90,7 +90,7 @@ menu =
   { pentoOwn: "専用の色", pentoSame: "4マスと同じ色"
   , human: "人", ai: "AI", youPlay: "あなたが操作", tune: "調整 ›"
   , allOn: "すべてオン", allOff: "すべてオフ"
-  , start: "スタート", restart: "最初から", again: "もう一度" -- メニュー・一時停止・結果の、下のボタン
+  , start: "スタート", restart: "最初から", again: "もう一度" -- 始めるボタン（順にメニュー・一時停止・結果の画面）
   , pauseTitle: "一時停止"
   , pauseNote: "AIの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
   , aiTitle: \name -> name <> " のAI"
@@ -98,11 +98,12 @@ menu =
   , clearAgain: "もう一度押すと消えます", cleared: "消しました" -- 「成績をすべて消す」のボタン
   , sfxTitle: \n -> "効果音を試聴（" <> show n <> "種類）"
   , fps: \n -> show n <> "fps"
-  -- おじゃまの項目
+  -- おじゃまの項目（ボタン、値の書き方、連続の倍率の説明）
   , reset: "初期値", minus: "−", decrease: "へらす", plus: "＋", increase: "ふやす"
   , rate: \x -> "×" <> x
   , comboExample: \combo bonus -> show combo <> "連続 +" <> show bonus
   , comboNow: \examples -> "今の値では " <> examples <> "。" -- 連続の倍率の説明（Data/Game）の後ろに付ける
+  -- 盤面の大きさ
   , sizeReset: \cols rows -> "標準（幅" <> show cols <> "×高さ" <> show rows <> "）に戻す"
   }
 
@@ -234,7 +235,7 @@ learn =
   , measuring: "腕前を測っています…"
   }
 
--- | 学習の画面の項目ごとの説明（項目の名前と文）
+-- | 学習の画面の項目ごとの説明（項目の id と文。Blk.Learn の lab が id で引く）
 learnTips :: Array (Tuple String String)
 learnTips =
   [ Tuple "players" $ "画面なしで高速に自己対戦して学びます。2〜" <> show maxPlayers <> "人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"

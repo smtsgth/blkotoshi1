@@ -155,10 +155,11 @@ miniFpsChoices = [ 30, 60 ]
 maxWorkers :: Int
 maxWorkers = 4
 
--- | 重みの保存枠の数と、枠の名前の長さの上限（文字）
+-- | 重みを保存しておける枠の数
 slotMax :: Int
 slotMax = 16
 
+-- | 保存枠に付ける名前の長さの上限（文字）
 slotNameMax :: Int
 slotNameMax = 24
 
