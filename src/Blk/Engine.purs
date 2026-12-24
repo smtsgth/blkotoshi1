@@ -369,7 +369,8 @@ newGame cfg seed =
     }
 
 -- ===== 操作 =====
--- 着地中に動かしたら、固定までの時間を戻す（ただし maxResets 回まで。無限に延ばせないように）
+-- 移動や回転をしたら、固定までの時間を戻す（1つのブロックにつき maxResets 回まで。無限に延ばせないように）。
+-- 落ちている間の操作も回数に数えるので、空中でたくさん動かすと、着地後は延ばせなくなる
 touched :: Game -> Game
 touched g = if g.resets < maxResets then g { lockT = 0.0, resets = g.resets + 1 } else g
 

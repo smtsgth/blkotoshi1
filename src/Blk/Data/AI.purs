@@ -1,12 +1,12 @@
 -- | CPU の強さと学習の値：強さのプリセット、調整画面の項目、盤面の評価の係数、学習の条件と加点。
--- | 値を変えるときはここを直す（考える中身は Blk.AI・Blk.AIControl・Blk.Train にある）
+-- | 値を変えるときはここを直す（考える中身は Blk.AI・Blk.AIControl・Blk.Net・Blk.Train にある）
 module Blk.Data.AI where
 
 import Prelude
 
 import Blk.Data.Game (defaultSize)
 
--- | 調整できる値（端末に「blk-ais」として保存する形と同じ）
+-- | 調整できる値（各値の意味は下の 〜Spec の説明）。端末には「blk-ais」に、CPU ごとにこの形で保存する
 type AIParams =
   { step :: Number, think :: Number, noise :: Number, depth :: Number, width :: Number
   , useHold :: Boolean, drop :: Boolean, useNet :: Boolean
@@ -22,7 +22,7 @@ type Preset = { id :: String, name :: String, cfg :: AIParams }
 tetrisBonus :: { easy :: Number, normal :: Number, hard :: Number, max :: Number }
 tetrisBonus = { easy: 0.0, normal: 2.0, hard: 5.0, max: 10.0 }
 
--- | 5行消しは4行消しより少し大きく
+-- | 5行消しは4行消しと同じか、少し大きく
 pentaBonus :: { easy :: Number, normal :: Number, hard :: Number, max :: Number }
 pentaBonus = { easy: 0.0, normal: 2.0, hard: 6.0, max: 12.0 }
 
@@ -45,7 +45,7 @@ defaultPreset = "normal"
 presets :: Array Preset
 presets =
   [ { id: "easy", name: "よわい", cfg: base { step = 230.0, think = 300.0, noise = 1.0, useHold = false, wTetris = tetrisBonus.easy, wPenta = pentaBonus.easy } }
-  , { id: defaultPreset, name: "ふつう", cfg: normalCfg }
+  , { id: "normal", name: "ふつう", cfg: normalCfg }
   , { id: "hard", name: "つよい", cfg: base { step = 50.0, think = 40.0, noise = 0.0, depth = 2.0, width = 6.0, wTetris = tetrisBonus.hard, wPenta = pentaBonus.hard } }
   , { id: "max", name: "さいきょう", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 6.0, width = 8.0, wTetris = tetrisBonus.max, wPenta = pentaBonus.max } }
   , { id: "neural", name: "ニューラルネット", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 3.0, width = 6.0, useNet = true } }
@@ -54,10 +54,10 @@ presets =
 -- ===== 調整画面の項目 =====
 -- 画面の並びと、どの値を読み書きするかは AIControl の params
 
--- | スライダーの項目：名前・最小・最大・刻み・単位・説明・見出し（group があれば見出しの下にまとめる）
+-- | スライダーの項目：key（AIParams の項目名）・名前・最小・最大・刻み・単位・説明・見出し（group があれば見出しの下にまとめる）
 type SliderSpec = { key :: String, label :: String, min :: Number, max :: Number, step :: Number, unit :: String, hint :: String, group :: String }
 
--- | スイッチの項目
+-- | スイッチの項目：key（同じ）・名前・説明・見出し
 type ToggleSpec = { key :: String, label :: String, hint :: String, group :: String }
 
 -- | 評価の式の好みをまとめる見出し
@@ -86,7 +86,7 @@ dropSpec :: ToggleSpec
 dropSpec = { key: "drop", label: "最後は一気に落とす", hint: "オフだと1段ずつ下ろす", group: "" }
 
 useNetSpec :: ToggleSpec
-useNetSpec = { key: "useNet", label: "ニューラルネットで評価", hint: "盤面の良さをニューラルネット（学習した重み）で決める。オンのとき、下の「置き方の好み」は使わない。学習はメニューの「ニューラルCPUの学習」で", group: "" }
+useNetSpec = { key: "useNet", label: "ニューラルネットで評価", hint: "盤面の良さをニューラルネット（学習した重み）で決める。オンのとき、下の「置き方の好み」は使わない。学習はメニューの「ニューラルネットCPUの学習」で", group: "" }
 
 wHeightSpec :: SliderSpec
 wHeightSpec = { key: "wHeight", label: "高く積むのを嫌う", min: 0.0, max: 1.5, step: 0.01, unit: "", hint: "盤面全体の高さへの減点", group: prefGroup }
@@ -108,7 +108,8 @@ wBumpSpec = { key: "wBump", label: "でこぼこを嫌う", min: 0.0, max: 1.5, 
 
 -- ===== 盤面の評価（手で決めた式） =====
 
--- | 5行消しを狙うのは、5マスの棒がこの手数以内に来るときだけ（先読みを深くしても遠い先の棒はあてにしない）
+-- | 5行消しを当てにするのは近い先だけ（先読みを深くしても、遠い先の棒はあてにしない）。5マスの棒（I5）は、今のブロック・HOLD と、
+-- | NEXT の先頭（先読みの手数。soon まで）＋soonMargin 個から探す。先読みの中で5行消しの加点と小さな消しの減点を数えるのも soon 手まで
 soon :: Int
 soon = 6
 
@@ -123,12 +124,12 @@ risk = { tetro: 1.0, mix: 0.6, pento: 0.0 }
 -- | 4行・5行消しを狙うとき（k ＝ 4行消しと5行消しの加点の大きいほう）の評価の係数
 goalWeights ::
   { smallClear :: Number -- 小さな消し（4行未満）の行数あたりの減点（×k）
-  , well :: Number -- 井戸の深さ1段あたりの加点（×k）
+  , well :: Number -- 井戸の深さ1段あたりの加点（×k。数えるのは4段まで、5行消しの加点のほうが大きいときは5段まで）
   , safeMin :: Number -- 安全な高さ（段）の下限
   , safeBase :: Number -- 安全な高さ（盤面の高さに対する割合）
   , safeRisk :: Number -- risk が1のときに、安全な高さに足す割合
-  , lenient :: Number -- 高さの減点をゆるめる割合（×k）
-  , lenientMax :: Number -- ゆるめる割合の上限
+  , lenient :: Number -- 高さの減点をゆるめる割合（×k。さらに risk を掛ける）
+  , lenientMax :: Number -- lenient×k の上限
   , tooHigh :: Number -- 安全な高さを超えた段数の2乗にかける減点
   }
 goalWeights = { smallClear: 0.2, well: 0.1, safeMin: 2.0, safeBase: 0.3, safeRisk: 0.2, lenient: 0.12, lenientMax: 0.7, tooHigh: 0.5 }
@@ -147,17 +148,17 @@ deathValue = -2.0
 attackWeight :: Number
 attackWeight = 0.15
 
--- | 消した行数ごとの加点（4行消し＝1）
+-- | 消した行数ごとの加点（添字＝行数。4行消し＝1）
 lineRewards :: Array Number
 lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- ===== 学習の条件 =====
 
 -- | 自己対戦の学習の条件
--- | pieces：出てくるブロック（tetro／mix／pento。any ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
--- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数
+-- | cols・rows：盤面の大きさ、pieces：出てくるブロック（tetro／mix／pento。any・any5 ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
+-- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数、comboRate：連続消去の倍率
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
--- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）
+-- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number

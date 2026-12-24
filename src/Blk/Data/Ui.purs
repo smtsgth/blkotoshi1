@@ -24,7 +24,7 @@ minCell = 2.0
 zoomMinCell :: Number
 zoomMinCell = 8.0
 
--- | 盤面を置く枠の端の余白(px)。拡大表示の h は、名前欄などのぶんも引く
+-- | 盤面を置く枠の大きさから引く余白(px)：ふつうの表示（arenaPad）と拡大表示（zoomPad。h は名前欄などのぶんも引く）
 arenaPad :: { w :: Number, h :: Number }
 arenaPad = { w: 24.0, h: 20.0 }
 
@@ -47,7 +47,7 @@ otherScale = { lo: 0.3, hi: 0.7, step: 0.05 }
 otherWeight :: Number
 otherWeight = 1.2
 
--- | HOLD・NEXT の帯の1単位（Data.Look の boxW）が、盤面の何マスぶんになるかの上限と、縦に残す余白（マス）
+-- | HOLD・NEXT の小さい1マス（Blk.Data.Look の boxW などの単位）を、盤面の何マスぶんまでにするか（max）と、縦に残す余白（spare。盤面のマス）
 sideScale :: { max :: Number, spare :: Number }
 sideScale = { max: 0.5, spare: 0.2 }
 
@@ -55,16 +55,18 @@ sideScale = { max: 0.5, spare: 0.2 }
 sideExtra :: Number
 sideExtra = 2.0
 
--- | HOLD・NEXT の下に「消去」「連続」の枠（約8マスぶん）が入る場所も残す
+-- | HOLD・NEXT の下に「消去」「連続」の枠が入る場所も残す（小さい1マスの何倍か。約8マスぶん）
 calloutUnits :: Number
 calloutUnits = 8.2
 
 -- | 名前欄の文字の大きさ(px)：拡大表示（big）・小さな盤面（mini）・ふつう（normal）と、入らないときに縮める下限（min）
 type FontSizes = { big :: Int, mini :: Int, normal :: Int, min :: Int }
 
+-- | 名前の行の文字の大きさ
 whoFont :: FontSizes
 whoFont = { big: 22, mini: 13, normal: 17, min: 9 }
 
+-- | 得点・行数の欄の文字の大きさ
 subFont :: FontSizes
 subFont = { big: 20, mini: 12, normal: 16, min: 10 }
 
@@ -74,7 +76,7 @@ watchMiniFrom = 3
 
 -- ===== 振動（ms。[ 鳴らす, 休む, 鳴らす, … ]） =====
 
--- | 消した行数ごとの振動
+-- | 消した行数ごとの振動（添字＝行数。それより多いときは最後のもの。P1 が人のとき）
 buzz :: Array (Array Int)
 buzz = [ [ 0 ], [ 15 ], [ 30 ], [ 30, 40, 30 ], [ 40, 50, 40, 50, 90 ] ]
 
@@ -89,7 +91,7 @@ holdRepeat :: { delay :: Int, every :: Int }
 holdRepeat = { delay: 170, every: 55 }
 
 -- | 盤面のスワイプ：1回動かすのに要る距離は1マス（最低 minStep px）。下へは、その down 倍、上へ（HOLD）は up 倍。
--- | flickMs 以内に下へ flickPx より大きくはらうと、一気に落とす
+-- | 指を離したとき、触れてから flickMs 以内で、最後に1段下げた所（下げていなければ触れた所）から下へ flickPx より離れていれば、一気に落とす
 swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
 swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 
@@ -97,11 +99,11 @@ swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 pauseKeys :: Array String
 pauseKeys = [ "p", "Escape" ]
 
--- | 押しっぱなしで続けて動く操作（回転・落下・HOLD は押しっぱなしでは続かない）
+-- | 画面のボタンを押しっぱなしにすると続けて動く操作（回転・一気に落とす・HOLD は続かない）
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
--- | キーボード（パソコンで確かめるとき用）
+-- | キーボードのキーと操作（パソコンで確かめるとき用）
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
@@ -150,7 +152,7 @@ comboExamples = [ 2, 3, 4, 5 ]
 miniFpsChoices :: Array Int
 miniFpsChoices = [ 30, 60 ]
 
--- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
+-- | 並列で学習するワーカーの数として選べる上限（「自動」のときは、使える処理の数 − 1 で、1〜この数）
 maxWorkers :: Int
 maxWorkers = 4
 
@@ -168,16 +170,20 @@ learnTips =
   , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
   ]
 
--- | 学習した重みをファイルに書き出す形式（id は保存する値。最初の1つが初期値）
+-- | 学習した重みをファイルに書き出す形式（id は保存する値）
 formats :: Array { id :: String, name :: String }
 formats = [ { id: "json", name: "JSON" }, { id: "safetensors", name: "safetensors" }, { id: "base64", name: "base64" } ]
 
+-- | 書き出す形式の初期値（formats の id）
 defaultFmt :: String
 defaultFmt = "json"
 
 -- ===== 設定の初期値 =====
 
--- | メニューの設定（端末に「blk-」のキーで1つずつ保存する）
+-- | メニューの設定（端末に「blk-」のキーで1つずつ保存する）。
+-- | count：対戦の人数、mode・sprintLines・ultraMin：一人用のモードと目標、next・hold：NEXT と HOLD の数、pieces：出てくるブロック（pieceSets の id）、
+-- | pentoRatio：5マスの割合(%)、pentoColor：5マスを別の色にするか、skin5：5マスの見た目、garbageDelay・comboRate・rushStart・rushEvery：おじゃまの調整、
+-- | cols・rows：盤面の大きさ、p1："human"（人）か "ai"、theme・bg・skin・attackFx：テーマ・背景・ブロックの見た目・送る演出の id
 type Settings =
   { count :: Int, mode :: String, sprintLines :: Int, ultraMin :: Int
   , next :: Int, hold :: Int, pieces :: String, pentoRatio :: Int, pentoColor :: Boolean, skin5 :: String
@@ -197,7 +203,7 @@ defaults =
   , theme: "soda", bg: "plain", skin: "gloss", attackFx: "orb", miniFps: 30, help: true
   }
 
--- | 音の設定（soft：効果音のやわらかさ 0〜1）
+-- | 音の設定（sfx・bgm：音量 0〜1、soft：効果音のやわらかさ 0〜1、track：BGM の曲の id（"off" なら鳴らさない）、inst：音色の id）
 type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String, inst :: String }
 
 -- | 音の設定の初期値（保存してない項目はこの値）

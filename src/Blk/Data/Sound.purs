@@ -21,7 +21,7 @@ mtofI = mtof <<< toNumber
 
 -- ===== 音1つの形 =====
 
--- | f：周波数、t：効果音の鳴り始めからの遅れ(秒)、dur：長さ、typ：波の形、gain：音量、attack：立ち上がり、
+-- | f：周波数、t：鳴らす時刻（効果音の表では、鳴り始めからの遅れ。秒）、dur：長さ、typ：波の形、gain：音量、attack：立ち上がり、
 -- | decay を 0 より大きくすると、鳴らした瞬間から自然に減衰する（はじく音）。0 なら dur のあいだ伸ばす、
 -- | release：余韻、cutoff：高域を削る周波数、glide：鳴っている間に近づく周波数（0 は変えない）、detune：ずらし(セント)
 type ToneOpts =
@@ -67,6 +67,7 @@ data Timbre
   -- | 高いところ（from 倍）から、ねらいの音へ下がる
   | Drop { typ :: String, from :: Number, dur :: Number, decay :: Decay, release :: Number }
 
+-- | 音色1つ：id（設定に保存する値）・名前・形
 type Inst = { id :: String, name :: String, timbre :: Timbre }
 
 -- | 木管：基音と3倍音（クラリネットのような奇数倍音）を、息を入れるようにゆっくり立ち上げる。
@@ -106,17 +107,17 @@ instruments =
 heldLength :: { perDecay :: Number, add :: Number }
 heldLength = { perDecay: 3.0, add: 0.06 }
 
--- | 鐘の音に重ねる倍音：周波数の倍率・音量の倍率・やわらかさで弱める割合・余韻の倍率
+-- | 鐘の音に重ねる倍音（BGM と、音色が「ベル」の効果音で）：周波数の倍率・音量の倍率・やわらかさで弱める割合・余韻の倍率
 bellOvertone :: { mult :: Number, gain :: Number, softCut :: Number, decay :: Number }
 bellOvertone = { mult: 2.0, gain: 0.18, softCut: 0.8, decay: 0.5 }
 
 -- ===== 効果音の調整 =====
 
--- | 効果音の長さの倍率（音の長さ・余韻・雑音を、この割合に縮める。BGM には効かない）
+-- | 効果音の長さの倍率（音の長さ・余韻・雑音と、鐘を順に鳴らす間隔をこの割合に縮める。鳴り始めの遅れは縮めない。BGM には効かない）
 sfxShort :: Number
 sfxShort = 0.65
 
--- | 「やわらかさ」の効き方。k（0〜1）に掛けて使う
+-- | 「やわらかさ」k（0〜1。設定の値）の効き方。割合の値は k を掛けて使う
 softness ::
   { cents :: Number, highFrom :: Number, highPow :: Number, quieter :: Number
   , cutoffTop :: Number, cutoffCut :: Number, cutoffFloor :: Number, attackMin :: Number, attackAdd :: Number
@@ -125,7 +126,7 @@ softness =
   { cents: 700.0 -- 音を下げる（セント。700 で5度）
   , highFrom: 600.0, highPow: 1.2 -- この周波数より高い音ほど、小さくする
   , quieter: 0.2 -- 全体の音量を下げる割合
-  , cutoffTop: 2500.0, cutoffCut: 0.75, cutoffFloor: 200.0 -- 高域を削る（上限を決めてから削り、最低は残す）
+  , cutoffTop: 2500.0, cutoffCut: 0.75, cutoffFloor: 200.0 -- 高域を削る（上限を決めてから削り、最後に cutoffFloor を足す）
   , attackMin: 0.004, attackAdd: 0.04 -- 立ち上がり(秒)
   , longer: 0.8 -- 余韻を伸ばす割合
   , roundFrom: 0.3 -- これ以上なら、三角波を正弦波にする
@@ -144,7 +145,7 @@ reverbSend = { sfx: 0.18, sfxSoft: 0.32, bgm: 0.45 }
 masterGain :: { sfx :: Number, bgm :: Number, sfxTime :: Number, bgmTime :: Number }
 masterGain = { sfx: 0.9, bgm: 0.55, sfxTime: 0.05, bgmTime: 0.15 }
 
--- | 連続消去の音が高くなる上限（連続回数）
+-- | 連続消去の音は、続くたびに半音ずつ高くする。高くなるのはこの連続回数まで
 comboPitchMax :: Int
 comboPitchMax = 10
 
@@ -162,6 +163,7 @@ data Voice
   | RisingArp ArpOpts -- 同じく。連続消去が続くほど高くする
   | Bell { m :: Number, at :: Number, amp :: Number, decay :: Number } -- 鐘の音1つ
 
+-- | 効果音1つ：id・名前・音の並び
 type Sfx = { id :: String, name :: String, voices :: Array Voice }
 
 -- | すぐに始まる Arp
@@ -232,7 +234,8 @@ sfxList =
 
 -- ===== BGM（5曲） =====
 
--- | prog はコード進行（音階の何番目を根音にするか。4小節ぶん）。メロディは seed から毎回同じものが作られる
+-- | prog はコード進行（音階の何番目を根音にするか。4小節ぶん）、root：基準の音（MIDI の番号）、arp：分散和音の音（pluck か bell）、
+-- | hat：裏拍の刻みを入れるか、density：拍の頭以外で音を出す割合。メロディは seed から毎回同じものが作られる
 type Track =
   { id :: String, name :: String, bpm :: Number, root :: Int, scale :: Array Int, prog :: Array Int
   , arp :: String, hat :: Boolean, seed :: Int, density :: Number }
@@ -279,8 +282,9 @@ melodyRules ::
   }
 melodyRules = { start: 9, chordUp: 7, chordTones: [ 0, 2, 4, 7, -3 ], passing: [ -2, -1, 1, 2 ], nearest: 3, range: { lo: 5, hi: 14 }, strongRate: 0.92 }
 
--- | 伴奏の作り方。chord：和音の音（根音からの度数）。pad：小節の頭でのばす和音、bass：低い音、pluck・bell：分散和音、
--- | hat：裏拍の刻み、melody：メロディ（次の音まで、最大 hold 拍のばす）
+-- | 伴奏の作り方。chord：和音の音（根音からの度数）。pad：小節の頭でのばす和音（detune はセント、length は小節の何倍）、
+-- | bass：低い音（steps は何番目の8分音符か、down は下げる半音の数、decay は8分音符の何倍）、pluck・bell：分散和音
+-- | （bell は every 個の8分音符ごと、up は上げる半音の数）、hat：裏拍の刻み、melody：メロディ（次の音まで、最大 hold 個の8分音符ぶんのばす）
 bgmParts ::
   { chord :: Array Int
   , pad :: { voice :: ToneOpts, detune :: Array Number, length :: Number }

@@ -69,7 +69,7 @@ type Result = { plan :: Nullable Plan, hold :: Boolean }
 
 -- | 盤面の良さ（手で決めた式。ニューラルネットを使わないときの評価）。
 -- | 高さ・穴・でこぼこを減点し、消した行を加点する。4行消し・5行消しを狙う設定のときは、井戸（1列だけ空けた深い溝）を加点し、
--- | 積み上がりすぎ（盤面の半分より高い）を強く減点する。
+-- | 積み上がりすぎ（安全な高さより上。4マスだけなら盤面の半分）を強く減点する。
 -- | small：小さな消し（4行・5行未満）の行数（減点に使う）
 evaluate :: Fn7 Env AICfg (Array Int) Int Int Int Int Number
 evaluate = mkFn7 \env c b lines tetrises pentas small ->
@@ -97,7 +97,7 @@ evaluate = mkFn7 \env c b lines tetrises pentas small ->
           if w.wx >= 0 then bump0 - ((if w.wx > 0 then abs (hx w.wx - hx (w.wx - 1)) else 0) + (if w.wx < cols - 1 then abs (hx (w.wx + 1) - hx w.wx) else 0))
           else bump0
         s1 = base + k4 * toNumber tetrises + k5 * toNumber pentas - k * goalWeights.smallClear * toNumber small + k * goalWeights.well * toNumber (min w.well (if k5 > k4 then pentaLines else tetrisLines))
-        -- 下半分に積むのは許し（高さの減点をゆるめる）、半分より高くなったら強く減点して詰まりを防ぐ
+        -- 低く積むのは許し（高さの減点をゆるめる）、安全な高さ（下の safe。4マスだけなら盤面の半分）を超えたら強く減点して詰まりを防ぐ
         -- 受け取ったせり上がり（pending）があるときは、そのぶん安全な高さを下げる
         maxH = toNumber (maxFrom h 0 0)
         safe = max goalWeights.safeMin (toNumber rows * (goalWeights.safeBase + goalWeights.safeRisk * c.risk) - toNumber c.pending)

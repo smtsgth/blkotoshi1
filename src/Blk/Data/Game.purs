@@ -14,7 +14,7 @@ pt :: Int -> Int -> { x :: Int, y :: Int }
 pt x y = { x, y }
 
 -- | ブロックの形（左上を原点にした座標）
--- | 4マス（テトロミノ）7種と、5マス（ペントミノ）18種。回転だけでは重ならない鏡写しの形（○m）も入れている
+-- | 4マス（テトロミノ）7種と、5マス（ペントミノ）18種。回転だけでは重ならない鏡写しの形（Fm・J5・N5m・Pm・Ym・S5 など）も別の形として入れている
 shapeList :: Array { name :: String, cells :: Array { x :: Int, y :: Int } }
 shapeList =
   [ { name: "I", cells: [ pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
@@ -55,7 +55,7 @@ pentoColorKeys = O.fromHomogeneous
   , "T5": "T", "U": "J", "V": "L", "W": "S", "X": "Z", "Y": "I", "Ym": "T", "Z5": "Z", "S5": "S"
   }
 
--- | 回した形が重なるとき、ずらして入るかを試す順
+-- | 回した形が重なるとき、ずらして入るかを試す順（右回りの順。左回りは左右を逆にする。AI が置き場所まで回せるかを調べるのにも使う）
 kicks :: Array { kx :: Int, ky :: Int }
 kicks = [ { kx: 0, ky: 0 }, { kx: -1, ky: 0 }, { kx: 1, ky: 0 }, { kx: -2, ky: 0 }, { kx: 2, ky: 0 }, { kx: 0, ky: -1 } ]
 
@@ -73,7 +73,8 @@ pieceSets =
   , { id: "pento", name: "5マスだけ" }
   ]
 
--- | 選べる盤面の大きさの範囲（幅は16まで：AIが1行を16ビットで扱うため）
+-- | 選べる盤面の大きさの範囲。幅の16は、以前の AI が1行を16ビットで持っていたときの上限
+-- | （今は32ビットの整数。広げるときは、AI と学習が正しく動くか確かめる）
 sizeLimits :: { cols :: { min :: Int, max :: Int }, rows :: { min :: Int, max :: Int } }
 sizeLimits = { cols: { min: 4, max: 16 }, rows: { min: 8, max: 40 } }
 
@@ -96,7 +97,7 @@ maxHold = 5
 tetrisLines :: Int
 tetrisLines = 4
 
--- | 続けて消した回数がこれ以上なら「連続消去」（画面に出す）
+-- | 続けて消した回数がこれ以上なら「連続消去」（画面の欄に出し、音を鳴らす）
 comboFrom :: Int
 comboFrom = 2
 
@@ -112,11 +113,11 @@ fallTime = { start: 800.0, step: 70.0, fastest: 70.0 }
 dropPoints :: { soft :: Int, hard :: Int }
 dropPoints = { soft: 1, hard: 2 }
 
--- | 消したライン数ごとの得点（添字＝行数）
+-- | 消したライン数ごとの得点（添字＝行数。これにレベルを掛ける）
 points :: Array Int
 points = [ 0, 100, 300, 500, 800, 1200 ]
 
--- | 消したライン数ごとに相手へ送るせり上がり段数
+-- | 消したライン数ごとに相手へ送るせり上がり段数（添字＝行数。連続消去のぶんは別に足す）
 attackTable :: Array Int
 attackTable = [ 0, 0, 1, 2, 4, 6 ]
 
@@ -128,7 +129,7 @@ maxRise = 8
 lockDelay :: Number
 lockDelay = 450.0
 
--- | 着地後に動かして固定を延ばせる回数
+-- | 1つのブロックで、移動や回転によって固定までの時間を戻せる回数（落ちている間の操作も数える）
 maxResets :: Int
 maxResets = 15
 
@@ -144,13 +145,14 @@ queueLen = 33
 garbageMark :: String
 garbageMark = "G"
 
--- | 自動せり上がりが始まってから、1回の段数が1段ずつ増えるまでの時間(ms)
+-- | 自動せり上がりは、始まってからこの時間(ms)がたつごとに、1回の段数が1段ずつ増える
 rushRampMs :: Number
 rushRampMs = 20000.0
 
 -- ===== 一人用のモード =====
 
--- | 一人用のモード。目標（行数・分）は targets から選ぶ（エンドレスは目標なし）
+-- | 一人用のモード。目標（行数・分）は targets から選ぶ（エンドレスは目標なし）。def：目標の初期値、hint：モードの説明、
+-- | name：目標の数のあとに付ける名前（「40ライン」「2分間」）、menu：メニューのボタン、unit：目標を選ぶボタンの単位
 type Mode = { id :: String, name :: String, menu :: String, unit :: String, targets :: Array Int, def :: Int, hint :: String }
 
 -- | エンドレス（目標なし）
@@ -175,8 +177,9 @@ recentMax = 10
 
 -- ===== おじゃまの調整 =====
 
--- | おじゃまの項目（key は保存のキー、id は画面の部品の名前の頭、fine は −／＋ボタン1回ぶん）。
--- | def は初期値（「初期値」ボタンで戻す値）、desc は項目名や値を操作したときに出す吹き出しの説明
+-- | おじゃまの項目。key：保存のキー、id：画面の部品の名前の頭、label：項目名、aria：スライダーの読み上げ名、
+-- | lo・hi・step：スライダーの範囲と刻み、fine：−／＋ボタン1回ぶん、fineName：そのボタンの読み上げ名の頭、
+-- | def：初期値（「初期値」ボタンで戻す値）、desc：項目名を押したり値を変えたりしたときに出す吹き出しの説明
 type GarbageRuleSpec =
   { key :: String, id :: String, label :: String, aria :: String
   , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String

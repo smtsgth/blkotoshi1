@@ -30,7 +30,7 @@ type Controls =
 -- | 入力を結びつける。操作は文字（left・right・down・rotate（右回り）・rotateLeft（左回り）・drop・hold）にして、c.act に渡す。
 -- | ①ボタン：押した瞬間に1回、続けて押していれば holdRepeat のとおりにくり返す
 -- | ②盤面のタッチ：動かさずに離せば回転（盤面の左半分は左回り、右半分は右回り）、横に1マス以上ずらすたびに移動、下にずらすと1段下げ、
--- |   さっと下へはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり
+-- |   すぐ離して、最後に1段下げた所からさらに下へ離れていれば一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり
 -- | ③キーボード：keys の表のとおり。pauseKeys は一時停止
 bindControls :: Controls -> Effect Unit
 bindControls c = do

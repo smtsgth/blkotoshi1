@@ -64,8 +64,9 @@ unknownColor :: String
 unknownColor = "#888888"
 
 -- ===== ブロック1マスの形 =====
--- 大きさ・位置は1マスの大きさに対する割合。色の明暗は +なら明るく、−なら暗く
+-- 大きさ・位置は1マスの大きさに対する割合（shineTilt は傾き・ラジアン）。色の明暗は +なら明るく、−なら暗く
 
+-- | 1マスの描き方の種類と、その寸法（描くのは Blk.Look の drawShape）
 data SkinShape
   -- | つやつや：上の明るい帯・下の暗い帯・左上の光（shine）・ふち
   = Gloss
@@ -86,6 +87,7 @@ data SkinShape
   -- | ガラス：中の透け具合・ふちの太さ（最低 edgeMin px）と、左上の三角の光（reach：伸びる長さ）
   | Glass { body :: Number, edge :: Number, edgeMin :: Number, shine :: String, reach :: Number }
 
+-- | ブロックの見た目1件：id（保存する値）・名前・形
 type SkinSpec = { id :: String, name :: String, shape :: SkinShape }
 
 -- | つやつや（初めの見た目。表に無い id のときもこれ）
@@ -181,7 +183,7 @@ pendingBar = { width: 0.22, min: 3.0, waiting: 0.35 }
 boxW :: Number
 boxW = 4.6
 
--- | 枠1つの高さ
+-- | 枠1つの高さ（下のすき間 boxGap を含む）
 boxH :: Number
 boxH = 2.8
 
@@ -205,7 +207,7 @@ miniFit = { w: 4.2, h: 2.3 }
 miniRadius :: { max :: Number, scale :: Number }
 miniRadius = { max: 3.0, scale: 0.2 }
 
--- | この回はもう HOLD できないときの、HOLD の枠の濃さ
+-- | このブロックではもう HOLD できないときの、HOLD の中のブロックの濃さ
 usedHoldAlpha :: Number
 usedHoldAlpha = 0.55
 
@@ -223,6 +225,7 @@ sampleCell = 12.0
 -- | 見本の絵の1マス（x, y はマスの位置、t はブロックの名前）
 type SampleCell = { x :: Number, y :: Number, t :: String }
 
+-- | 見本の1マスを書くための道具
 sc :: Number -> Number -> String -> SampleCell
 sc x y t = { x, y, t }
 
@@ -252,14 +255,14 @@ fxOptions =
   , { key: "vibe", label: "スマホの振動" }
   ]
 
--- | おじゃまのときの揺れの強さ（atkShake に入る値）
+-- | おじゃまのときの揺れの強さ（atkShake に入る値。せり上がりと、届いたときのゆれに掛ける）
 attackShake :: Array { v :: Number, name :: String }
 attackShake = [ { v: 0.0, name: "なし" }, { v: 0.5, name: "弱い" }, { v: 1.0, name: "ふつう" }, { v: 1.8, name: "強い" } ]
 
 -- | 消した行数ごとの演出
--- |  acc: 光の色を強調色にする  beam: 光が中央から広がる  sweep: 光の帯が横切る  ring: 衝撃波の輪
--- |  dots: 1マスあたりの粒の数  speed: 粒の勢い  stars: きらめき  confetti: 紙吹雪
--- |  life: 行の光の長さ(ms)  glow: 盤面全体が光る時間(ms)  shake: ゆれの強さ
+-- |  acc: 光の色を強調色にする（中心に白い芯も出す）  beam: 光が中央から上下に広がる  sweep: 光の帯が横切る  ring: 衝撃波の輪
+-- |  dots: 1マスあたりの粒の数  speed: 粒の勢い（消えるまでの時間のばらつきも広がる）  stars: きらめきの数  confetti: 紙吹雪の数
+-- |  life: 行の光の長さ(ms)  glow: 盤面全体が光る時間(ms)  shake: ゆれの強さ（マス）
 type Tier =
   { acc :: Boolean, life :: Number, beam :: Boolean, sweep :: Boolean, ring :: Boolean
   , dots :: Int, speed :: Number, stars :: Int, confetti :: Int, glow :: Number, shake :: Number
@@ -282,11 +285,11 @@ tiers =
 lifeMs :: { land :: Number, sweep :: Number, ring :: Number, hit :: Number, text :: Number }
 lifeMs = { land: 180.0, sweep: 380.0, ring: 520.0, hit: 420.0, text: 1000.0 }
 
--- | はじける粒・きらめき・紙吹雪が出ている長さ(ms)。xxxVar は乱数で足すばらつき
+-- | はじける粒・きらめき・紙吹雪が出ている長さ(ms)。xxxVar は乱数で足すばらつき（粒は、さらに speed 倍）
 debrisMs :: { dot :: Number, dotVar :: Number, star :: Number, starVar :: Number, confetti :: Number, confettiVar :: Number }
 debrisMs = { dot: 650.0, dotVar: 350.0, star: 700.0, starVar: 500.0, confetti: 1500.0, confettiVar: 600.0 }
 
--- | はじける粒の飛び出す速さ（マス/秒。横は±vx/2、上は lift に乱数×vy を足す）
+-- | はじける粒の飛び出す速さ（マス/秒。横は±vx/2、上は lift に乱数×vy を足す。どちらも speed 倍）
 dotMove :: { vx :: Number, vy :: Number, lift :: Number }
 dotMove = { vx: 10.0, vy: 9.0, lift: 3.0 }
 
@@ -302,7 +305,7 @@ confettiMove = { drop: 1.0, dropVar: 4.0, vx: 2.0, vy: 2.0, vyVar: 3.0, rot: 6.0
 confettiFall :: { accel :: Number, max :: Number }
 confettiFall = { accel: 4.0, max: 5.0 }
 
--- | 紙吹雪の左右のゆれ：周期の速さ(ms)と幅
+-- | 紙吹雪の左右のゆれ：ms は揺れのゆっくりさ（2π×ms ミリ秒で1往復）、width は横の速さの振れ幅（マス/秒）
 confettiSway :: { ms :: Number, width :: Number }
 confettiSway = { ms: 200.0, width: 1.5 }
 
@@ -310,7 +313,7 @@ confettiSway = { ms: 200.0, width: 1.5 }
 gravity :: Number
 gravity = 26.0
 
--- | ゆれの強さ：一気に落として置いたとき、おじゃまがせり上がったとき、おじゃまが届いたとき（hit＋段数×perLine）
+-- | ゆれの強さ（マス）：一気に落として置いたとき、おじゃまがせり上がったとき、おじゃまが届いたとき（hit＋段数×perLine）
 shakeKicks :: { hard :: Number, rise :: Number, hit :: Number, perLine :: Number }
 shakeKicks = { hard: 0.12, rise: 0.25, hit: 0.12, perLine: 0.03 }
 
@@ -322,11 +325,11 @@ shakeMs = { base: 220.0, per: 400.0 }
 maxAttackLines :: Int
 maxAttackLines = 8
 
--- | 同時に出す文字の数と、前の文字を上へずらす高さ（文字の大きさの何倍か）
+-- | 同時に出す文字の数と、前の文字を上へずらす高さ（gap × 新しい文字の大きさの倍率。マス）
 textStack :: { max :: Int, gap :: Number }
 textStack = { max: 3, gap: 1.3 }
 
--- | 「○へ +n」と「おじゃま +n」の文字の大きさ
+-- | 「○へ +n」と「おじゃま +n」の文字の大きさ（textLook.size の何倍か）
 textScale :: { sent :: Number, garbage :: Number }
 textScale = { sent: 0.7, garbage: 0.8 }
 
@@ -350,7 +353,8 @@ glowLook = { alpha: 0.28, edge: 0.5 }
 starLook :: { color :: String, alpha :: Number }
 starLook = { color: "#fff", alpha: 0.95 }
 
--- | 紙吹雪の形（マスの何倍か）：回って見えるように、高さを cos(rot×flip) で変える。fadeFrom から消え始める
+-- | 紙吹雪の形（halfW・halfH・w・h はマスの何倍か、minH・offsetY は px）：回って見えるように、高さを cos(rot×flip) で変える。
+-- | 出ている時間の割合が fadeFrom を過ぎると消え始める。color は、ブロックの色が無いときの色
 confettiLook :: { halfW :: Number, halfH :: Number, w :: Number, h :: Number, minH :: Number, offsetY :: Number, flip :: Number, fadeFrom :: Number, fadeLen :: Number, color :: String }
 confettiLook = { halfW: 0.18, halfH: 0.09, w: 0.36, h: 0.18, minH: 1.0, offsetY: 0.5, flip: 1.7, fadeFrom: 0.8, fadeLen: 0.2, color: "#fff" }
 
@@ -399,7 +403,7 @@ flyTime = 520.0
 trailLook :: { len :: Int, alpha :: Number }
 trailLook = { len: 16, alpha: 0.6 }
 
--- | ビームの長さ(ms)：全体と、相手に届くまで
+-- | ビームが出ている時間(ms)：全体と、相手に届くまで
 beamMs :: { life :: Number, reach :: Number }
 beamMs = { life: 420.0, reach: 120.0 }
 
@@ -419,7 +423,7 @@ burstRing = { width: 3.0, minWidth: 1.0, grow: 2.5 }
 orbs :: { max :: Int, gapMs :: Number }
 orbs = { max: 6, gapMs: 70.0 }
 
--- | 弾の大きさ(px)：base＋段数×perLine
+-- | 弾の半径(px)：base＋段数×perLine（段数は maxAttackLines で頭打ち）
 shotLook :: { base :: Number, perLine :: Number }
 shotLook = { base: 7.0, perLine: 2.2 }
 
