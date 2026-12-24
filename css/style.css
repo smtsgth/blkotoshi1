@@ -47,7 +47,7 @@ body.watch .pads { display: none; }
 /* 2〜4人でも1画面に収める（スクロールしない） */
 .pane { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
 .pane canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
-body:not(.watch) .pane.main { cursor: default; }
+body:not(.watch) .pane { cursor: default; }
 #p1 { touch-action: none; }
 .brow { display: flex; align-items: flex-start; gap: 6px; }
 .side { display: block; touch-action: none; }

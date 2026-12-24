@@ -342,7 +342,7 @@ layout app = do
   D.toggleClass bodyEl "multi" (n > 1)
   vm <- viewMode app
   subEl <- el "subtitle"
-  D.setText subEl (if not human then "AI観戦中・盤面をタップで拡大" else if n > 1 then "相手の盤面をタップで拡大" else S.modeLabel vm.mode vm.target)
+  D.setText subEl (if not human then "AI観戦中・盤面をタップで拡大" else if n > 1 then show n <> "人対戦" else S.modeLabel vm.mode vm.target)
   arena <- el "arena"
   w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
   h <- (_ - arenaPad.h) <$> D.clientHeight arena
@@ -517,11 +517,12 @@ goZoom app d = do
   let i = max 0 (min (n - 1) (zi + d))
   D.scrollToLeft z (toNumber i * cw) (not reduce)
 
--- | 拡大表示の操作：盤面のタップで開き（自分が操作している盤面は除く）、拡大中はタップで戻る。
+-- | 拡大表示の操作：観戦のとき、盤面のタップで開き、拡大中はタップで戻る。
+-- | 人が遊ぶゲームでは開かない（拡大すると自分の盤面が隠れたまま、ゲームが進むため）。
 -- | 前へ・次への矢印、横スクロール、左右キーと Esc で切り替える
 bindZoom :: App -> Effect Unit
 bindZoom app = do
-  -- 盤面をタップすると拡大（観戦用。人が操作している盤面は拡大しない）
+  -- 盤面をタップすると拡大（観戦のときだけ）
   arena <- el "arena"
   D.on arena "click" \e -> do
     let t = D.target e
@@ -534,7 +535,7 @@ bindZoom app = do
       _, _, Just pe -> do
         i <- maybe 0 intOf <$> dataOf pe "i"
         ps <- Ref.read app.players
-        unless (maybe false _.human (A.index ps i)) (openZoom app i)
+        unless (maybe false _.human (A.head ps)) (openZoom app i)
       _, _, _ -> pure unit
   zpages <- el "zpages"
   D.on zpages "click" \e -> closestN (D.target e) ".zpage" >>= \z -> when (isJust z) (closeZoom app) -- 盤面をタップで閉じる
