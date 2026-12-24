@@ -1,0 +1,266 @@
+-- | 画面に出す文字（ボタン・項目名・お知らせ・結果・学習の画面の説明など）。言い回しを変えるときはここを直す。
+-- | ここに置かないもの：表の項目の名前と説明（モード・ブロックの組み合わせ・おじゃまは Data/Game、CPU は Data/AI、
+-- | テーマ・見た目・演出は Data/Look、音は Data/Sound、書き出しの形式は Data/Ui）と、index.html に直接書いてある文字
+module Blk.Data.Text where
+
+import Prelude
+
+import Blk.Data.Game (maxPlayers)
+import Blk.Data.Ui (maxWorkers)
+import Data.Tuple (Tuple(..))
+
+-- | ゲームの名前（メニューの題名。index.html にも同じ名前がある）
+appName :: String
+appName = "ブロック落とし"
+
+-- ===== いくつもの画面で使う言葉 =====
+
+type Common =
+  { on :: String, off :: String, yes :: String, no :: String, none :: String, custom :: String, dot :: String, dash :: String, space :: String
+  , tie :: String, score :: String, lines :: String, time :: String, best :: String, placed :: String
+  , quads :: String, pentas :: String, maxCombo :: String
+  , player :: Int -> String, people :: Int -> String, versus :: Int -> String, rank :: Int -> String
+  , points :: String -> String, times :: String -> String, chain :: Int -> String, lineCount :: String -> String
+  , seconds :: String -> String
+  }
+
+common :: Common
+common =
+  { on: "オン", off: "オフ", yes: "有", no: "無", none: "なし", custom: "カスタム"
+  , dot: "・" -- 並べるときの区切り
+  , dash: "—" -- 記録がないとき
+  , space: "　" -- 項目の間の全角の空白
+  , tie: "引き分け", score: "得点", lines: "行数", time: "タイム", best: "ベスト", placed: "置いたブロック"
+  , quads: "4行消し", pentas: "5行消し", maxCombo: "最大の連続"
+  , player: \i -> "P" <> show (i + 1) -- i は0から
+  , people: \n -> show n <> "人"
+  , versus: \n -> show n <> "人対戦"
+  , rank: \n -> show n <> "位"
+  , points: \x -> x <> "点"
+  , times: \x -> x <> "回"
+  , chain: \n -> show n <> "連続"
+  , lineCount: \x -> x <> "ライン"
+  , seconds: \x -> x <> "秒"
+  }
+
+-- ===== 対戦中の画面（名前欄・盤面の上の文字・HOLD と NEXT） =====
+
+type Board =
+  { you :: String, label :: String -> String, zoomLabel :: String -> String, watchHint :: String
+  , level :: String, perRow :: String -> String, timeLeft :: String
+  , cleared :: String, clearedCount :: Int -> String, combo :: String
+  , sentTo :: String -> Int -> String, garbage :: Int -> String, rush :: String
+  , hold :: String, next :: String
+  }
+
+board :: Board
+board =
+  { you: "あなた" -- 人が操作する盤面の名前
+  , label: \name -> name <> "の盤面" -- 読み上げ用
+  , zoomLabel: \name -> name <> "の盤面（拡大）"
+  , watchHint: "AI観戦中・盤面をタップで拡大"
+  , level: "Lv"
+  , perRow: \x -> x <> "秒/段" -- 1段落ちるのにかかる時間
+  , timeLeft: "残り" -- 時間制限の残り時間
+  , cleared: "消去", clearedCount: \n -> "×" <> show n, combo: "連続" -- 盤面の横の「消去」「連続」の枠
+  , sentTo: \to n -> to <> "へ +" <> show n -- おじゃまを送ったとき
+  , garbage: \n -> "おじゃま +" <> show n -- おじゃまがせり上がったとき
+  , rush: "おじゃまタイム！" -- 自動せり上がりが始まるとき
+  , hold: "HOLD", next: "NEXT"
+  }
+
+-- ===== メニュー・一時停止・AI の調整 =====
+
+type Menu =
+  { pentoOwn :: String, pentoSame :: String
+  , human :: String, ai :: String, youPlay :: String, tune :: String
+  , allOn :: String, allOff :: String
+  , start :: String, restart :: String, again :: String
+  , pauseTitle :: String, pauseNote :: String
+  , aiTitle :: String -> String, copiedAll :: String
+  , clearAgain :: String, cleared :: String
+  , sfxTitle :: Int -> String, fps :: Int -> String
+  , reset :: String, minus :: String, decrease :: String, plus :: String, increase :: String
+  , rate :: String -> String, comboExample :: Int -> Int -> String, comboNow :: String -> String
+  , sizeReset :: Int -> Int -> String
+  }
+
+menu :: Menu
+menu =
+  { pentoOwn: "専用の色", pentoSame: "4マスと同じ色"
+  , human: "人", ai: "AI", youPlay: "あなたが操作", tune: "調整 ›"
+  , allOn: "すべてオン", allOff: "すべてオフ"
+  , start: "スタート", restart: "最初から", again: "もう一度" -- メニュー・一時停止・結果の、下のボタン
+  , pauseTitle: "一時停止"
+  , pauseNote: "AIの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
+  , aiTitle: \name -> name <> " のAI"
+  , copiedAll: "全AIに反映しました"
+  , clearAgain: "もう一度押すと消えます", cleared: "消しました" -- 「成績をすべて消す」のボタン
+  , sfxTitle: \n -> "効果音を試聴（" <> show n <> "種類）"
+  , fps: \n -> show n <> "fps"
+  -- おじゃまの項目
+  , reset: "初期値", minus: "−", decrease: "へらす", plus: "＋", increase: "ふやす"
+  , rate: \x -> "×" <> x
+  , comboExample: \combo bonus -> show combo <> "連続 +" <> show bonus
+  , comboNow: \examples -> "今の値では " <> examples <> "。" -- 連続の倍率の説明（Data/Game）の後ろに付ける
+  , sizeReset: \cols rows -> "標準（幅" <> show cols <> "×高さ" <> show rows <> "）に戻す"
+  }
+
+-- ===== 結果の画面 =====
+
+type Result =
+  { youWin :: String, youRank :: Int -> String, winner :: String -> String
+  , clear :: String, timeUp :: String, over :: String
+  , aiPrefix :: String, newRecord :: String, elapsed :: String, perSecond :: String -> String
+  , aiNotRecorded :: String, alive :: String, strength :: String -> String
+  }
+
+result :: Result
+result =
+  { youWin: "あなたの優勝！", youRank: \n -> "あなたは " <> show n <> "位", winner: \name -> name <> " の優勝"
+  , clear: "クリア！", timeUp: "タイムアップ！", over: "ゲームオーバー"
+  , aiPrefix: "AI・" -- AI が遊んだ一人用の結果
+  , newRecord: "　★新記録！"
+  , elapsed: "時間"
+  , perSecond: \x -> "（1秒に" <> x <> "個）" -- 置いたブロックの数の後ろ
+  , aiNotRecorded: "AIの結果は記録しません"
+  , alive: "残り" -- 順位表の、まだ順位が決まっていない人
+  , strength: \name -> "（" <> name <> "）" -- 順位表の名前の後ろの、CPU の強さ
+  }
+
+-- ===== 成績 =====
+-- 最近の結果の文は保存するので、言い回しを変えても、それまでの記録は前の言い回しのまま
+
+type Stats =
+  { hoursMinutes :: Int -> Int -> String, minutes :: Int -> String
+  , ruleName :: Int -> Int -> String -> String, pentoShare :: Int -> String
+  , failed :: Int -> Int -> String, newRecord :: String, first :: String
+  , vsRecord :: Int -> Int -> String, noRecord :: String
+  , solo :: String, ofRule :: String -> String, vs :: String, total :: String, recent :: String
+  , playCount :: String, playTime :: String, clearedLines :: String
+  , clearsOf :: Int -> Int -> String, playsOf :: Int -> String, mostLines :: String -> String
+  , winRate :: Int -> String, beforeByCount :: String
+  }
+
+stats :: Stats
+stats =
+  { hoursMinutes: \h m -> show h <> "時間" <> show m <> "分", minutes: \m -> show m <> "分"
+  , ruleName: \cols rows pieces -> "幅" <> show cols <> "×高さ" <> show rows <> "・" <> pieces
+  , pentoShare: \ratio -> "（5マス" <> show ratio <> "%）"
+  , failed: \done target -> show done <> "/" <> show target <> "ライン（失敗）" -- ライン消しで目標に届かなかった
+  , newRecord: "　★新記録", first: "優勝"
+  , vsRecord: \win games -> show win <> "勝 / " <> show games <> "戦"
+  , noRecord: "まだ記録がありません"
+  , solo: "一人用", ofRule: \rule -> rule <> " の記録", vs: "対戦", total: "通算（あなたが遊んだぶん）", recent: "最近の結果"
+  , playCount: "遊んだ回数", playTime: "遊んだ時間", clearedLines: "消した行数"
+  , clearsOf: \done plays -> "（" <> show done <> "/" <> show plays <> "回クリア）"
+  , playsOf: \plays -> "（" <> show plays <> "回）"
+  , mostLines: \n -> "・最多 " <> n <> "ライン"
+  , winRate: \rate -> "（勝率" <> show rate <> "%）"
+  , beforeByCount: "人数別になる前" -- 人数ごとに分ける前の古い対戦の記録
+  }
+
+-- ===== 学習の画面 =====
+
+type Learn =
+  -- 学習の様子と腕前
+  { running :: String, parallel :: Int -> String, counts :: Int -> Int -> String, average :: String -> String -> String
+  , winRate :: String -> String, stopped :: String, bench :: String -> String -> String -> String, noBench :: String
+  -- ボタンと項目
+  , start :: String, stop :: String, players :: String, par :: String, auto :: String
+  , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
+  , awake :: String, online :: String, measure :: String, randomize :: String, total :: Int -> String
+  -- 重みの保存とファイル
+  , use :: String, initial :: String, saveTitle :: Int -> Int -> String, namePlaceholder :: String, nameLabel :: String
+  , emptySlot :: String, saveCurrent :: String, file :: String, writeFile :: String, readFile :: String
+  , b64Placeholder :: String, b64Label :: String, copy :: String, paste :: String
+  , noSlots :: String, writeSlot :: String, reallyDelete :: String, delete :: String
+  -- 名前と知らせ
+  , autoName :: String -> Int -> String -> String, autoLines :: String -> String, namedAt :: String -> String -> String
+  , pastedName :: String, trainedName :: String -> String
+  , overwritten :: String, saved :: String, trained :: Int -> String, resetInitial :: String, resetRandom :: String
+  , exportedCurrent :: String, exported :: String -> String, copied :: Int -> String, copyFailed :: String
+  , pasted :: String, badText :: String, loaded :: String, badFile :: String, using :: String -> String, deleted :: String
+  , noWorker :: String, full :: Int -> String, measuring :: String
+  }
+
+learn :: Learn
+learn =
+  { running: "学習中…"
+  , parallel: \n -> "（" <> show n <> "並列）"
+  , counts: \games moves -> "　このゲーム数 " <> show games <> "／手数 " <> show moves
+  , average: \moves lines -> "1ゲームの平均 " <> moves <> "手・" <> lines <> "ライン"
+  , winRate: \rate -> "　P1の勝率 " <> rate
+  , stopped: "止まっています"
+  , bench: \lines moves survived -> "腕前（ひとりで積む・おじゃまなし）：平均 " <> lines <> " ライン・" <> moves <> " 手・最後まで続いた割合 " <> survived
+  , noBench: "腕前：まだ測っていません"
+  , start: "学習を始める", stop: "学習を止める"
+  , players: "自己対戦の人数", par: "並列の数", auto: "自動"
+  , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
+  , dest: "結果の保存先", same: "同じ", newSlot: "新しく保存"
+  , awake: "学習中は画面を消さない", online: "遊びながら学習"
+  , measure: "腕前を測る", randomize: "乱数から作り直す"
+  , total: \n -> "学習したゲーム：" <> show n
+  , use: "使う重み", initial: "最初の重み"
+  , saveTitle: \n max -> "重みの保存（" <> show n <> "／" <> show max <> "）"
+  , namePlaceholder: "名前（空なら日時と腕前）", nameLabel: "保存する重みの名前"
+  , emptySlot: "新しい枠", saveCurrent: "今の重みを保存"
+  , file: "ファイル", writeFile: "書き出す", readFile: "読み込む"
+  , b64Placeholder: "ここに base64 の文字を貼り付けて読み込みます", b64Label: "base64 の文字"
+  , copy: "コピー", paste: "貼り付けを読み込む"
+  , noSlots: "保存した重みはまだありません。", writeSlot: "書き出し", reallyDelete: "本当に削除", delete: "削除"
+  -- 保存枠の名前
+  , autoName: \date games lines -> date <> "（" <> show games <> "ゲーム" <> lines <> "）" -- 名前を打たなかったとき
+  , autoLines: \lines -> "・" <> lines <> "ライン" -- autoName の lines（腕前を測ってあるとき）
+  , namedAt: \name date -> name <> "　" <> date
+  , pastedName: "貼り付けた重み"
+  , trainedName: \date -> "学習 " <> date -- 学習結果を「新しく保存」する枠
+  -- 知らせ
+  , overwritten: "枠に上書きしました", saved: "今の重みを保存しました"
+  , trained: \games -> "止めました（" <> show games <> "ゲーム学習）"
+  , resetInitial: "最初の重みに戻しました", resetRandom: "乱数の重みから作り直しました"
+  , exportedCurrent: "今の重みをファイルに書き出しました"
+  , exported: \name -> "「" <> name <> "」をファイルに書き出しました"
+  , copied: \n -> "base64 の文字をコピーしました（" <> show n <> "文字）"
+  , copyFailed: "コピーできませんでした。下の欄の文字を選んでコピーしてください"
+  , pasted: "貼り付けた文字から読み込みました"
+  , badText: "この文字は読めません（base64 の safetensors ではないか、途中で切れています）"
+  , loaded: "ファイルから読み込みました"
+  , badFile: "このファイルは読めません（重みの形が合わないか、途中で切れています）"
+  , using: \name -> "この重みを使います（" <> name <> "）"
+  , deleted: "削除しました"
+  , noWorker: "このブラウザでは、画面なしの学習ができません"
+  , full: \max -> "保存枠がいっぱいです（" <> show max <> "個）。不要な重みを削除してください"
+  , measuring: "腕前を測っています…"
+  }
+
+-- | 学習の画面の項目ごとの説明（項目の名前と文）
+learnTips :: Array (Tuple String String)
+learnTips =
+  [ Tuple "players" $ "画面なしで高速に自己対戦して学びます。2〜" <> show maxPlayers <> "人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
+  , Tuple "par" $ "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大" <> show maxWorkers <> "）。学習中は変えられません。"
+  , Tuple "target" "どの重みから学習を始めるか。保存した重みを選ぶと、その重みから始めます。学習中は変えられません。"
+  , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。"
+  , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
+  , Tuple "online" "ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。"
+  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（学習中は変えられません）。"
+  , Tuple "save" "枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。「新しい枠」は新しく保存します。学習中は上書きできません。学習の前に保存しておくと、あとで元に戻せます。"
+  , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
+  ]
+
+-- ===== 計測表示 =====
+
+type Perf =
+  { measuring :: String
+  , frames :: String -> String -> String -> String, work :: String -> String -> String -> String
+  , ai :: String -> String -> String -> String, aiTime :: String -> String -> String
+  }
+
+perf :: Perf
+perf =
+  { measuring: "計測中…"
+  , frames: \fps late worst -> fps <> "fps　遅れ " <> late <> "回（最長 " <> worst <> "ms）"
+  , work: \average paint worst -> "処理 平均 " <> average <> "ms（うち描画 " <> paint <> "）最大 " <> worst <> "ms"
+  , ai: \time ratio device -> "AI 1手 " <> time <> "　倍率 " <> ratio <> "/" <> device
+  , aiTime: \average worst -> average <> "ms（最大" <> worst <> "）"
+  }

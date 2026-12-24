@@ -23,6 +23,7 @@ import Data.String as Str
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
+import Blk.Data.Text as Tx
 import Blk.Dom as D
 
 -- | この間隔(ms)をこえたフレームを「遅れ」と数える（60fps の2フレームぶん）
@@ -97,7 +98,7 @@ setShown on = do
     Nothing, true -> do
       b <- D.body
       e <- D.appendDiv b "perfhud"
-      D.setText e "計測中…"
+      D.setText e Tx.perf.measuring
       Ref.write (Just e) hud
       D.perfNow >>= \t -> Ref.write (empty t) acc
     Nothing, false -> pure unit
@@ -127,11 +128,11 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
       n = toNumber a.frames
       sec = (now - a.since) / 1000.0
       ms x = show (toNumber (round (x * 10.0)) / 10.0)
-      ai = if a.ai == 0 then "-" else ms (a.aiSum / toNumber a.ai) <> "ms（最大" <> ms a.aiMax <> "）"
+      ai = if a.ai == 0 then "-" else Tx.perf.aiTime (ms (a.aiSum / toNumber a.ai)) (ms a.aiMax)
     D.setText e
-      ( (if A.null flags then "" else "[" <> Str.joinWith " " flags <> "] ") <> show (round (n / sec)) <> "fps　遅れ " <> show a.late <> "回（最長 " <> ms a.gapMax <> "ms）\n"
-          <> "処理 平均 " <> ms (a.work / n) <> "ms（うち描画 " <> ms (a.paint / n) <> "）最大 " <> ms a.workMax <> "ms\n"
-          <> "AI 1手 " <> ai <> "　倍率 " <> ms r <> "/" <> ms d
+      ( (if A.null flags then "" else "[" <> Str.joinWith " " flags <> "] ") <> Tx.perf.frames (show (round (n / sec))) (show a.late) (ms a.gapMax) <> "\n"
+          <> Tx.perf.work (ms (a.work / n)) (ms (a.paint / n)) (ms a.workMax) <> "\n"
+          <> Tx.perf.ai ai (ms r) (ms d)
       )
     Ref.write (empty now) acc
   where

@@ -200,3 +200,19 @@ learnConfig = { moveMs: 700.0, eps: 0.08 }
 -- | 遊びながら学習するときの学習の細かさ（自己対戦より小さく、動きが急に変わらないように）
 onlineRate :: Number
 onlineRate = 0.0007
+
+-- | 学習1回で戻す誤差の大きさの上限（大きすぎる誤差で重みが飛ばないように）
+errorClip :: Number
+errorClip = 1.5
+
+-- | 画面なしの学習中に腕前を測る間隔（ms）
+benchEvery :: Number
+benchEvery = 45000.0
+
+-- | 腕前の測定で遊ぶゲームの数
+benchGames :: Int
+benchGames = 6
+
+-- | 学習の様子に出す平均（手数・ライン・誤差・勝率）で、新しい値をどれだけ取り入れるか
+emaRate :: Number
+emaRate = 0.05

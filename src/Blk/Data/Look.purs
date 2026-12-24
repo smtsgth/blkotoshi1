@@ -329,9 +329,9 @@ maxAttackLines = 8
 textStack :: { max :: Int, gap :: Number }
 textStack = { max: 3, gap: 1.3 }
 
--- | 「○へ +n」と「おじゃま +n」の文字の大きさ（textLook.size の何倍か）
-textScale :: { sent :: Number, garbage :: Number }
-textScale = { sent: 0.7, garbage: 0.8 }
+-- | 「○へ +n」「おじゃま +n」「おじゃまタイム！」の文字の大きさ（textLook.size の何倍か）
+textScale :: { sent :: Number, garbage :: Number, rush :: Number }
+textScale = { sent: 0.7, garbage: 0.8, rush: 1.0 }
 
 -- | 行の光：濃さ、中央から広がるときの始めの高さ・伸びる高さ・速さ、白い芯の位置と高さ（マスの何倍か）
 flashLook :: { alpha :: Number, color :: String, from :: Number, grow :: Number, speed :: Number, coreY :: Number, coreH :: Number }

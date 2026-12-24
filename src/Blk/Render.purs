@@ -30,6 +30,7 @@ import Blk.Data.Look (boxH, boxW, labelH, sepH) as Exports
 import Blk.Data.Look
   ( boxGap, boxH, boxW, ghostAlpha, gridInk, labelFont, labelH, miniFit, miniRadius, overVeil, pendingBar, sample, sample5, sampleCell
   , sepH, usedHoldAlpha )
+import Blk.Data.Text as Tx
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
 import Blk.Look (Skin, Theme, colorOf, skinFor, unknownColor)
@@ -253,8 +254,8 @@ drawSide ctx gameN u theme skin next hold full = do
   let
     widest fs = do
       D.font ctx (D.roundedFont fs)
-      a <- D.measure ctx "HOLD"
-      b <- D.measure ctx "NEXT"
+      a <- D.measure ctx Tx.board.hold
+      b <- D.measure ctx Tx.board.next
       pure (max a b)
     fit fs = do
       m <- widest fs
@@ -292,7 +293,7 @@ drawSide ctx gameN u theme skin next hold full = do
       drawMini ctx t 0.0 y u theme skin a
       Ref.write (y + boxH * u) yRef
   when (hold > 0) do
-    label "HOLD"
+    label Tx.board.hold
     for_ (A.range 0 (hold - 1)) \i -> do
       let
         t = fromMaybe "" (game >>= \g -> A.index g.holds i)
@@ -302,7 +303,7 @@ drawSide ctx gameN u theme skin next hold full = do
       slot t a
     when (next > 0) $ Ref.modify_ (_ + sepH * u) yRef
   when (next > 0) do
-    label "NEXT"
+    label Tx.board.next
     for_ (A.range 0 (next - 1)) \i -> slot (fromMaybe "" (game >>= \g -> A.index g.queue i)) 1.0
 
 -- ===== メニューの見本 =====

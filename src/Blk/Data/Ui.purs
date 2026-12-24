@@ -1,10 +1,8 @@
--- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の画面の説明と書き出しの形式、設定の初期値。
+-- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、設定の初期値。
 -- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Input・Blk.Learn など）
 module Blk.Data.Ui where
 
-import Prelude
-
-import Blk.Data.Game (comboRule, defaultSize, delayRule, maxPlayers, rushEveryRule, rushStartRule, sprint, ultra)
+import Blk.Data.Game (comboRule, defaultSize, delayRule, rushEveryRule, rushStartRule, sprint, ultra)
 import Data.Tuple (Tuple(..))
 
 -- ===== 盤面の並べ方 =====
@@ -157,19 +155,12 @@ miniFpsChoices = [ 30, 60 ]
 maxWorkers :: Int
 maxWorkers = 4
 
--- | 学習の画面の項目ごとの説明（項目の名前と文）
-learnTips :: Array (Tuple String String)
-learnTips =
-  [ Tuple "players" $ "画面なしで高速に自己対戦して学びます。2〜" <> show maxPlayers <> "人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
-  , Tuple "par" $ "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大" <> show maxWorkers <> "）。学習中は変えられません。"
-  , Tuple "target" "どの重みから学習を始めるか。保存した重みを選ぶと、その重みから始めます。学習中は変えられません。"
-  , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。"
-  , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
-  , Tuple "online" "ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。"
-  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（学習中は変えられません）。"
-  , Tuple "save" "枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。「新しい枠」は新しく保存します。学習中は上書きできません。学習の前に保存しておくと、あとで元に戻せます。"
-  , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
-  ]
+-- | 重みの保存枠の数と、枠の名前の長さの上限（文字）
+slotMax :: Int
+slotMax = 16
+
+slotNameMax :: Int
+slotNameMax = 24
 
 -- | 学習した重みをファイルに書き出す形式（id は保存する値）
 formats :: Array { id :: String, name :: String }

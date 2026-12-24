@@ -28,6 +28,7 @@ import Blk.AI as AI
 import Blk.Bits as Bits
 import Blk.Data.AI (AIParams, Preset, defaultPreset, normalCfg, onlineRate, pentaBonus, presets, soon, soonMargin, tetrisBonus)
 import Blk.Data.AI as AD
+import Blk.Data.Text as Tx
 import Blk.Dom as D
 import Blk.Engine (Game)
 import Blk.Engine as E
@@ -92,7 +93,7 @@ presetOf c = _.id <$> A.find (\p -> all (sameParam p.cfg c) params) presets
 
 -- | 設定に当てはまるプリセットの名前（なければ「カスタム」）
 presetName :: AIParams -> String
-presetName c = fromMaybe "カスタム" (presetOf c >>= \id -> _.name <$> A.find (\p -> p.id == id) presets)
+presetName c = fromMaybe Tx.common.custom (presetOf c >>= \id -> _.name <$> A.find (\p -> p.id == id) presets)
 
 -- ===== 操作 =====
 

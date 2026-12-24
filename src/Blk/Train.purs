@@ -26,7 +26,7 @@ import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, defaultConfig, epsDecay, epsMin)
+import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -261,21 +261,9 @@ type St =
 sliceMs :: Number
 sliceMs = 60.0
 
--- | 学習中に腕前を測る間隔（ms）と、測るゲーム数
-benchEvery :: Number
-benchEvery = 45000.0
-
--- | 腕前の測定で遊ぶゲームの数
-benchGames :: Int
-benchGames = 6
-
 -- | 進み具合を画面側へ知らせる間隔（ms）
 progressEvery :: Number
 progressEvery = 1000.0
-
--- | 平均（手数・ライン・誤差・勝率）で、新しい値をどれだけ取り入れるか
-emaRate :: Number
-emaRate = 0.05
 
 -- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる（値は Blk.Data.AI の epsDecay・epsMin）
 epsFor :: Config -> Int -> Number

@@ -7,6 +7,7 @@ import Prelude
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
 import Blk.Data.Game (GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule)
+import Blk.Data.Text as Tx
 import Blk.Data.Ui (Settings, defaults, miniFpsChoices)
 import Blk.Dom as D
 import Blk.Engine as E
@@ -35,10 +36,10 @@ type GarbageRule =
 -- | おじゃまの調整の表（画面のスライダーも、保存・読み込みもこの表から作る）
 garbageRules :: Array GarbageRule
 garbageRules =
-  [ rule delayRule _.garbageDelay (\v s -> s { garbageDelay = v }) \v -> fixed2 (v / 1000.0) <> "秒"
-  , rule comboRule _.comboRate (\v s -> s { comboRate = v }) \v -> "×" <> fixed2 v
-  , rule rushStartRule _.rushStart (\v s -> s { rushStart = v }) \v -> if v <= 0.0 then "なし" else show (floor (v / 1000.0 + 0.5)) <> "秒"
-  , rule rushEveryRule _.rushEvery (\v s -> s { rushEvery = v }) \v -> fixed2 (v / 1000.0) <> "秒"
+  [ rule delayRule _.garbageDelay (\v s -> s { garbageDelay = v }) \v -> Tx.common.seconds (fixed2 (v / 1000.0))
+  , rule comboRule _.comboRate (\v s -> s { comboRate = v }) \v -> Tx.menu.rate (fixed2 v)
+  , rule rushStartRule _.rushStart (\v s -> s { rushStart = v }) \v -> if v <= 0.0 then Tx.common.none else Tx.common.seconds (show (floor (v / 1000.0 + 0.5)))
+  , rule rushEveryRule _.rushEvery (\v s -> s { rushEvery = v }) \v -> Tx.common.seconds (fixed2 (v / 1000.0))
   ]
 
 rule :: GarbageRuleSpec -> (Settings -> Number) -> (Number -> Settings -> Settings) -> (Number -> String) -> GarbageRule

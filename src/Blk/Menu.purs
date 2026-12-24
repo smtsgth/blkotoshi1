@@ -18,7 +18,8 @@ import Effect.Ref as Ref
 import Foreign.Object as O
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
-import Blk.Data.Game (maxHold, maxNext)
+import Blk.Data.Game (comboRule, maxHold, maxNext)
+import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( Settings, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
   , swatchPieces, tipMs )
@@ -79,7 +80,7 @@ renderRules app = do
   game <- inGame app
   sz <- Ref.read app.size
   el "countSeg" >>= flip D.setHtml (seg (A.range 1 E.maxPlayers) \n ->
-    "<button type=\"button\" data-count=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.count) <> "\">" <> show n <> "人</button>")
+    "<button type=\"button\" data-count=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.count) <> "\">" <> Tx.common.people n <> "</button>")
 
   -- 1人のときのモードと目標（modes の表から作る）
   el "modeField" >>= flip D.setHidden (s.count /= 1)
@@ -102,14 +103,14 @@ renderRules app = do
   el "ratioBox" >>= flip D.setHidden (s.pieces /= "mix")
   el "ratioIn" >>= flip D.setValue (show s.pentoRatio)
   el "ratioOut" >>= flip D.setText (show s.pentoRatio <> "%")
-  el "pcolSeg" >>= flip D.setHtml (seg [ true /\ "専用の色", false /\ "4マスと同じ色" ] \(v /\ name) ->
+  el "pcolSeg" >>= flip D.setHtml (seg [ true /\ Tx.menu.pentoOwn, false /\ Tx.menu.pentoSame ] \(v /\ name) ->
     "<button type=\"button\" data-pcol=\"" <> attrBool v <> "\" aria-pressed=\"" <> attrBool (v == s.pentoColor) <> "\">" <> name <> "</button>")
   el "pcolField" >>= flip D.setHidden (s.pieces == "tetro")
 
   el "nextSeg" >>= flip D.setHtml (seg (upTo 0 maxNext) \n ->
     "<button type=\"button\" data-next=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.next) <> "\">" <> show n <> "</button>")
   el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
-    "<button type=\"button\" data-hold=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.hold) <> "\">" <> (if n > 0 then show n else "なし") <> "</button>")
+    "<button type=\"button\" data-hold=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.hold) <> "\">" <> (if n > 0 then show n else Tx.common.none) <> "</button>")
   hc <- holdCount app
   pads <- el "pads"
   D.toggleClass pads "withHold" (hc > 0)
@@ -123,12 +124,12 @@ renderPlayers app = do
     let
       human = isHumanSlot s i
       kind =
-        if i == 0 then "<div class=\"seg mini\"><button type=\"button\" data-p1=\"human\" aria-pressed=\"" <> attrBool human <> "\">人</button><button type=\"button\" data-p1=\"ai\" aria-pressed=\"" <> attrBool (not human) <> "\">AI</button></div>"
-        else "<span class=\"fixed\">AI</span>"
+        if i == 0 then "<div class=\"seg mini\"><button type=\"button\" data-p1=\"human\" aria-pressed=\"" <> attrBool human <> "\">" <> Tx.menu.human <> "</button><button type=\"button\" data-p1=\"ai\" aria-pressed=\"" <> attrBool (not human) <> "\">" <> Tx.menu.ai <> "</button></div>"
+        else "<span class=\"fixed\">" <> Tx.menu.ai <> "</span>"
       right =
-        if human then "<span class=\"you\">あなたが操作</span>"
-        else "<button type=\"button\" class=\"tune\" data-tune=\"" <> show i <> "\"><span>" <> lb <> "</span><small>調整 ›</small></button>"
-    pure ("<div class=\"prow\"><b class=\"pn\">P" <> show (i + 1) <> "</b>" <> kind <> right <> "</div>")
+        if human then "<span class=\"you\">" <> Tx.menu.youPlay <> "</span>"
+        else "<button type=\"button\" class=\"tune\" data-tune=\"" <> show i <> "\"><span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small></button>"
+    pure ("<div class=\"prow\"><b class=\"pn\">" <> Tx.common.player i <> "</b>" <> kind <> right <> "</div>")
   el "playerList" >>= flip D.setHtml (Str.joinWith "" rows)
 
 -- | 見た目：色のテーマ、画面の背景、ブロックの見た目（4マス・5マス）
@@ -173,16 +174,16 @@ renderSwitches app = do
     "<button type=\"button\" data-atk-shake=\"" <> jsNum k.v <> "\" aria-pressed=\"" <> attrBool (k.v == o.atkShake) <> "\">" <> k.name <> "</button>")
 
   pf <- Perf.shown
-  el "helpSeg" >>= flip D.setHtml ("<button type=\"button\" data-help=\"1\" aria-pressed=\"" <> attrBool s.help <> "\">有</button><button type=\"button\" data-help=\"0\" aria-pressed=\"" <> attrBool (not s.help) <> "\">無</button>")
-  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") miniFpsChoices)
-  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">有</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">無</button></div>")
+  el "helpSeg" >>= flip D.setHtml ("<button type=\"button\" data-help=\"1\" aria-pressed=\"" <> attrBool s.help <> "\">" <> Tx.common.yes <> "</button><button type=\"button\" data-help=\"0\" aria-pressed=\"" <> attrBool (not s.help) <> "\">" <> Tx.common.no <> "</button>")
+  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> Tx.menu.fps f <> "</button>") miniFpsChoices)
+  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">" <> Tx.common.yes <> "</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">" <> Tx.common.no <> "</button></div>")
 
   el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k ->
     "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")
 
   el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x ->
     "<button type=\"button\" class=\"chip\" data-fx=\"" <> x.key <> "\" aria-pressed=\"" <> attrBool (F.getOpt x.key o) <> "\">" <> x.label <> "</button>")
-    <> "<button type=\"button\" class=\"chip all\" data-fx=\"*\">" <> (if all (\x -> F.getOpt x.key o) F.fxOptions then "すべてオフ" else "すべてオン") <> "</button>")
+    <> "<button type=\"button\" class=\"chip all\" data-fx=\"*\">" <> (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn) <> "</button>")
 
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
@@ -193,7 +194,7 @@ showOverlay app kind title text = do
   el "ranking" >>= flip D.setHidden true
   el "resultStats" >>= flip D.setHidden true
   el "resumeBtn" >>= flip D.setHidden (kind /= "pause")
-  el "startBtn" >>= flip D.setText (if kind == "menu" then "スタート" else if kind == "pause" then "最初から" else "もう一度")
+  el "startBtn" >>= flip D.setText (if kind == "menu" then Tx.menu.start else if kind == "pause" then Tx.menu.restart else Tx.menu.again)
   el "aiView" >>= flip D.setHidden true
   el "learnView" >>= flip D.setHidden true
   el "menuView" >>= flip D.setHidden false
@@ -371,7 +372,7 @@ renderPresets app = do
   let cur = AC.presetOf c
   el "presetSeg" >>= flip D.setHtml (seg AC.presets (\p ->
     "<button type=\"button\" data-preset=\"" <> p.id <> "\" aria-pressed=\"" <> attrBool (Just p.id == cur) <> "\">" <> p.name <> "</button>")
-    <> "<button type=\"button\" disabled aria-pressed=\"" <> attrBool (isNothing cur) <> "\">カスタム</button>")
+    <> "<button type=\"button\" disabled aria-pressed=\"" <> attrBool (isNothing cur) <> "\">" <> Tx.common.custom <> "</button>")
 
 -- | AI 調整画面を、AIControl.params の表から作る（表に1行足すだけでスライダーやスイッチが増える）。
 -- | 見出し（group）が変わるところに小見出しを入れる
@@ -379,7 +380,7 @@ renderAI :: App -> Effect Unit
 renderAI app = do
   e <- Ref.read app.editing
   c <- aiCfg app e
-  el "aiTitle" >>= flip D.setText ("P" <> show (e + 1) <> " のAI")
+  el "aiTitle" >>= flip D.setText (Tx.menu.aiTitle (Tx.common.player e))
   renderPresets app
   let
     step acc p =
@@ -446,13 +447,14 @@ bindAI app = do
     saveAIs app
     renderAI app
   copyAll <- el "copyAll"
+  copyLabel <- D.getText copyAll -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on copyAll "click" \_ -> do
     i <- Ref.read app.editing
     src <- aiCfg app i
     Ref.modify_ (map (const src)) app.ais
     saveAIs app
-    D.setText copyAll "全AIに反映しました"
-    void (D.setTimeout_ doneMs (D.setText copyAll "全AIにこの設定を使う"))
+    D.setText copyAll Tx.menu.copiedAll
+    void (D.setTimeout_ doneMs (D.setText copyAll copyLabel))
   onClick "aiBack" (closeAI app)
   onClick "aiDone" (closeAI app)
 
@@ -512,22 +514,23 @@ bindStats app = do
       d <- Ref.read app.stats
       el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s))
   statsClear <- el "statsClear"
+  clearLabel <- D.getText statsClear -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on statsClear "click" \_ -> do
     now <- D.dateNow
     armed <- Ref.read app.clearArmed
     if now - armed > toNumber confirmMs then do
       Ref.write now app.clearArmed
-      D.setText statsClear "もう一度押すと消えます"
+      D.setText statsClear Tx.menu.clearAgain
       void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎたあとに確かめる（間に押し直したら、そのまま）
         t <- D.dateNow
         a <- Ref.read app.clearArmed
-        when (t - a >= toNumber confirmMs) (D.setText statsClear "成績をすべて消す")
+        when (t - a >= toNumber confirmMs) (D.setText statsClear clearLabel)
     else do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
       saveStats app
-      D.setText statsClear "消しました"
-      void (D.setTimeout_ doneMs (D.setText statsClear "成績をすべて消す"))
+      D.setText statsClear Tx.menu.cleared
+      void (D.setTimeout_ doneMs (D.setText statsClear clearLabel))
       renderMenu app
 
 -- ===== 音 =====
@@ -540,7 +543,7 @@ saveSound app = Ref.read app.snd >>= D.storeSet "sound"
 renderSound :: App -> Effect Unit
 renderSound app = do
   s <- Ref.read app.snd
-  el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: "オフ" } ]) \k ->
+  el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: Tx.common.off } ]) \k ->
     "<button type=\"button\" class=\"chip\" data-track=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.track) <> "\">" <> k.name <> "</button>")
   el "instSeg" >>= flip D.setHtml (seg Snd.instruments \k ->
     "<button type=\"button\" class=\"chip\" data-inst=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.inst) <> "\">" <> k.name <> "</button>")
@@ -567,7 +570,7 @@ bindSound app = do
       s <- Ref.read app.snd
       when (not has && s.track /= "off") (Snd.setBgm app.sound s.track)
     pure ok
-  el "sfxSummary" >>= flip D.setText ("効果音を試聴（" <> show (A.length Snd.sfxList) <> "種類）")
+  el "sfxSummary" >>= flip D.setText (Tx.menu.sfxTitle (A.length Snd.sfxList))
   sfxGrid <- el "sfxGrid"
   D.setHtml sfxGrid (seg Snd.sfxList \x -> "<button type=\"button\" class=\"chip\" data-sfx=\"" <> x.id <> "\">" <> x.name <> "</button>")
   onPick "sfxGrid" "sfx" \id -> withSound app (Snd.play app.sound id true 0)
@@ -608,12 +611,12 @@ bindSound app = do
 garbageHtml :: GarbageRule -> String
 garbageHtml r =
   "<div class=\"vol\"><span><button type=\"button\" class=\"vlabel\" data-tip=\"" <> r.key <> "\">" <> r.label <> "</button><output id=\"" <> r.id <> "Out\"></output>"
-    <> "<button type=\"button\" class=\"rst\" data-reset=\"" <> r.key <> "\">初期値</button></span>"
+    <> "<button type=\"button\" class=\"rst\" data-reset=\"" <> r.key <> "\">" <> Tx.menu.reset <> "</button></span>"
     <> "<div class=\"tip\" id=\"" <> r.id <> "Tip\" hidden>" <> r.desc <> "</div>"
-    <> "<div class=\"sl\">" <> btn (-r.fine) "−" "へらす"
+    <> "<div class=\"sl\">" <> btn (-r.fine) Tx.menu.minus Tx.menu.decrease
     <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
     <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
-    <> btn r.fine "＋" "ふやす" <> "</div></div>"
+    <> btn r.fine Tx.menu.plus Tx.menu.increase <> "</div></div>"
   where
   btn d sym word = "<button type=\"button\" data-adj=\"" <> r.key <> "\" data-d=\"" <> jsNum d
     <> "\" aria-label=\"" <> r.fineName <> word <> "\">" <> sym <> "</button>"
@@ -625,8 +628,8 @@ renderGarbage app = do
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= flip D.setValue (jsNum (r.get s))
     el (r.id <> "Out") >>= flip D.setText (r.fmt (r.get s))
-  let ex = Str.joinWith "・" (map (\c -> show c <> "連続 +" <> show (E.comboBonus s.comboRate c)) comboExamples)
-  el "comboTip" >>= flip D.setText ("連続して消したとき、消した行のぶんに加えて送る段数の倍率です。今の値では " <> ex <> "。")
+  let ex = Str.joinWith Tx.common.dot (map (\c -> Tx.menu.comboExample c (E.comboBonus s.comboRate c)) comboExamples)
+  el "comboTip" >>= flip D.setText (comboRule.desc <> Tx.menu.comboNow ex)
 
 -- | 値を変えて保存し、表示を直す
 setGarbage :: App -> GarbageRule -> Number -> Effect Unit
@@ -708,7 +711,7 @@ bindSizes app = do
     D.setAttr input "min" (show lim.min)
     D.setAttr input "max" (show lim.max)
   el "ratioIn" >>= \input -> D.setAttr input "step" (show (100 / E.mixBagSize)) -- 1セット（mixBagSize 個）でぴったりの割合になる刻み
-  el "sizeReset" >>= flip D.setText ("標準（幅" <> show E.defaultSize.cols <> "×高さ" <> show E.defaultSize.rows <> "）に戻す")
+  el "sizeReset" >>= flip D.setText (Tx.menu.sizeReset E.defaultSize.cols E.defaultSize.rows)
   el "colsIn" >>= \input -> D.on input "input" \_ -> do
     v <- intOf <$> D.getValue input
     s <- Ref.read app.set

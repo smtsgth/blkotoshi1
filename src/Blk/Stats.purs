@@ -32,6 +32,7 @@ module Blk.Stats
 import Prelude
 
 import Blk.Data.Game (Mode, endless, modes, recentMax)
+import Blk.Data.Text as Tx
 import Blk.Dom as D
 import Blk.Dom (fmtDate)
 import Blk.Engine (maxPlayers, pieceSetName)
@@ -95,7 +96,7 @@ fmtLong ms =
     h = floor (ms / (60.0 * minuteMs))
     m = floor (ms / minuteMs) `mod` 60
   in
-    if h > 0 then show h <> "時間" <> show m <> "分" else show m <> "分"
+    if h > 0 then Tx.stats.hoursMinutes h m else Tx.stats.minutes m
 
 
 -- ===== ルール =====
@@ -108,8 +109,8 @@ ruleKey :: Rule -> String
 ruleKey r = show r.cols <> "x" <> show r.rows <> "|" <> r.pieces <> (if r.pieces == "mix" then ":" <> show r.pentoRatio else "")
 
 ruleName :: Rule -> String
-ruleName r = "幅" <> show r.cols <> "×高さ" <> show r.rows <> "・" <> pieceSetName r.pieces
-  <> (if r.pieces == "mix" then "（5マス" <> show r.pentoRatio <> "%）" else "")
+ruleName r = Tx.stats.ruleName r.cols r.rows (pieceSetName r.pieces)
+  <> (if r.pieces == "mix" then Tx.stats.pentoShare r.pentoRatio else "")
 
 -- ===== 記録の形 =====
 
@@ -239,9 +240,9 @@ recordSolo now { mode, target, rule, game, ms, done } d =
       else r2
     label = modeLabel mode target
     res =
-      if mode == "sprint" then (if done then fmtTime ms 2 else show game.lines <> "/" <> show target <> "ライン（失敗）")
-      else num game.score <> "点"
-    text = label <> "　" <> res <> (if isNew then "　★新記録" else "")
+      if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
+      else Tx.common.points (num game.score)
+    text = label <> Tx.common.space <> res <> (if isNew then Tx.stats.newRecord else "")
   in
     { data: d
         { solo = O.insert key rec d.solo
@@ -263,8 +264,8 @@ recordVs now { n, rank, tie, game, ms, rule } d =
       , win = v.win + (if rank == 1 && not tie then 1 else 0)
       , ranks = if rank >= 1 && rank <= maxPlayers then fromMaybe v.ranks (A.modifyAt (rank - 1) (_ + 1) v.ranks) else v.ranks
       }
-    place = if tie then "引き分け" else if rank == 1 then "優勝" else show rank <> "位"
-    text = show n <> "人対戦　" <> place <> "・" <> show game.lines <> "ライン"
+    place = if tie then Tx.common.tie else if rank == 1 then Tx.stats.first else Tx.common.rank rank
+    text = Tx.common.versus n <> Tx.common.space <> place <> Tx.common.dot <> Tx.common.lineCount (show game.lines)
   in
     d
       { vs = O.insert key v' d.vs
@@ -285,35 +286,36 @@ vsTotal d =
 summary :: Data -> { count :: Int, mode :: String, target :: Int, rule :: Rule } -> String
 summary d { count, mode, target, rule }
   | count > 1 = case O.lookup (show count) d.vs of
-      Just v -> show count <> "人対戦 " <> show v.win <> "勝 / " <> show v.games <> "戦"
-      Nothing -> show count <> "人対戦 まだ記録がありません"
+      Just v -> Tx.common.versus count <> " " <> Tx.stats.vsRecord v.win v.games
+      Nothing -> Tx.common.versus count <> " " <> Tx.stats.noRecord
   | otherwise =
       let
         label = modeLabel mode target
       in
         case toMaybe =<< (_.best <$> soloBest d mode target rule) of
-          Nothing -> label <> " まだ記録がありません"
-          Just b -> label <> " ベスト " <> (if mode == "sprint" then fmtTime b 2 else numN b <> "点")
+          Nothing -> label <> " " <> Tx.stats.noRecord
+          Just b -> label <> " " <> Tx.common.best <> " " <> (if mode == "sprint" then fmtTime b 2 else Tx.common.points (numN b))
 
 -- | 「成績」の中身（数字と決まった文字だけ。入力された文字は入らない）
 html :: Data -> Rule -> String
 html d rule =
-  "<h3>一人用</h3><p class=\"hint\">" <> ruleName rule <> " の記録</p>"
+  h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
     <> foldMap soloRows modes
-    <> "<h3>対戦</h3>"
+    <> h3 Tx.stats.vs
     <> vsPart
-    <> "<h3>通算（あなたが遊んだぶん）</h3>"
-    <> row "遊んだ回数" (num t.games <> "回")
-    <> row "遊んだ時間" (fmtLong t.time)
-    <> row "消した行数" (num t.lines)
-    <> row "置いたブロック" (num t.placed)
-    <> row "4行消し" (num t.quads <> "回")
-    <> row "5行消し" (num t.pentas <> "回")
-    <> row "最大の連続" (show t.maxCombo <> "連続")
-    <> "<h3>最近の結果</h3>"
+    <> h3 Tx.stats.total
+    <> row Tx.stats.playCount (Tx.common.times (num t.games))
+    <> row Tx.stats.playTime (fmtLong t.time)
+    <> row Tx.stats.clearedLines (num t.lines)
+    <> row Tx.common.placed (num t.placed)
+    <> row Tx.common.quads (Tx.common.times (num t.quads))
+    <> row Tx.common.pentas (Tx.common.times (num t.pentas))
+    <> row Tx.common.maxCombo (Tx.common.chain t.maxCombo)
+    <> h3 Tx.stats.recent
     <> recentPart
   where
   t = d.total
+  h3 text = "<h3>" <> text <> "</h3>"
   row a b = "<div class=\"srow\"><span>" <> a <> "</span><b>" <> b <> "</b></div>"
   small s = "<small>" <> s <> "</small>"
   soloRows m = foldMap (soloRow m.id) (if A.null m.targets then [ 0 ] else m.targets)
@@ -322,29 +324,29 @@ html d rule =
       rec = soloBest d mode target rule
       v = case rec of
         Just r | Just b <- toMaybe r.best ->
-          ( if mode == "sprint" then fmtTime b 2 <> small ("（" <> show r.done <> "/" <> show r.plays <> "回クリア）")
-            else numN b <> "点" <> small ("（" <> show r.plays <> "回）")
+          ( if mode == "sprint" then fmtTime b 2 <> small (Tx.stats.clearsOf r.done r.plays)
+            else Tx.common.points (numN b) <> small (Tx.stats.playsOf r.plays)
           ) <> case toMaybe r.lines of
-            Just l | mode == "endless" && l /= 0 -> small ("・最多 " <> num l <> "ライン")
+            Just l | mode == "endless" && l /= 0 -> small (Tx.stats.mostLines (num l))
             _ -> ""
-        Just r | r.plays /= 0 -> "—" <> small ("（" <> show r.plays <> "回）")
-        _ -> "—"
+        Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)
+        _ -> Tx.common.dash
     in
       row (modeLabel mode target) v
   vsRows = A.mapMaybe vsRow (A.range 2 maxPlayers)
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
       rate = if v.games > 0 then round (toNumber v.win / toNumber v.games * 100.0) else 0
-      ranks = S.joinWith "・" (A.mapWithIndex (\k c -> show (k + 1) <> "位 " <> show c) (A.take n v.ranks))
+      ranks = S.joinWith Tx.common.dot (A.mapWithIndex (\k c -> Tx.common.rank (k + 1) <> " " <> show c) (A.take n v.ranks))
     in
-      row (show n <> "人") (show v.win <> "勝 / " <> show v.games <> "戦" <> small ("（勝率" <> show rate <> "%）")) <> "<p class=\"hint sr\">" <> ranks <> "</p>"
-  legacyRow = if d.legacy.games /= 0 then [ row "人数別になる前" (show d.legacy.win <> "勝 / " <> show d.legacy.games <> "戦") ] else []
+      row (Tx.common.people n) (Tx.stats.vsRecord v.win v.games <> small (Tx.stats.winRate rate)) <> "<p class=\"hint sr\">" <> ranks <> "</p>"
+  legacyRow = if d.legacy.games /= 0 then [ row Tx.stats.beforeByCount (Tx.stats.vsRecord d.legacy.win d.legacy.games) ] else []
   vsPart =
     let
       parts = vsRows <> legacyRow
     in
-      if A.null parts then "<p class=\"hint\">まだ記録がありません</p>" else S.joinWith "" parts
+      if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
   recentPart =
-    if A.null d.recent then "<p class=\"hint\">まだ記録がありません</p>"
+    if A.null d.recent then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
     else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span></li>") d.recent <> "</ol>"
 

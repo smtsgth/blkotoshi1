@@ -57,7 +57,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
-import Blk.Data.AI (attackWeight, deathValue, gamma, lineRewards)
+import Blk.Data.AI (attackWeight, deathValue, errorClip, gamma, lineRewards)
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 
@@ -172,10 +172,6 @@ foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Numbe
 -- 層の大きさと重みの並びの位置（learnImpl に渡す）
 dims :: Array Int
 dims = [ nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 ]
-
--- | 学習1回で戻す誤差の大きさの上限（大きすぎる誤差で重みが飛ばないように）
-errorClip :: Number
-errorClip = 1.5
 
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
 -- | （誤差を ±errorClip で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）

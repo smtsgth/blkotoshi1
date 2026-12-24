@@ -21,6 +21,7 @@ import Effect.Ref as Ref
 import Blk.AIControl (AIParams, Ctl)
 import Blk.AIControl as AC
 import Blk.Dom as D
+import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( FontSizes, Settings, SoundSet, arenaPad, calloutUnits, gap, minCell, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
   , tagPad, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
@@ -152,7 +153,7 @@ humanAt app i = do
 
 -- | 名前欄に出す名前（人は「あなた」、CPU は P1〜）
 nameOf :: App -> Int -> Effect String
-nameOf app i = humanAt app i <#> \h -> if h then "あなた" else "P" <> show (i + 1)
+nameOf app i = humanAt app i <#> \h -> if h then Tx.board.you else Tx.common.player i
 
 -- | HOLD の枠の数（ゲーム中はそのゲームの値、そうでなければ設定の値）
 holdCount :: App -> Effect Int
@@ -223,7 +224,7 @@ buildPanes app n = do
           in
             "\n    <section class=\"pane extra\" data-i=\"" <> s <> "\">\n"
               <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"who" <> s <> "\"></span><span class=\"lvb\" id=\"lv" <> s <> "\"></span></div><span class=\"sub\" id=\"sub" <> s <> "\"></span></div>\n"
-              <> "      <div class=\"brow\"><canvas id=\"cv" <> s <> "\" aria-label=\"P" <> show (k + 2) <> "の盤面\"></canvas><canvas id=\"side" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
+              <> "      <div class=\"brow\"><canvas id=\"cv" <> s <> "\" aria-label=\"" <> Tx.board.label (Tx.common.player (k + 1)) <> "\"></canvas><canvas id=\"side" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
               <> "      <div class=\"callout\" id=\"co" <> s <> "\" aria-live=\"polite\"></div>\n"
               <> "    </section>"
       )
@@ -342,7 +343,7 @@ layout app = do
   D.toggleClass bodyEl "multi" (n > 1)
   vm <- viewMode app
   subEl <- el "subtitle"
-  D.setText subEl (if not human then "AI観戦中・盤面をタップで拡大" else if n > 1 then show n <> "人対戦" else S.modeLabel vm.mode vm.target)
+  D.setText subEl (if not human then Tx.board.watchHint else if n > 1 then Tx.common.versus n else S.modeLabel vm.mode vm.target)
   arena <- el "arena"
   w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
   h <- (_ - arenaPad.h) <$> D.clientHeight arena
@@ -438,7 +439,7 @@ buildZoom app = do
         in
           "\n    <section class=\"zpage\" data-i=\"" <> s <> "\">\n"
             <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"zwho" <> s <> "\"></span><span class=\"lvb\" id=\"zlv" <> s <> "\"></span></div><span class=\"sub\" id=\"zsub" <> s <> "\"></span></div>\n"
-            <> "      <div class=\"brow\"><canvas id=\"zcv" <> s <> "\" aria-label=\"P" <> show (p.i + 1) <> "の盤面（拡大）\"></canvas><canvas id=\"zside" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
+            <> "      <div class=\"brow\"><canvas id=\"zcv" <> s <> "\" aria-label=\"" <> Tx.board.zoomLabel (Tx.common.player p.i) <> "\"></canvas><canvas id=\"zside" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
             <> "      <div class=\"callout\" id=\"zco" <> s <> "\"></div>\n"
             <> "    </section>"
     )
@@ -656,7 +657,7 @@ setTag app i who sub big lvEl = do
   nm <- nameOf app i
   label <- aiLabel app i
   measuring <- Ref.read app.measuring
-  fitText measuring who (if human then nm else nm <> "・" <> label) (fontFor whoFont big mini) whoFont.min
+  fitText measuring who (if human then nm else nm <> Tx.common.dot <> label) (fontFor whoFont big mini) whoFont.min
   g <- for (A.index ps i) \p -> Ref.read p.game
   rank <- maybe (pure Nothing) (\p -> Ref.read p.rank) (A.index ps i)
   pt <- Ref.read app.playTime
@@ -664,18 +665,18 @@ setTag app i who sub big lvEl = do
   -- 中身は数字と決まった文字だけ（入力された文字は入らない）。始まる前は 0 を出して、名前欄の高さを変えない
   -- 一人用のモードでは、ライン：タイムと残りの行数、時間：得点と残り時間
   let
-    rk = maybe "" (\r -> "<b class=\"rank\">" <> show r <> "位</b>") rank
-    score = "<div class=\"r\">" <> rk <> "<span>得点</span><b>" <> S.num (maybe 0 _.score g) <> "</b></div>"
-    lines = "<div class=\"r\"><span>行数</span><b>" <> S.num (maybe 0 _.lines g) <> "</b></div>"
+    rk = maybe "" (\r -> "<b class=\"rank\">" <> Tx.common.rank r <> "</b>") rank
+    score = "<div class=\"r\">" <> rk <> "<span>" <> Tx.common.score <> "</span><b>" <> S.num (maybe 0 _.score g) <> "</b></div>"
+    lines = "<div class=\"r\"><span>" <> Tx.common.lines <> "</span><b>" <> S.num (maybe 0 _.lines g) <> "</b></div>"
     time = if isJust g then pt else 0.0
     html = case m.mode of
-      "sprint" -> "<div class=\"r\"><span>タイム</span><b>" <> S.fmtTime time 1 <> "</b></div>"
-        <> "<div class=\"r\"><span>行数</span><b>" <> S.num (maybe 0 _.lines g) <> "<small>/" <> show m.target <> "</small></b></div>"
-      "ultra" -> score <> "<div class=\"r\"><span>残り</span><b>" <> S.fmtTime (S.ultraLimit m.target - time) 1 <> "</b></div>"
+      "sprint" -> "<div class=\"r\"><span>" <> Tx.common.time <> "</span><b>" <> S.fmtTime time 1 <> "</b></div>"
+        <> "<div class=\"r\"><span>" <> Tx.common.lines <> "</span><b>" <> S.num (maybe 0 _.lines g) <> "<small>/" <> show m.target <> "</small></b></div>"
+      "ultra" -> score <> "<div class=\"r\"><span>" <> Tx.board.timeLeft <> "</span><b>" <> S.fmtTime (S.ultraLimit m.target - time) 1 <> "</b></div>"
       _ -> score <> lines
   fitHTML measuring sub html (fontFor subFont big mini) subFont.min
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
-  let lv = "Lv<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0) <> "秒/段</small>"
+  let lv = Tx.board.level <> "<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> Tx.board.perRow (fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0)) <> "</small>"
   void (D.setHtmlCached lvEl lv)
 
 -- | 盤面の画面上の位置（拡大表示中は、見えている拡大した盤面）
@@ -695,8 +696,8 @@ boardRect app i = do
 callout :: Int -> Int -> Int -> Effect Unit
 callout i cleared combo = do
   let
-    html = "<div class=\"lbl\">消去</div><div class=\"box" <> (if cleared >= E.tetrisLines then " hot" else "") <> "\"><b>×" <> show cleared <> "</b></div>"
-      <> (if combo >= E.comboFrom then "<div class=\"lbl\">連続</div><div class=\"box hot\"><b>" <> show combo <> "</b></div>" else "")
+    html = "<div class=\"lbl\">" <> Tx.board.cleared <> "</div><div class=\"box" <> (if cleared >= E.tetrisLines then " hot" else "") <> "\"><b>" <> Tx.board.clearedCount cleared <> "</b></div>"
+      <> (if combo >= E.comboFrom then "<div class=\"lbl\">" <> Tx.board.combo <> "</div><div class=\"box hot\"><b>" <> show combo <> "</b></div>" else "")
   els <- A.mapMaybe toMaybe <$> traverse D.byIdN [ "co" <> show i, "zco" <> show i ]
   for_ els \e -> do
     hidden <- D.getHidden e

@@ -20,6 +20,8 @@ import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.AIControl as AC
 import Blk.Data.Game (rushRampMs)
+import Blk.Data.Look (textScale)
+import Blk.Data.Text as Tx
 import Blk.Data.Ui (buzz, defaultSound, defaults, vibes)
 import Blk.Dom as D
 import Blk.Effects as F
@@ -282,7 +284,7 @@ rush app dt = do
     ps <- Ref.read app.players
     r0 <- Ref.read app.rushT
     when (r0 == 0.0) do
-      for_ ps \p -> F.say p.fx "おじゃまタイム！" true 1.0 false
+      for_ ps \p -> F.say p.fx Tx.board.rush true textScale.rush false
       sfx app "rush"
     Ref.modify_ (_ + dt) app.rushT
     r <- Ref.read app.rushT
@@ -329,13 +331,13 @@ finish app done = do
             saveStats app
           vibrate app (if myRank == 1 then vibes.win else vibes.lose)
           sfx app (if myRank == 1 then "win" else "lose")
-          pure if myRank == 1 then (if tie then "引き分け" else "あなたの優勝！") else "あなたは " <> show myRank <> "位"
+          pure if myRank == 1 then (if tie then Tx.common.tie else Tx.result.youWin) else Tx.result.youRank myRank
         else do
           let w = A.findIndex (_ == Just 1) ranks
           sfx app "win"
           pure case w of
-            Just wi | not tie -> "P" <> show (wi + 1) <> " の優勝"
-            _ -> "引き分け"
+            Just wi | not tie -> Tx.result.winner (Tx.common.player wi)
+            _ -> Tx.common.tie
       showOverlay app "result" title ""
       showRanking app
       showResultStats app me false Nothing
@@ -351,9 +353,9 @@ finishSolo app me done = do
     target = maybe 0 _.target m
     label = S.modeLabel mode target
     title = case mode of
-      "sprint" -> if done then "クリア！" else "ゲームオーバー"
-      "ultra" -> if done then "タイムアップ！" else "ゲームオーバー"
-      _ -> "ゲームオーバー"
+      "sprint" -> if done then Tx.result.clear else Tx.result.over
+      "ultra" -> if done then Tx.result.timeUp else Tx.result.over
+      _ -> Tx.result.over
   res <-
     if me.human then case m of
       Just x -> do
@@ -366,7 +368,7 @@ finishSolo app me done = do
       Nothing -> pure Nothing
     else pure Nothing
   let isNew = maybe false _.isNew res
-  showOverlay app "result" title ((if me.human then "" else "AI・") <> label <> (if isNew then "　★新記録！" else ""))
+  showOverlay app "result" title ((if me.human then "" else Tx.result.aiPrefix) <> label <> (if isNew then Tx.result.newRecord else ""))
   showResultStats app me true res
   vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
@@ -382,19 +384,19 @@ showResultStats app p solo res = do
     isNew = maybe false _.isNew res
     row k v hot = "<div class=\"srow" <> (if hot then " hot" else "") <> "\"><span>" <> k <> "</span><b>" <> v <> "</b></div>"
     rows =
-      (if solo && mode == "sprint" then [ row "タイム" (S.fmtTime pt 2) isNew ] else [])
-        <> [ row "得点" (S.num g.score) (solo && mode /= "sprint" && isNew), row "行数" (S.num g.lines) false ]
-        <> (if not solo || mode == "endless" then [ row "時間" (S.fmtTime pt 1) false ] else [])
-        <> [ row "置いたブロック" (S.num g.placed <> "<small>（1秒に" <> fixed2 (toNumber g.placed / max 1.0 (pt / 1000.0)) <> "個）</small>") false
-           , row "4行消し" (show (fromMaybe 0 (A.index g.clearCounts E.tetrisLines)) <> "回") false
+      (if solo && mode == "sprint" then [ row Tx.common.time (S.fmtTime pt 2) isNew ] else [])
+        <> [ row Tx.common.score (S.num g.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num g.lines) false ]
+        <> (if not solo || mode == "endless" then [ row Tx.result.elapsed (S.fmtTime pt 1) false ] else [])
+        <> [ row Tx.common.placed (S.num g.placed <> "<small>" <> Tx.result.perSecond (fixed2 (toNumber g.placed / max 1.0 (pt / 1000.0))) <> "</small>") false
+           , row Tx.common.quads (Tx.common.times (show (fromMaybe 0 (A.index g.clearCounts E.tetrisLines)))) false
            ]
-        <> (if g.cfg.pieces /= "tetro" then [ row "5行消し" (show (fromMaybe 0 (A.index g.clearCounts E.pentaLines)) <> "回") false ] else [])
-        <> [ row "最大の連続" (show g.maxCombo <> "連続") false ]
+        <> (if g.cfg.pieces /= "tetro" then [ row Tx.common.pentas (Tx.common.times (show (fromMaybe 0 (A.index g.clearCounts E.pentaLines)))) false ] else [])
+        <> [ row Tx.common.maxCombo (Tx.common.chain g.maxCombo) false ]
         <> case res of
-          Just r -> [ row "ベスト" (maybe "—" (\b -> if mode == "sprint" then S.fmtTime b 2 else S.num (floor (b + 0.5)) <> "点") r.best) false ]
+          Just r -> [ row Tx.common.best (maybe Tx.common.dash (\b -> if mode == "sprint" then S.fmtTime b 2 else Tx.common.points (S.num (floor (b + 0.5)))) r.best) false ]
           Nothing -> []
   e <- el "resultStats"
-  D.setHtml e ((if p.human then "" else "<p class=\"hint\">AIの結果は記録しません</p>") <> Str.joinWith "" rows)
+  D.setHtml e ((if p.human then "" else "<p class=\"hint\">" <> Tx.result.aiNotRecorded <> "</p>") <> Str.joinWith "" rows)
   D.setHidden e false
 
 -- | 結果の画面の順位表（順位の小さい順。まだ残っている人は「残り」）
@@ -406,7 +408,7 @@ showRanking app = do
     g <- Ref.read p.game
     nm <- nameOf app p.i
     lb <- aiLabel app p.i
-    pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe "残り" (\x -> show x <> "位") r <> "</b><span>" <> nm <> (if p.human then "" else "（" <> lb <> "）") <> "</span><span class=\"num\">" <> show g.lines <> "ライン</span></li>" }
+    pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe Tx.result.alive Tx.common.rank r <> "</b><span>" <> nm <> (if p.human then "" else Tx.result.strength lb) <> "</span><span class=\"num\">" <> Tx.common.lineCount (show g.lines) <> "</span></li>" }
   e <- el "ranking"
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
   D.setHidden e false
@@ -419,7 +421,7 @@ pause app = do
   when (running && not paused) do
     Ref.write true app.paused
     sfx app "pause"
-    showOverlay app "pause" "一時停止" "AIの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
+    showOverlay app "pause" Tx.menu.pauseTitle Tx.menu.pauseNote
 
 -- | 再開：時間の基準（last）を今にそろえて、loop を動かし直す（止めていた間が経過時間にならないように）
 resume :: App -> Effect Unit
@@ -583,6 +585,6 @@ showFirst app = do
   Ref.modify_ (_ { bg = b.id }) app.set
   applyTheme app s.theme
   applyHelp app
-  showOverlay app "menu" "ブロック落とし" ""
+  showOverlay app "menu" Tx.appName ""
   layout app
   watchLayout app

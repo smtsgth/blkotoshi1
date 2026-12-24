@@ -50,6 +50,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Data.Traversable (for)
+import Blk.Data.Text as Tx
 import Blk.Dom as D
 import Blk.Engine (LockInfo, Pt, tetrisLines, tetro)
 import Blk.Data.Look (Tier, attackShake, attackStyles, fxOptions, gravity, tiers) as Exports
@@ -206,7 +207,7 @@ onLock fx info = do
 
 -- | おじゃまを送ったとき（送った側）
 sent :: Fx -> Int -> String -> Effect Unit
-sent fx n to = say fx (to <> "へ +" <> show n) true textScale.sent true
+sent fx n to = say fx (Tx.board.sentTo to n) true textScale.sent true
 
 -- | おじゃまが届いたとき（受け取った側）
 hit :: Fx -> Int -> Effect Unit
@@ -220,7 +221,7 @@ onGarbage :: Fx -> Int -> Effect Unit
 onGarbage fx n = do
   o <- Ref.read fx.opts
   kick fx (shakeKicks.rise * o.atkShake)
-  when o.text $ say fx ("おじゃま +" <> show n) true textScale.garbage false
+  when o.text $ say fx (Tx.board.garbage n) true textScale.garbage false
 
 -- | 文字。重ならないよう、前の文字を上へずらす。同時に出す数は textStack.max まで
 say :: Fx -> String -> Boolean -> Number -> Boolean -> Effect Unit
