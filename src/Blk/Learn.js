@@ -25,24 +25,20 @@ export const setWake = on => () => {
   wakeWanted = on;
   if (on) wakeTake(); else if (wakeLock) { wakeLock.release(); }
 };
-// 使える処理の数（分からなければ 2）
-export const cores = () => navigator.hardwareConcurrency || 2;
-// ファイルに書き出す（ダウンロードさせる）
-export const downloadText = name => text => () => {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+// 使える処理の数（分からなければ 0）
+export const cores = () => navigator.hardwareConcurrency || 0;
+// ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを待ってから、作った URL を片づける
+const revokeMs = 1000;
+const download = (name, data, type) => {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), revokeMs);
 };
+export const downloadText = name => text => () => { download(name, text, 'application/json'); };
 // バイト列をファイルに書き出す
-export const downloadBytes = name => bytes => () => {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
+export const downloadBytes = name => bytes => () => { download(name, bytes, 'application/octet-stream'); };
 // ファイルを選んで、名前と中身（バイト列）を渡す
 export const pickBytes = cb => () => {
   const input = document.createElement('input');

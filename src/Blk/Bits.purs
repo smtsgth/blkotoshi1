@@ -36,7 +36,7 @@ import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Blk.Engine (Pt, cellsOf, kicks, rotateCells, spawnAt, types)
+import Blk.Engine (Pt, cellsOf, kicks, maxPieceLen, rotateCells, spawnAt, types)
 
 -- ===== ビット盤面 =====
 -- 盤面は「行の配列」で、1行は整数1つ。x 列目のマスが埋まっていれば、下から x 番目のビットが 1。
@@ -254,9 +254,9 @@ placements env b t =
     forms = fromMaybe [] (O.lookup t env.forms)
     turns = fromMaybe [] (O.lookup t env.turns)
     at0 = fromMaybe { x: 0, y: 0 } (O.lookup t env.spawns)
-    -- 落とし始める段。山が出てくる位置の近く（上から5段目まで）にあるときは、エンジンと同じく出てきた位置から
-    -- 動かして届くかを調べる。それより低ければ必ず届き、山の上の段から落としても結果は同じ（5マスのブロックは高さ5まで）
-    start r x = if top <= 5 then reach env b turns at0 r x else Just (top - 5)
+    -- 落とし始める段。山が出てくる位置の近く（上から maxPieceLen 段目まで）にあるときは、エンジンと同じく出てきた位置から
+    -- 動かして届くかを調べる。それより低ければ必ず届き、山の上の段から落としても結果は同じ（ブロックの高さは maxPieceLen まで）
+    start r x = if top <= maxPieceLen then reach env b turns at0 r x else Just (top - maxPieceLen)
   in
     -- 速さのため、置ける場所を1つの配列に順に足していく
     ST.run do

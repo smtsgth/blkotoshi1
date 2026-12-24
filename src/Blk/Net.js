@@ -32,9 +32,9 @@ export const valueImpl = (w, x, dims) => {
   return v;
 };
 // 学習1回（誤差逆伝播）：dims = [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3]。判断は持たず、数の計算だけ。
-// 順方向で h1・h2・価値 v を出し、誤差（target − v、±1.5で切る）を出力側から戻して、重み w をその場で書き換える。
+// 順方向で h1・h2・価値 v を出し、誤差（target − v、±clip で切る）を出力側から戻して、重み w をその場で書き換える。
 // 誤差は更新の前の重みで求める。戻り値は target − v
-export const learnImpl = (w, x, target, lr, dims) => {
+export const learnImpl = (w, x, target, lr, dims, clip) => {
   const [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3] = dims;
   const h1 = new Array(nH1), h2 = new Array(nH2);
   for (let j = 0; j < nH1; j++) {
@@ -49,8 +49,8 @@ export const learnImpl = (w, x, target, lr, dims) => {
   }
   let v = w[oB3];
   for (let k = 0; k < nH2; k++) v += w[oW3 + k] * h2[k];
-  // 誤差（目標 − 今の価値）。大きすぎる誤差で重みが飛ばないよう ±1.5 に切る
-  const err = Math.max(-1.5, Math.min(1.5, target - v));
+  // 誤差（目標 − 今の価値）。大きすぎる誤差は ±clip に切る
+  const err = Math.max(-clip, Math.min(clip, target - v));
   // 誤差を後ろの層から前へ戻す（誤差逆伝播）。ReLU が 0 のユニットには、誤差は流れない
   //  d2[k]：第2層 k 番への誤差、d1[j]：第1層 j 番への誤差
   const d2 = new Array(nH2), d1 = new Array(nH1);

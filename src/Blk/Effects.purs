@@ -55,7 +55,7 @@ import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Data.Traversable (for)
 import Blk.Dom as D
-import Blk.Engine (LockInfo, Pt, tetro)
+import Blk.Engine (LockInfo, Pt, tetrisLines, tetro)
 import Blk.Look (Theme, colorOf)
 
 -- ===== 盤面の演出 =====
@@ -110,14 +110,54 @@ type Tier =
   , dots :: Int, speed :: Number, stars :: Int, confetti :: Int, glow :: Number, shake :: Number
   }
 
--- | 消した行数ごとの演出の強さの表（添字＝行数-1。4行以上は最後の段）
+-- | 消した行数ごとの演出の強さの表（添字＝行数-1。行数が表より多いときは最後の段）
 tiers :: Array Tier
 tiers =
-  [ { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
+  [ single
   , { acc: false, life: 380.0, beam: true, sweep: false, ring: false, dots: 2, speed: 1.0, stars: 0, confetti: 0, glow: 0.0, shake: 0.1 }
   , { acc: true, life: 450.0, beam: true, sweep: true, ring: true, dots: 3, speed: 1.25, stars: 6, confetti: 0, glow: 0.0, shake: 0.22 }
   , { acc: true, life: 600.0, beam: true, sweep: true, ring: true, dots: 4, speed: 1.5, stars: 14, confetti: 45, glow: 750.0, shake: 0.4 }
   ]
+
+-- | 1行消しの演出（いちばん弱い段）
+single :: Tier
+single = { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
+
+-- | 置いた光・光の帯・衝撃波の輪・おじゃまが届いた輪・文字が出ている長さ(ms)
+lifeMs :: { land :: Number, sweep :: Number, ring :: Number, hit :: Number, text :: Number }
+lifeMs = { land: 180.0, sweep: 380.0, ring: 520.0, hit: 420.0, text: 1000.0 }
+
+-- | はじける粒・きらめき・紙吹雪が出ている長さ(ms)。xxxVar は乱数で足すばらつき
+debrisMs :: { dot :: Number, dotVar :: Number, star :: Number, starVar :: Number, confetti :: Number, confettiVar :: Number }
+debrisMs = { dot: 650.0, dotVar: 350.0, star: 700.0, starVar: 500.0, confetti: 1500.0, confettiVar: 600.0 }
+
+-- | ゆれの強さ：一気に落として置いたとき、おじゃまがせり上がったとき、おじゃまが届いたとき（hit＋段数×perLine）
+kicks :: { hard :: Number, rise :: Number, hit :: Number, perLine :: Number }
+kicks = { hard: 0.12, rise: 0.25, hit: 0.12, perLine: 0.03 }
+
+-- | ゆれの長さ(ms)：base＋強さ×per。残りが base を切ると、だんだん弱まる
+shakeMs :: { base :: Number, per :: Number }
+shakeMs = { base: 220.0, per: 400.0 }
+
+-- | 届いたおじゃまの段数が多くても、ゆれや弾の大きさはこの段数で頭打ち
+maxAttackLines :: Int
+maxAttackLines = 8
+
+-- | 同時に出す文字の数と、前の文字を上へずらす高さ（文字の大きさの何倍か）
+textStack :: { max :: Int, gap :: Number }
+textStack = { max: 3, gap: 1.3 }
+
+-- | 「○へ +n」と「おじゃま +n」の文字の大きさ
+textScale :: { sent :: Number, garbage :: Number }
+textScale = { sent: 0.7, garbage: 0.8 }
+
+-- | 紙吹雪が落ちる加速（マス/秒²）と、それより速くならない速さ（マス/秒）
+confettiFall :: { accel :: Number, max :: Number }
+confettiFall = { accel: 4.0, max: 5.0 }
+
+-- | 作り置きする文字の絵の上限（超えたら全部捨てる）
+textCacheMax :: Int
+textCacheMax = 60
 
 -- | 粒の重力（マス/秒²）
 gravity :: Number
@@ -185,22 +225,23 @@ rnd = random
 onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
   o <- Ref.read fx.opts
-  when o.flash $ push fx (item 180.0 (Land info.cells))
-  when info.hard $ kick fx 0.12
+  when o.flash $ push fx (item lifeMs.land (Land info.cells))
+  when info.hard $ kick fx kicks.hard
   when (info.cleared > 0) do
     let
-      tier = fromMaybe defTier (A.index tiers (min info.cleared 4 - 1))
+      tier = fromMaybe single (A.index tiers (min info.cleared (A.length tiers) - 1))
+      width = toNumber (fromMaybe 0 (A.length <$> A.head info.colors)) -- 盤面の幅（消えた行の中身の長さ）
       top = toNumber (fromMaybe 0 (minimum info.rows))
       bottom = toNumber (fromMaybe 0 (maximum info.rows) + 1)
       mid = (top + bottom) / 2.0
     n <- A.length <<< _.items <$> Ref.read fx.st
     when o.flash do
       push fx (item tier.life (RowFlash info.rows tier))
-      when tier.sweep $ push fx (item 380.0 (Sweep top bottom))
-      when tier.ring $ push fx (item 520.0 (Ring (Just mid) (info.cleared >= 4)))
+      when tier.sweep $ push fx (item lifeMs.sweep (Sweep top bottom))
+      when tier.ring $ push fx (item lifeMs.ring (Ring (Just mid) (info.cleared >= tetrisLines)))
       when (tier.glow > 0.0) $ push fx (item tier.glow Glow)
     when (o.particles && n < maxItems) do
-      let rainbow = info.cleared >= 4
+      let rainbow = info.cleared >= tetrisLines
       forWithIndex_ info.rows \ri y ->
         forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
           for_ (upTo tier.dots) \_ -> do
@@ -208,14 +249,14 @@ onLock fx info = do
             a <- rnd
             b <- rnd
             c <- rnd
-            push fx (item (650.0 + c * 350.0 * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * 10.0 * tier.speed, vy: (-b * 9.0 - 3.0) * tier.speed }))
+            push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * 10.0 * tier.speed, vy: (-b * 9.0 - 3.0) * tier.speed }))
       for_ (upTo tier.stars) \_ -> do
         a <- rnd
         b <- rnd
         c <- rnd
         d <- rnd
         e <- rnd
-        push fx (item (700.0 + e * 500.0) (Star { x: a * 10.0, y: top + b * (bottom - top), vy: -2.0 - c * 3.0, size: 0.3 + d * 0.35 }))
+        push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -2.0 - c * 3.0, size: 0.3 + d * 0.35 }))
       for_ (upTo tier.confetti) \_ -> do
         t <- pick "I" tetro
         a <- rnd
@@ -226,47 +267,45 @@ onLock fx info = do
         f <- rnd
         g <- rnd
         h <- rnd
-        push fx (item (1500.0 + h * 600.0) (Conf { kind: t, x: a * 10.0, y: -1.0 - b * 4.0, vx: (c - 0.5) * 2.0, vy: 2.0 + d * 3.0, rot: e * 6.0, vr: (f - 0.5) * 12.0, phase: g * 6.0 }))
+        push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -1.0 - b * 4.0, vx: (c - 0.5) * 2.0, vy: 2.0 + d * 3.0, rot: e * 6.0, vr: (f - 0.5) * 12.0, phase: g * 6.0 }))
     -- 消した行数と連続回数は、盤面の外（横）に出す
     when o.text do
       f <- Ref.read fx.callout
       f info.cleared info.combo
     kick fx tier.shake
-  where
-  defTier = { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
 
 -- | おじゃまを送ったとき（送った側）
 sent :: Fx -> Int -> String -> Effect Unit
-sent fx n to = say fx (to <> "へ +" <> show n) true 0.7 true
+sent fx n to = say fx (to <> "へ +" <> show n) true textScale.sent true
 
 -- | おじゃまが届いたとき（受け取った側）
 hit :: Fx -> Int -> Effect Unit
 hit fx n = do
   o <- Ref.read fx.opts
-  when o.flash $ push fx (item 420.0 (Ring Nothing (n >= 4)))
-  kick fx ((0.12 + toNumber (min n 8) * 0.03) * o.atkShake)
+  when o.flash $ push fx (item lifeMs.hit (Ring Nothing (n >= tetrisLines)))
+  kick fx ((kicks.hit + toNumber (min n maxAttackLines) * kicks.perLine) * o.atkShake)
 
 -- | おじゃまがせり上がったとき
 onGarbage :: Fx -> Int -> Effect Unit
 onGarbage fx n = do
   o <- Ref.read fx.opts
-  kick fx (0.25 * o.atkShake)
-  when o.text $ say fx ("おじゃま +" <> show n) true 0.8 false
+  kick fx (kicks.rise * o.atkShake)
+  when o.text $ say fx ("おじゃま +" <> show n) true textScale.garbage false
 
--- | 文字。重ならないよう、前の文字を上へずらす。同時に出すのは3つまで
+-- | 文字。重ならないよう、前の文字を上へずらす。同時に出す数は textStack.max まで
 say :: Fx -> String -> Boolean -> Number -> Boolean -> Effect Unit
 say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
   Ref.modify_
     ( \s ->
         let
           lifted = map (\it -> case it.k of
-            Text tx -> it { k = Text tx { lift = tx.lift + 1.3 * size } }
+            Text tx -> it { k = Text tx { lift = tx.lift + textStack.gap * size } }
             _ -> it) s.items
           texts = A.findIndex isText lifted
           count = A.length (A.filter isText lifted)
-          trimmed = if count >= 3 then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
+          trimmed = if count >= textStack.max then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
         in
-          s { items = A.snoc trimmed (item 1000.0 (Text { text, acc, size, pop, lift: 0.0 })) }
+          s { items = A.snoc trimmed (item lifeMs.text (Text { text, acc, size, pop, lift: 0.0 })) }
     )
     fx.st
   where
@@ -277,7 +316,7 @@ say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
 -- | 揺らす（強いゆれほど長く）
 kick :: Fx -> Number -> Effect Unit
 kick fx m = Ref.read fx.opts >>= \o -> when (o.shake && m /= 0.0) $
-  Ref.modify_ (\s -> s { shakeMag = max (if s.shakeT > 0.0 then s.shakeMag else 0.0) m, shakeT = 220.0 + m * 400.0 }) fx.st
+  Ref.modify_ (\s -> s { shakeMag = max (if s.shakeT > 0.0 then s.shakeMag else 0.0) m, shakeT = shakeMs.base + m * shakeMs.per }) fx.st
 
 -- | 時間を進める
 update :: Fx -> Number -> Effect Unit
@@ -295,7 +334,7 @@ update fx dt = Ref.modify_ step fx.st
         Conf d ->
           -- ゆっくり舞い落ちる
           let
-            vy = min (d.vy + 4.0 * sec) 5.0
+            vy = min (d.vy + confettiFall.accel * sec) confettiFall.max
           in
             it { k = Conf d { vy = vy, x = d.x + (d.vx + sin (it.t / 200.0 + d.phase) * 1.5) * sec, y = d.y + vy * sec, rot = d.rot + d.vr * sec } }
         _ -> it
@@ -311,7 +350,7 @@ offset fx cell = do
   o <- Ref.read fx.opts
   if not o.shake || s.shakeT <= 0.0 then pure { x: 0.0, y: 0.0 }
   else do
-    let m = s.shakeMag * cell * min 1.0 (s.shakeT / 220.0)
+    let m = s.shakeMag * cell * min 1.0 (s.shakeT / shakeMs.base)
     a <- rnd
     b <- rnd
     pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
@@ -477,7 +516,7 @@ textSprite text px color = do
       D.fillStyle c color
       D.fillText c text (w / 2.0) (h / 2.0)
       let s = { img: sp.img, w, h }
-      Ref.write (O.insert key s (if O.size cache > 60 then O.empty else cache)) textSprites
+      Ref.write (O.insert key s (if O.size cache > textCacheMax then O.empty else cache)) textSprites
       pure s
 
 -- ===== おじゃまを送る演出 =====
@@ -508,6 +547,30 @@ flyTime = 520.0
 -- | 流れ星の尾の点の数
 trailLen :: Int
 trailLen = 16
+
+-- | ビームの長さ(ms)：全体と、相手に届くまで
+beamMs :: { life :: Number, reach :: Number }
+beamMs = { life: 420.0, reach: 120.0 }
+
+-- | 届いたあと、はじける輪が広がっている時間(ms)
+burstMs :: Number
+burstMs = 220.0
+
+-- | 光の玉は段数ぶん飛ぶ：多くても max 個で、次の玉は gapMs 遅れて出る
+orbs :: { max :: Int, gapMs :: Number }
+orbs = { max: 6, gapMs: 70.0 }
+
+-- | 弾が出る点と着く点の高さ（盤面の上からの割合）
+launchAt :: Number
+launchAt = 0.45
+
+-- | 弧の曲がり方：距離に対する割合と、さらに上へ持ち上げる高さ(px)
+arc :: { bend :: Number, lift :: Number }
+arc = { bend: 0.25, lift: 40.0 }
+
+-- | 光の玉の大きさ（尾の点の何倍か）
+headScale :: Number
+headScale = 1.8
 
 -- | 画面上の点
 type Point = { x :: Number, y :: Number }
@@ -542,7 +605,7 @@ removeParts s = traverse_ D.remove (s.parts.head <> s.parts.trail <> s.parts.rin
 
 -- | 弾の大きさ（送った段数で大きくなる）
 shotSize :: Int -> Number
-shotSize n = 7.0 + toNumber (min n 8) * 2.2
+shotSize n = 7.0 + toNumber (min n maxAttackLines) * 2.2
 
 -- | 部品を作る（出番まで見えないようにしておく）
 newParts :: D.Element -> String -> Number -> Effect Parts
@@ -555,7 +618,7 @@ newParts layer style size = do
     sized r e = D.setStyle e "width" (cssPx (2.0 * r)) *> D.setStyle e "height" (cssPx (2.0 * r)) *> pure e
   -- 先に作ったものが下になるので、尾 → 玉 の順に作る
   trail <- if style == "comet" then for (A.range 1 trailLen) \_ -> mk "dot" >>= sized size else pure []
-  head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * 1.8))
+  head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * headScale))
   ring <- if style == "beam" then pure [] else A.singleton <$> mk "ring"
   beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
   pure { head, trail, ring, beam }
@@ -567,15 +630,15 @@ sendShot fx style from to n onHit = do
   if style == "none" || style == "text" || A.length shots >= maxShots then when (style /= "none") onHit
   else do
     let
-      a = { x: from.left + from.width / 2.0, y: from.top + from.height * 0.45 }
-      b = { x: to.left + to.width / 2.0, y: to.top + to.height * 0.45 }
+      a = { x: from.left + from.width / 2.0, y: from.top + from.height * launchAt }
+      b = { x: to.left + to.width / 2.0, y: to.top + to.height * launchAt }
       -- 弧を描いて飛ぶよう、途中の点を横にずらす
-      mid = { x: (a.x + b.x) / 2.0 + (b.y - a.y) * 0.25, y: (a.y + b.y) / 2.0 - abs (b.x - a.x) * 0.25 - 40.0 }
-      count = if style == "orb" then min n 6 else 1
+      mid = { x: (a.x + b.x) / 2.0 + (b.y - a.y) * arc.bend, y: (a.y + b.y) / 2.0 - abs (b.x - a.x) * arc.bend - arc.lift }
+      count = if style == "orb" then min n orbs.max else 1
     new <- for (A.range 0 (count - 1)) \k -> do
       ps <- newParts fx.layer style (shotSize n)
       pure
-        { style, a, b, mid, n, t: -(toNumber k) * 70.0, life: if style == "beam" then 420.0 else flyTime
+        { style, a, b, mid, n, t: -(toNumber k) * orbs.gapMs, life: if style == "beam" then beamMs.life else flyTime
         , hit: if k == count - 1 then Just onHit else Nothing, trail: [], parts: ps
         }
     Ref.write (shots <> new) fx.shots
@@ -587,11 +650,11 @@ updateShots fx dt = do
   let
     moved = map (\s -> s { t = s.t + dt }) shots
     arrived s = case s.hit of
-      Just _ -> s.t >= (if s.style == "beam" then 120.0 else s.life)
+      Just _ -> s.t >= (if s.style == "beam" then beamMs.reach else s.life)
       Nothing -> false
     hits = A.mapMaybe (\s -> if arrived s then s.hit else Nothing) moved
     next = map (\s -> if arrived s then s { hit = Nothing } else s) moved
-    done s = s.t >= s.life + 220.0
+    done s = s.t >= s.life + burstMs
   traverse_ removeParts (A.filter done next)
   Ref.write (A.filter (not <<< done) next) fx.shots
   sequence_ hits
@@ -611,8 +674,8 @@ showShot s
       -- まっすぐな光線：一瞬で伸び、太さが増してから消える
       let
         size = shotSize s.n
-        grow = min 1.0 (s.t / 120.0)
-        fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - 120.0) / (s.life - 120.0))
+        grow = min 1.0 (s.t / beamMs.reach)
+        fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - beamMs.reach) / (s.life - beamMs.reach))
         x = s.a.x + (s.b.x - s.a.x) * grow
         y = s.a.y + (s.b.y - s.a.y) * grow
       forWithIndex_ s.parts.beam \i e ->
@@ -621,7 +684,7 @@ showShot s
   | s.t > s.life = do
       -- 届いたあと：小さくはじける輪
       let
-        q = (s.t - s.life) / 220.0
+        q = (s.t - s.life) / burstMs
         bw = 3.0 * (1.0 - q) + 1.0
         r = shotSize s.n * (1.0 + q * 2.5) + bw / 2.0
       traverse_ hidePart (s.parts.head <> s.parts.trail)
@@ -646,7 +709,7 @@ showShot s
           D.setStyle e "opacity" (show (k * 0.6))
         Nothing -> hidePart e
       for_ s.parts.head \e -> do
-        D.setStyle e "transform" (cssTranslate (pt.x - size * 1.8) (pt.y - size * 1.8))
+        D.setStyle e "transform" (cssTranslate (pt.x - size * headScale) (pt.y - size * headScale))
         D.setStyle e "opacity" "1"
       pure s { trail = trail }
 

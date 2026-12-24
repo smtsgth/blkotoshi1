@@ -40,9 +40,51 @@ import Blk.Look (Theme)
 aiBudget :: Number
 aiBudget = 8.0
 
--- | 盤面どうしのすき間
+-- | 盤面どうしのすき間(px)
 gap :: Number
 gap = 10.0
+
+-- | 盤面と HOLD・NEXT の帯の間(px)。CSS の .brow の gap と同じ
+sideGap :: Number
+sideGap = 6.0
+
+-- | 1マスの大きさの下限(px)：ふつうの表示と拡大表示
+minCell :: Number
+minCell = 2.0
+
+zoomMinCell :: Number
+zoomMinCell = 8.0
+
+-- | 盤面を置く枠の端の余白(px)。拡大表示の h は、名前欄などのぶんも引く
+arenaPad :: { w :: Number, h :: Number }
+arenaPad = { w: 24.0, h: 20.0 }
+
+zoomPad :: { w :: Number, h :: Number }
+zoomPad = { w: 24.0, h: 120.0 }
+
+-- | 使える幅が高さのこの倍より大きいときは、名前欄を盤面の左に置く
+wideRatio :: Number
+wideRatio = 1.15
+
+-- | 測った名前欄に足す余白(px)：盤面の左に置くとき（side）と、上に置くとき（top）
+tagPad :: { side :: Number, top :: Number }
+tagPad = { side: 10.0, top: 6.0 }
+
+-- | 人がいるときの並べ方の選び方：ほかの盤面の大きさを P1 の lo〜hi 倍（step きざみ）で試して、
+-- | P1 の1マス ×（1 + otherWeight × 倍率）がいちばん大きい並べ方にする
+otherScale :: { lo :: Number, hi :: Number, step :: Number }
+otherScale = { lo: 0.3, hi: 0.7, step: 0.05 }
+
+otherWeight :: Number
+otherWeight = 1.2
+
+-- | HOLD・NEXT の帯の1単位（R.boxW）が、盤面の何マスぶんになるかの上限と、縦に残す余白（マス）
+sideScale :: { max :: Number, spare :: Number }
+sideScale = { max: 0.5, spare: 0.2 }
+
+-- | HOLD・NEXT のキャンバスの下の余白(px)
+sideExtra :: Number
+sideExtra = 2.0
 
 -- | HOLD・NEXT の下に「消去」「連続」の枠（約8マスぶん）が入る場所も残す
 calloutUnits :: Number
@@ -53,6 +95,27 @@ calloutUnits = 8.2
 firefoxMaxRatio :: Number
 firefoxMaxRatio = 2.0
 
+-- | 見えている範囲の高さは、min より大きく、窓の高さより slack より小さいときに使う(px)
+visibleHeight :: { min :: Number, slack :: Number }
+visibleHeight = { min: 120.0, slack: 2.0 }
+
+-- | 画面の向きが変わってから、高さを測り直すまでの時間(ms)
+orientationDelay :: Int
+orientationDelay = 300
+
+-- | 名前欄の文字の大きさ(px)：拡大表示（big）・小さな盤面（mini）・ふつう（normal）と、入らないときに縮める下限（min）
+type FontSizes = { big :: Int, mini :: Int, normal :: Int, min :: Int }
+
+whoFont :: FontSizes
+whoFont = { big: 22, mini: 13, normal: 17, min: 9 }
+
+subFont :: FontSizes
+subFont = { big: 20, mini: 12, normal: 16, min: 10 }
+
+-- | 観戦のとき、盤面がこの数以上なら名前欄を小さくする
+watchMiniFrom :: Int
+watchMiniFrom = 3
+
 -- | 音の設定の初期値（保存してない項目はこの値）
 defaultSound :: SoundSet
 defaultSound = { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze", inst: "bell" }
@@ -60,6 +123,10 @@ defaultSound = { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze", inst: "bell" 
 -- | 消した行数ごとの振動
 buzz :: Array (Array Int)
 buzz = [ [ 0 ], [ 15 ], [ 30 ], [ 30, 40, 30 ], [ 40, 50, 40, 50, 90 ] ]
+
+-- | そのほかの振動：おじゃまがせり上がったとき、勝ったとき、負けた（終わった）とき
+vibes :: { garbage :: Array Int, win :: Array Int, lose :: Array Int }
+vibes = { garbage: [ 40 ], win: [ 40, 60, 40 ], lose: [ 200 ] }
 
 -- ===== 状態 =====
 
@@ -117,7 +184,7 @@ type App =
 
 -- | i 番目の CPU の設定（なければ「ふつう」）
 aiCfg :: App -> Int -> Effect AIParams
-aiCfg app i = Ref.read app.ais <#> \a -> fromMaybe (AC.makeConfig "normal") (A.index a i)
+aiCfg app i = Ref.read app.ais <#> \a -> fromMaybe (AC.makeConfig AC.defaultPreset) (A.index a i)
 
 -- | i 番目の CPU の強さの名前（プリセット名か「カスタム」）
 aiLabel :: App -> Int -> Effect String
@@ -215,7 +282,7 @@ viewMode app = do
 sideRatio :: App -> Number -> Effect Number
 sideRatio app units = do
   sz <- Ref.read app.size
-  pure (4.6 * min 0.5 ((toNumber sz.rows - 0.2) / (units + calloutUnits)))
+  pure (R.boxW * min sideScale.max ((toNumber sz.rows - sideScale.spare) / (units + calloutUnits)))
 
 -- | 盤面の部品（名前欄・キャンバス・消去の枠）を、人数ぶんの数にそろえる。2人目以降は HTML を足して作る
 buildPanes :: App -> Int -> Effect Unit
@@ -264,19 +331,19 @@ choosePlan { n, human, w, h, cols, rows, f, sg, big, small } =
   if n == 1 then { plan: { kind: "", m: 0, cols: 1 }, cells: [ fitIn w h big ] }
   else if human then
     let
-      b = fromMaybe { kind: "side", c: 2.0, s: 2.0, score: 0.0 } (search 0.3 Nothing)
+      b = fromMaybe { kind: "side", c: minCell, s: minCell, score: 0.0 } (search otherScale.lo Nothing)
     in
       { plan: { kind: b.kind, m, cols: 1 }, cells: A.cons b.c (A.replicate (n - 1) b.s) }
   else { plan: { kind: "", m: 0, cols: allAI.cols }, cells: A.replicate n allAI.s }
   where
   -- 盤面＋HOLD・NEXT＋名前欄が ww×hh に入る1マスの大きさ
-  fitIn ww hh t = max 2.0 (min ((hh - t.th) / rows) ((ww - sg - t.tw) / (cols + f)))
+  fitIn ww hh t = max minCell (min ((hh - t.th) / rows) ((ww - sg - t.tw) / (cols + f)))
   m = n - 1
   l = cols + f
   mf = toNumber m
   -- ほかの盤面の大きさを P1 の k 倍として、k を変えながら一番よい並べ方を探す（P1 を優先、ほかも見やすく）
   search k best
-    | k > 0.701 = best
+    | k > otherScale.hi + otherScale.step / 2.0 = best -- きざみの端数（0.7000000000000001 など）も含める
     | otherwise =
         let
           -- 案A：右に縦並び
@@ -288,11 +355,11 @@ choosePlan { n, human, w, h, cols, rows, f, sg, big, small } =
           -- P1 の大きさを主に、ほかの盤面も見える大きさになるよう評価する
           pick b (kind /\ c) =
             let
-              score = c * (1.0 + 1.2 * k)
+              score = c * (1.0 + otherWeight * k)
             in
               if c > 0.0 && maybe true (\x -> score > x.score) b then Just { kind, c, s: c * k, score } else b
         in
-          search (k + 0.05) (A.foldl pick best [ "side" /\ cA, "below" /\ cB ])
+          search (k + otherScale.step) (A.foldl pick best [ "side" /\ cA, "below" /\ cB ])
   -- 全員 AI：列の数を1〜n で試し、いちばん大きく映るものを選ぶ
   allAI = A.foldl
     ( \b c ->
@@ -312,8 +379,8 @@ tagSize wide pane = do
   case tag of
     Nothing -> pure { th: 0.0, tw: 0.0 }
     Just te
-      | wide -> D.offsetWidth te <#> \x -> { th: 0.0, tw: x + 10.0 }
-      | otherwise -> D.offsetHeight te <#> \x -> { th: x + 6.0, tw: 0.0 }
+      | wide -> D.offsetWidth te <#> \x -> { th: 0.0, tw: x + tagPad.side }
+      | otherwise -> D.offsetHeight te <#> \x -> { th: x + tagPad.top, tw: 0.0 }
 
 -- | 決めた並べ方どおりに、盤面の部品を格子（arena の grid）に置く
 placePanes :: D.Element -> Plan -> Array (Maybe D.Element) -> Effect Unit
@@ -352,8 +419,8 @@ layout app = do
   subEl <- el "subtitle"
   D.setText subEl (if not human then "AI観戦中・盤面をタップで拡大" else if n > 1 then "相手の盤面をタップで拡大" else S.modeLabel vm.mode vm.target)
   arena <- el "arena"
-  w <- (_ - 24.0) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
-  h <- (_ - 20.0) <$> D.clientHeight arena
+  w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
+  h <- (_ - arenaPad.h) <$> D.clientHeight arena
   s <- Ref.read app.set
   sz <- Ref.read app.size
   hc <- holdCount app
@@ -364,9 +431,9 @@ layout app = do
     hasSide = units /= 0.0
   f <- if hasSide then sideRatio app units else pure 0.0
   let
-    sg = if hasSide then 6.0 else 0.0
+    sg = if hasSide then sideGap else 0.0
     -- 横に広く縦が短い画面（スマホの横向きなど）では、名前欄を盤面の左に置いて、縦を盤面に使う
-    wide = w > h * 1.15
+    wide = w > h * wideRatio
   D.toggleClass bodyEl "wide" wide
 
   -- どの盤面を小さな名前欄にするか決めてから、名前欄の実際の大きさを測る（文字の大きさの設定で変わるため）
@@ -388,11 +455,11 @@ layout app = do
   views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) -> do
     let
       -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
-      cell = max 2.0 (N.floor (fromMaybe 2.0 (A.index res.cells i) * dpr) / dpr)
-      u = if hasSide then cell * f / 4.6 else 0.0
+      cell = max minCell (N.floor (fromMaybe minCell (A.index res.cells i) * dpr) / dpr)
+      u = if hasSide then cell * f / R.boxW else 0.0
     ctx <- D.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
     D.setHidden v.side (not hasSide)
-    sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
+    sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + sideExtra) else pure Nothing
     -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
     for_ (join (A.index panes i)) \p ->
       D.setStyle p "width" (if wide then "" else px (cols * cell + (if hasSide then sg + R.sideWidth u else 0.0)))
@@ -466,17 +533,17 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
       cols = toNumber sz.cols
       rows = toNumber sz.rows
     f <- if hasSide then sideRatio app units else pure 0.0
-    w <- (_ - 24.0) <$> D.clientWidth z
-    h <- (_ - 120.0) <$> D.clientHeight z
-    let cell = max 8.0 (N.floor (min (h / rows) ((w - (if hasSide then 6.0 else 0.0)) / (cols + f))))
+    w <- (_ - zoomPad.w) <$> D.clientWidth z
+    h <- (_ - zoomPad.h) <$> D.clientHeight z
+    let cell = max zoomMinCell (N.floor (min (h / rows) ((w - (if hasSide then sideGap else 0.0)) / (cols + f))))
     ps <- Ref.read app.players
     zv <- for ps \p -> do
-      let u = cell * f / 4.6
+      let u = cell * f / R.boxW
       cv <- el ("zcv" <> show p.i)
       ctx <- D.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
       side <- el ("zside" <> show p.i)
       D.setHidden side (not hasSide)
-      sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
+      sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + sideExtra) else pure Nothing
       co <- D.byIdN ("zco" <> show p.i)
       placeCallout app (toMaybe co) cell u hasSide
       layer <- Ref.new Nothing
@@ -578,7 +645,7 @@ applyAppHeight :: App -> Effect Unit
 applyAppHeight app = do
   v <- Ref.read app.vis
   let
-    known = v.h > 120.0 && v.h < v.winH - 2.0 -- 見えている範囲が分かればそちらを使う
+    known = v.h > visibleHeight.min && v.h < v.winH - visibleHeight.slack -- 見えている範囲が分かればそちらを使う
     h = if known then v.h else v.winH
     top = if known then v.top else 0.0
   when (h > 0.0) (D.rootVar "--app-h" (show (floor (N.round h)) <> "px"))
@@ -597,28 +664,32 @@ bindAppHeight app = do
   fitAppHeight app
   D.onWindow "resize" (fitAppHeight app)
   D.onViewportResize (fitAppHeight app)
-  D.onWindow "orientationchange" (void (D.setTimeout_ 300 (fitAppHeight app)))
+  D.onWindow "orientationchange" (void (D.setTimeout_ orientationDelay (fitAppHeight app)))
   D.watchVisible \top h -> do
     Ref.modify_ (_ { top = top, h = h }) app.vis
     applyAppHeight app
 
 -- ===== 名前欄 =====
 
+-- | 盤面の大きさ（big・mini）に合った文字の大きさ
+fontFor :: FontSizes -> Boolean -> Boolean -> Int
+fontFor f big mini = if big then f.big else if mini then f.mini else f.normal
+
 -- | 数字が枠からはみ出すときは、入るまで文字を小さくする
-fitText :: Boolean -> D.Element -> String -> Int -> Effect Unit
-fitText measuring e text mx = do
+fitText :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
+fitText measuring e text mx lo = do
   D.setData e "fit" "1"
   if measuring then D.setText e text *> D.setStyle e "fontSize" (show mx <> "px")
   else do
     cur <- D.getText e
     unless (cur == text) do
       D.setText e text
-      shrink e mx 9
+      shrink e mx lo
 
 -- | 数字だけが変わったときは測り直さない（数字はどれも同じ幅（tabular-nums）なので、はみ出し方は変わらない。
 -- | 測ると画面の配置計算が毎回走って重い。得点は落とすたびに変わるため）
-fitHTML :: Boolean -> D.Element -> String -> Int -> Effect Unit
-fitHTML measuring e html mx = do
+fitHTML :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
+fitHTML measuring e html mx lo = do
   D.setData e "fit" "1"
   if measuring then D.clearCache e *> D.setData e "shape" "" *> D.setHtml e html *> D.setStyle e "fontSize" (show mx <> "px")
   else do
@@ -628,7 +699,7 @@ fitHTML measuring e html mx = do
       old <- D.getData e "shape"
       unless (old == toNullable (Just shape)) do
         D.setData e "shape" shape
-        shrink e mx 10
+        shrink e mx lo
 
 -- | 数字をすべて 0 にした形（幅が変わりうるかを見る）
 digitShape :: String -> String
@@ -659,7 +730,7 @@ setTag app i who sub big lvEl = do
   nm <- nameOf app i
   label <- aiLabel app i
   measuring <- Ref.read app.measuring
-  fitText measuring who (if human then nm else nm <> "・" <> label) (if big then 22 else if mini then 13 else 17)
+  fitText measuring who (if human then nm else nm <> "・" <> label) (fontFor whoFont big mini) whoFont.min
   g <- for (A.index ps i) \p -> Ref.read p.game
   rank <- maybe (pure Nothing) (\p -> Ref.read p.rank) (A.index ps i)
   pt <- Ref.read app.playTime
@@ -674,11 +745,11 @@ setTag app i who sub big lvEl = do
     html = case m.mode of
       "sprint" -> "<div class=\"r\"><span>タイム</span><b>" <> S.fmtTime time 1 <> "</b></div>"
         <> "<div class=\"r\"><span>行数</span><b>" <> S.num (maybe 0 _.lines g) <> "<small>/" <> show m.target <> "</small></b></div>"
-      "ultra" -> score <> "<div class=\"r\"><span>残り</span><b>" <> S.fmtTime (toNumber m.target * 60000.0 - time) 1 <> "</b></div>"
+      "ultra" -> score <> "<div class=\"r\"><span>残り</span><b>" <> S.fmtTime (S.ultraLimit m.target - time) 1 <> "</b></div>"
       _ -> score <> lines
-  fitHTML measuring sub html (if big then 20 else if mini then 12 else 16)
+  fitHTML measuring sub html (fontFor subFont big mini) subFont.min
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
-  let lv = "Lv<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> fixed2 (maybe 800.0 E.speed g / 1000.0) <> "秒/段</small>"
+  let lv = "Lv<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0) <> "秒/段</small>"
   void (D.setHtmlCached lvEl lv)
 
 -- | 盤面の画面上の位置（拡大表示中は、見えている拡大した盤面）
@@ -698,8 +769,8 @@ boardRect app i = do
 callout :: Int -> Int -> Int -> Effect Unit
 callout i cleared combo = do
   let
-    html = "<div class=\"lbl\">消去</div><div class=\"box" <> (if cleared >= 4 then " hot" else "") <> "\"><b>×" <> show cleared <> "</b></div>"
-      <> (if combo >= 2 then "<div class=\"lbl\">連続</div><div class=\"box hot\"><b>" <> show combo <> "</b></div>" else "")
+    html = "<div class=\"lbl\">消去</div><div class=\"box" <> (if cleared >= E.tetrisLines then " hot" else "") <> "\"><b>×" <> show cleared <> "</b></div>"
+      <> (if combo >= E.comboFrom then "<div class=\"lbl\">連続</div><div class=\"box hot\"><b>" <> show combo <> "</b></div>" else "")
   els <- A.mapMaybe toMaybe <$> traverse D.byIdN [ "co" <> show i, "zco" <> show i ]
   for_ els \e -> do
     hidden <- D.getHidden e
@@ -722,7 +793,7 @@ placeCallout app me cell u hasSide = for_ me \e -> do
     ol <- D.offsetLeft r
     ot <- D.offsetTop r
     ph <- D.clientHeight par
-    D.setStyle e "left" (px (ol + toNumber sz.cols * cell + 6.0))
+    D.setStyle e "left" (px (ol + toNumber sz.cols * cell + sideGap))
     D.setStyle e "top" ""
     D.setStyle e "bottom" (px (ph - (ot + toNumber sz.rows * cell))) -- 盤面の下端にそろえる
     D.setStyle e "width" (px (R.sideWidth u))
@@ -818,7 +889,7 @@ tagKey app i g = do
     time = if isJust g then pt else 0.0
     shown = case m.mode of
       "sprint" -> S.fmtTime time 1
-      "ultra" -> S.fmtTime (toNumber m.target * 60000.0 - time) 1
+      "ultra" -> S.fmtTime (S.ultraLimit m.target - time) 1
       _ -> ""
   pure $ maybe "-" (\x -> show x.score <> "|" <> show x.lines <> "|" <> show x.level) g
     <> "|" <> maybe "" show rank <> "|" <> shown
@@ -835,9 +906,9 @@ clearPlayers app = do
 setSize :: App -> Int -> Int -> Effect Unit
 setSize app c r = Ref.write (E.clampSize c r) app.size
 
--- | 小さな盤面か（名前欄を小さくする盤面。自分が操作するときは自分以外、観戦のときは3人以上）
+-- | 小さな盤面か（名前欄を小さくする盤面。自分が操作するときは自分以外、観戦のときは watchMiniFrom 人以上）
 isMini :: Int -> Boolean -> Int -> Boolean
-isMini n human i = n > 1 && (if human then i > 0 else n >= 3)
+isMini n human i = n > 1 && (if human then i > 0 else n >= watchMiniFrom)
 
 -- | 対戦画面の操作説明（#helpBar）を出す・隠す。高さが変わるので、配置をやり直す
 applyHelp :: App -> Effect Unit

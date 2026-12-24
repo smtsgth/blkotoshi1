@@ -30,7 +30,7 @@ import Blk.Dom as D
 import Blk.Net as N
 import Blk.Net (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
-import Blk.Settings (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
+import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Train as T
 
 foreign import data Worker :: Type
@@ -49,6 +49,62 @@ foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 maxWorkers :: Int
 maxWorkers = 4
 
+-- | 使える処理の数が分からないときの数
+fallbackCores :: Int
+fallbackCores = 2
+
+-- | 画面から始める学習の条件：おじゃまの遅れ(ms)を手数に直すときの1手ぶんの時間と、ためしにランダムに置く割合
+learnConfig :: { moveMs :: Number, eps :: Number }
+learnConfig = { moveMs: 700.0, eps: 0.08 }
+
+-- | 学習中に重みを保存する間隔(ms)
+autoSaveMs :: Number
+autoSaveMs = 10000.0
+
+-- | ファイルに書き出す形式（id は保存する値。最初の1つが初期値）
+formats :: Array { id :: String, name :: String }
+formats = [ { id: "json", name: "JSON" }, { id: "safetensors", name: "safetensors" }, { id: "base64", name: "base64" } ]
+
+defaultFmt :: String
+defaultFmt = "json"
+
+-- | v が formats にある形式ならそのまま、なければ初期値
+fmtOr :: String -> String
+fmtOr v = if A.any (\f -> f.id == v) formats then v else defaultFmt
+
+-- | 書き出すファイル名の頭と、形式ごとの拡張子
+filePrefix :: String
+filePrefix = "blk-net-"
+
+extensions :: { json :: String, safetensors :: String, base64 :: String }
+extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
+
+-- | 保存枠の名前の長さの上限（文字）
+slotNameMax :: Int
+slotNameMax = 24
+
+-- 「学習する重み」「結果の保存先」「今の重みを保存」の選択で、枠の番号の代わりに使う値
+
+-- | 学習する重み：今の重み
+targetCurrent :: Int
+targetCurrent = -1
+
+-- | 結果の保存先：学習する重みと同じ
+destSame :: Int
+destSame = -2
+
+-- | 結果の保存先：今の重み
+destCurrent :: Int
+destCurrent = -1
+
+-- | 結果の保存先：新しく保存
+destNew :: Int
+destNew = -3
+
+-- | 今の重みを保存：新しい枠
+saveToNew :: Int
+saveToNew = -1
+
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
@@ -63,7 +119,7 @@ type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 -- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
 type St =
-  { workers :: Array Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜4）
+  { workers :: Array Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜maxPlayers）
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
@@ -73,10 +129,10 @@ type St =
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
-  , fmt :: String -- ファイルに書き出す形式（json／safetensors／base64。保存は blk-learnfmt）
+  , fmt :: String -- ファイルに書き出す形式（formats の id。保存は blk-learnfmt）
   , b64 :: String -- 画面に出している base64 の文字（safetensors の中身）
-  , saveTo :: Int -- 「今の重みを保存」の保存先（-1：新しい枠、i：保存した i 番目を上書き）
-  , dest :: Int -- 学習結果の保存先（-2：学習する重みと同じ、-1：今の重み、i：保存した i 番目、-3：新しく保存）
+  , saveTo :: Int -- 「今の重みを保存」の保存先（saveToNew：新しい枠、i：保存した i 番目を上書き）
+  , dest :: Int -- 学習結果の保存先（destSame：学習する重みと同じ、destCurrent：今の重み、destNew：新しく保存、i：保存した i 番目）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   }
@@ -85,8 +141,8 @@ type St =
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
-    { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    { workers: [], reports: [], stops: [], running: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -118,7 +174,7 @@ init = do
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
       w' <- N.upgrade w -- 特徴が13個だったころの保存も、足した入力を0にして使う
       Just { name, t, w: w' }
-  Ref.modify_ (_ { total = total, fmt = (if fmtSaved == Just "safetensors" || fmtSaved == Just "base64" then fromMaybe "json" fmtSaved else "json"), players = (if pl >= 1 && pl <= maxPlayers then pl else 2), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
+  Ref.modify_ (_ { total = total, fmt = maybe defaultFmt fmtOr fmtSaved, players = (if pl >= 1 && pl <= maxPlayers then pl else T.defaultConfig.players), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
 -- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
 save :: Effect Unit
@@ -208,14 +264,14 @@ render = do
         <> A.fold (map (\n -> btn ("data-learn=\"par:" <> show n <> "\" aria-pressed=\"" <> pressed (s.par == n) <> "\"" <> (if s.running then " disabled" else "")) (if n == 0 then "自動" else show n)) (A.range 0 maxWorkers))
         <> "</div></div>"
         <> "<div class=\"field\">" <> lab s "target" "学習する重み" <> "<div class=\"chips\">"
-        <> targetChip s (-1) "今の重み"
+        <> targetChip s targetCurrent "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
         <> "</div></div>"
         <> "<div class=\"field\">" <> lab s "dest" "結果の保存先" <> "<div class=\"chips\">"
-        <> destChip s (-2) "同じ"
-        <> destChip s (-1) "今の重み"
+        <> destChip s destSame "同じ"
+        <> destChip s destCurrent "今の重み"
         <> A.fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots)
-        <> destChip s (-3) "新しく保存"
+        <> destChip s destNew "新しく保存"
         <> "</div></div>"
         <> "<div class=\"field\">" <> lab s "awake" "学習中は画面を消さない" <> "<div class=\"seg\">"
         <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") "オン" <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") "オフ"
@@ -238,8 +294,8 @@ lab _ k text =
 -- | 詳しい説明（key と文）
 tips :: Array (Tuple String String)
 tips =
-  [ Tuple "players" "画面なしで高速に自己対戦して学びます。2〜4人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
-  , Tuple "par" "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大4）。学習中は変えられません。"
+  [ Tuple "players" $ "画面なしで高速に自己対戦して学びます。2〜" <> show maxPlayers <> "人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
+  , Tuple "par" $ "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大" <> show maxWorkers <> "）。学習中は変えられません。"
   , Tuple "target" "どの重みから学習を始めるか。保存した重みを選ぶと、その重みから始めます。学習中は変えられません。"
   , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。"
   , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
@@ -270,16 +326,14 @@ slotsHtml cur s =
     <> fold (A.mapWithIndex (\i sl -> useChip (sl.w == cur) ("data-learn=\"slot-load:" <> show i <> "\"") sl.name) s.slots)
     <> "</div></div>"
     <> "<div class=\"field\">" <> lab s "save" ("重みの保存（" <> show (A.length s.slots) <> "／" <> show slotMax <> "）")
-    <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"24\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
+    <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"名前（空なら日時と腕前）\" aria-label=\"保存する重みの名前\">"
     <> "<div class=\"chips\">"
-    <> saveChip (-1) "新しい枠"
+    <> saveChip saveToNew "新しい枠"
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
     <> "</div>"
     <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">今の重みを保存</button></div></div>"
     <> "<div class=\"field\">" <> lab s "file" "ファイル" <> "<div class=\"seg\">"
-    <> "<button type=\"button\" data-learn=\"fmt:json\" aria-pressed=\"" <> (if s.fmt == "json" then "true" else "false") <> "\">JSON</button>"
-    <> "<button type=\"button\" data-learn=\"fmt:safetensors\" aria-pressed=\"" <> (if s.fmt == "safetensors" then "true" else "false") <> "\">safetensors</button>"
-    <> "<button type=\"button\" data-learn=\"fmt:base64\" aria-pressed=\"" <> (if s.fmt == "base64" then "true" else "false") <> "\">base64</button>"
+    <> A.foldMap (\f -> "<button type=\"button\" data-learn=\"fmt:" <> f.id <> "\" aria-pressed=\"" <> (if s.fmt == f.id then "true" else "false") <> "\">" <> f.name <> "</button>") formats
     <> "</div><div class=\"chips\">"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">書き出す</button>"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">読み込む</button>"
@@ -315,7 +369,7 @@ putSlot name keepName w msg = do
     slots = case overwrite of
       Just old -> fromMaybe s.slots (A.updateAt s.saveTo (entry { name = if keepName then old.name else name }) s.slots)
       Nothing -> A.take slotMax (A.cons entry s.slots)
-  Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else -1, msg = if isJust overwrite then "枠に上書きしました" else msg }) st
+  Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else saveToNew, msg = if isJust overwrite then "枠に上書きしました" else msg }) st
   saveSlots slots
 
 -- ファイル名に使う日時（例 20261219-1230）
@@ -326,14 +380,18 @@ fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replace
 -- ファイル名から拡張子を除く
 -- 読み込んだファイル名の拡張子を外す（保存枠の名前にする）
 stripExt :: String -> String
-stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern ".json") f <|> Str.stripSuffix (Str.Pattern ".safetensors.b64.txt") f <|> Str.stripSuffix (Str.Pattern ".safetensors") f)
+stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern extensions.json) f <|> Str.stripSuffix (Str.Pattern extensions.base64) f <|> Str.stripSuffix (Str.Pattern extensions.safetensors) f)
 
--- | 重みをファイルに書き出す（形式は json か safetensors）
+-- | 書き出すファイル名（ext は extensions の値）
+fileName :: Number -> String -> String
+fileName t ext = filePrefix <> fileStamp t <> ext
+
+-- | 重みをファイルに書き出す（fmt は formats の id）
 writeFile :: String -> Number -> String -> Array Number -> Effect Unit
 writeFile fmt t name w
-  | fmt == "base64" = downloadText ("blk-net-" <> fileStamp t <> ".safetensors.b64.txt") (toBase64 (toSafetensors name w))
-  | fmt == "safetensors" = downloadBytes ("blk-net-" <> fileStamp t <> ".safetensors") (toSafetensors name w)
-  | otherwise = downloadText ("blk-net-" <> fileStamp t <> ".json") (toFile name w)
+  | fmt == "base64" = downloadText (fileName t extensions.base64) (toBase64 (toSafetensors name w))
+  | fmt == "safetensors" = downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
+  | otherwise = downloadText (fileName t extensions.json) (toFile name w)
 
 -- 保存枠の一覧を端末（localStorage の netslots）に保存する
 saveSlots :: Array Slot -> Effect Unit
@@ -344,14 +402,16 @@ configOf :: Int -> TrainSettings -> T.Config
 configOf players ts =
   T.defaultConfig
     { cols = ts.cols, rows = ts.rows, pieces = ts.pieces, pentoRatio = ts.pentoRatio, comboRate = ts.comboRate
-    , players = players, delay = max 0 (round (ts.delayMs / 700.0)), eps = 0.08 }
+    , players = players, delay = max 0 (round (ts.delayMs / learnConfig.moveMs)), eps = learnConfig.eps }
 
 -- | ワーカーを用意する（なければ作る。並列の数は選んだ数、「自動」なら使える処理の数 − 1 で 1〜maxWorkers）。作れない環境では空
 poolOf :: Effect (Array Worker)
 poolOf = do
   s <- Ref.read st
-  c <- cores
-  let n = if s.par > 0 then s.par else max 1 (min maxWorkers (c - 1))
+  found <- cores
+  let
+    c = if found > 0 then found else fallbackCores
+    n = if s.par > 0 then s.par else max 1 (min maxWorkers (c - 1))
   if A.length s.workers == n then pure s.workers
   else do
     -- 数が変わったときは作り直す（動いていないときだけ呼ばれる）
@@ -412,8 +472,8 @@ gather i m = do
     for_ s0.workers \w -> postMsg w { cmd: "setw", w: avg }
     now <- D.perfNow
     Ref.modify_ (_ { reports = A.replicate n Nothing, games = games, moves = sum (map _.moves ms), avgMoves = mean _.avgMoves ms, avgLines = mean _.avgLines ms, win1 = mean _.win1 ms, total = s0.total + (games - s0.games) }) st
-    -- 10秒ごとに保存（ページを閉じても続きから）
-    when (now - s0.lastSave > 10000.0) do
+    -- autoSaveMs ごとに保存（ページを閉じても続きから）
+    when (now - s0.lastSave > autoSaveMs) do
       Ref.modify_ (_ { lastSave = now }) st
       save
     refresh
@@ -464,7 +524,7 @@ action a ts = do
       writeFile s.fmt sl.t sl.name sl.w
       Ref.modify_ (_ { msg = "「" <> sl.name <> "」をファイルに書き出しました" }) st
     _ | Just v <- Str.stripPrefix (Str.Pattern "fmt:") a -> do
-      let f = if v == "safetensors" || v == "base64" then v else "json"
+      let f = fmtOr v
       Ref.modify_ (_ { fmt = f }) st
       D.storeSet "learnfmt" f
     "b64:copy" -> copyWeights
@@ -482,7 +542,7 @@ action a ts = do
       Ref.modify_ (_ { par = if i >= 0 && i <= maxWorkers then i else 0 }) st
       D.storeSet "learnpar" i
     _ | Just n <- idxOf "players:" a -> unless s.running do
-      setPlayers (if n >= 1 && n <= maxPlayers then n else 2)
+      setPlayers (if n >= 1 && n <= maxPlayers then n else T.defaultConfig.players)
     "start" -> unless s.running (startTraining s ts)
     "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
     "bench" -> unless s.running (runBench s ts)
@@ -562,7 +622,7 @@ deleteSlot :: St -> Int -> Effect Unit
 deleteSlot s i =
   if s.delAsk == Just i then do
     let slots = fromMaybe s.slots (A.deleteAt i s.slots)
-    Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, saveTo = if s.saveTo == i then -1 else if s.saveTo > i then s.saveTo - 1 else s.saveTo, msg = "削除しました" }) st
+    Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then destSame else if s.dest > i then s.dest - 1 else s.dest, saveTo = if s.saveTo == i then saveToNew else if s.saveTo > i then s.saveTo - 1 else s.saveTo, msg = "削除しました" }) st
     saveSlots slots
   else Ref.modify_ (_ { delAsk = Just i }) st
 
@@ -577,18 +637,18 @@ startTraining s ts = do
     -- 結果の書き戻し先を決める（新しく保存なら、いまの学習元の重みで新しい枠を作る）
     now <- D.dateNow
     let
-      fresh = s.dest == -3
+      fresh = s.dest == destNew
       slots = if fresh then A.cons { name: "学習 " <> fmtDate now, t: now, w: N.copyOf cur } s.slots else s.slots
       shift i = if fresh then i + 1 else i
       outTo
         | fresh = Just 0
-        | s.dest == -2 = map shift s.target
-        | s.dest == -1 = Nothing
+        | s.dest == destSame = map shift s.target
+        | s.dest == destCurrent = Nothing
         | otherwise = Just s.dest
     if fresh && A.length s.slots >= slotMax then Ref.modify_ (_ { msg = "保存枠がいっぱいです（" <> show slotMax <> "個）。不要な重みを削除してください" }) st
     else do
       Ref.write false N.learnOn
-      Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then -2 else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
+      Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then destSame else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
       setWake s.awake
       for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
         postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }

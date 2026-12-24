@@ -42,7 +42,7 @@
 | `src/Blk/Engine.purs` | ルール（ブロックの形・色・回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
 | `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ（`AI.js` はその橋渡し） |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
-| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
+| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（層の大きさや昔の形は `output/` の `Blk.Net` の値を使う。`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs`（＋`Train.js`） | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。`Train.js` はワーカーの橋渡し（`tools/` の Node からも読むので、`MessageChannel` は使うときに作る） |
 | `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
@@ -64,6 +64,6 @@
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
-- 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。
+- 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Engine` に置き、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。

@@ -20,6 +20,7 @@ export const toggleClass = el => c => b => () => { el.classList.toggle(c, b); };
 export const hasClass = el => c => () => el.classList.contains(c);
 export const getData = el => k => () => { const v = el.dataset[k]; return v === undefined ? null : v; };
 export const setData = el => k => v => () => { el.dataset[k] = v; };
+export const setAttr = el => k => v => () => { el.setAttribute(k, v); };
 export const setStyle = el => k => v => () => { el.style[k] = v; };
 export const setVar = el => k => v => () => { el.style.setProperty(k, v); };
 export const rootVar = k => v => () => { document.documentElement.style.setProperty(k, v); };

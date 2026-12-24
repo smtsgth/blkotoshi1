@@ -7,6 +7,7 @@ import Prelude
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
 import Blk.Dom as D
+import Blk.Engine as E
 import Blk.Stats (Rule)
 import Blk.Stats as S
 import Data.Array as A
@@ -25,14 +26,36 @@ type Settings =
   , next :: Int, hold :: Int, pieces :: String, pentoRatio :: Int, pentoColor :: Boolean, skin5 :: String
   , garbageDelay :: Number, comboRate :: Number, rushStart :: Number, rushEvery :: Number, cols :: Int, rows :: Int, p1 :: String
   , theme :: String, bg :: String, skin :: String, attackFx :: String
-  , miniFps :: Int -- 小さい盤面を描く速さ（30 か 60）
+  , miniFps :: Int -- 小さい盤面を描く速さ（miniFpsChoices のどれか）
   , help :: Boolean -- 操作説明を対戦画面に出すか
   }
 
+-- | 設定の初期値（保存が無い項目・使えない値の項目は、この値にする）
+defaults :: Settings
+defaults =
+  { count: 2, mode: "endless", sprintLines: modeDef "sprint", ultraMin: modeDef "ultra"
+  , next: 1, hold: 1, pieces: "tetro", pentoRatio: 50, pentoColor: true, skin5: "retro"
+  , garbageDelay: ruleDef "garbageDelay", comboRate: ruleDef "comboRate", rushStart: ruleDef "rushStart", rushEvery: ruleDef "rushEvery"
+  , cols: E.defaultSize.cols, rows: E.defaultSize.rows, p1: "human"
+  , theme: "soda", bg: "plain", skin: "gloss", attackFx: "orb", miniFps: 30, help: true
+  }
+  where
+  ruleDef key = maybe 0.0 _.def (A.find (\r -> r.key == key) garbageRules)
 
--- | 対戦の人数の上限
-maxPlayers :: Int
-maxPlayers = 4
+-- | 選べる NEXT と HOLD の数の上限（どちらも 0 から）
+maxNext :: Int
+maxNext = 6
+
+maxHold :: Int
+maxHold = 5
+
+-- | 選べる、小さい盤面を描く速さ（fps）
+miniFpsChoices :: Array Int
+miniFpsChoices = [ 30, 60 ]
+
+-- | 自動せり上がりが始まってから、1回の段数が1段ずつ増えるまでの時間(ms)
+rushRampMs :: Number
+rushRampMs = 20000.0
 
 
 -- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
@@ -65,7 +88,7 @@ garbageRules =
     }
   , { key: "rushEvery", id: "rushEvery", label: "自動せり上がり間隔", aria: "自動せり上がりの間隔"
     , lo: 1000.0, hi: 20000.0, step: 500.0, fine: 500.0, fineName: "0.5秒", def: 5000.0
-    , desc: "自動せり上がりの間隔です。短いほど速く積み上がります（段数は20秒ごとに1段増えます）。"
+    , desc: "自動せり上がりの間隔です。短いほど速く積み上がります（段数は" <> jsNum (rushRampMs / 1000.0) <> "秒ごとに1段増えます）。"
     , get: _.rushEvery, set: \v s -> s { rushEvery = v }, fmt: \v -> fixed2 (v / 1000.0) <> "秒"
     }
   ]
@@ -94,13 +117,13 @@ loadAIs :: Effect (Array AIParams)
 loadAIs = do
   saved <- D.storeGet "ais"
   let arr = fromMaybe [] (saved >>= D.asArray)
-  pure $ map (one <<< A.index arr) (upTo 0 (maxPlayers - 1))
+  pure $ map (one <<< A.index arr) (upTo 0 (E.maxPlayers - 1))
   where
   has raw k = isJust (D.field raw k)
-  one Nothing = AC.makeConfig "normal"
+  one Nothing = AC.makeConfig AC.defaultPreset
   one (Just raw) =
     let
-      cfg0 = D.mergeTyped (AC.makeConfig "normal") (Just raw)
+      cfg0 = D.mergeTyped (AC.makeConfig AC.defaultPreset) (Just raw)
       -- 旧版の「先読みオン・オフ」を手数に置き換える
       cfg1 = case D.field raw "look" >>= D.asBool of
         Just look | not (has raw "depth") -> cfg0 { depth = if look then 1.0 else 0.0 }
@@ -120,39 +143,40 @@ loadAIs = do
 -- | 保存してあるメニューの設定を全部読む（なかった項目は初期値）
 loadSettings :: Effect Settings
 loadSettings = do
-  count0 <- getI "count" 2
-  mode0 <- getS "mode" "endless"
-  sprint0 <- getI "sprintLines" (modeDef "sprint")
-  ultra0 <- getI "ultraMin" (modeDef "ultra")
-  next0 <- getI "next" 1
-  hold0 <- getI "hold" 1
-  pieces <- getS "pieces" "tetro"
-  pentoRatio <- getI "pentoRatio" 50
-  pentoColor <- getB "pentoColor" true
-  skin5 <- getS "skin5" "retro"
-  garbageDelay <- getN "garbageDelay" 0.0
-  comboRate <- getN "comboRate" 0.5
-  rushStart <- getN "rushStart" 90000.0
-  rushEvery <- getN "rushEvery" 5000.0
-  cols <- getI "cols" 10
-  rows <- getI "rows" 20
-  p1 <- getS "p1" "human"
-  theme <- getS "theme" "soda"
-  bg <- getS "bg" "plain"
-  skin <- getS "skin" "gloss"
-  attackFx <- getS "attackFx" "orb"
-  miniFps0 <- getI "miniFps" 30
-  help <- getB "help" true
+  count0 <- getI "count" defaults.count
+  mode0 <- getS "mode" defaults.mode
+  sprint0 <- getI "sprintLines" defaults.sprintLines
+  ultra0 <- getI "ultraMin" defaults.ultraMin
+  next0 <- getI "next" defaults.next
+  hold0 <- getI "hold" defaults.hold
+  pieces <- getS "pieces" defaults.pieces
+  pentoRatio <- getI "pentoRatio" defaults.pentoRatio
+  pentoColor <- getB "pentoColor" defaults.pentoColor
+  skin5 <- getS "skin5" defaults.skin5
+  garbageDelay <- getN "garbageDelay" defaults.garbageDelay
+  comboRate <- getN "comboRate" defaults.comboRate
+  rushStart <- getN "rushStart" defaults.rushStart
+  rushEvery <- getN "rushEvery" defaults.rushEvery
+  cols <- getI "cols" defaults.cols
+  rows <- getI "rows" defaults.rows
+  p1 <- getS "p1" defaults.p1
+  theme <- getS "theme" defaults.theme
+  bg <- getS "bg" defaults.bg
+  skin <- getS "skin" defaults.skin
+  attackFx <- getS "attackFx" defaults.attackFx
+  miniFps0 <- getI "miniFps" defaults.miniFps
+  help <- getB "help" defaults.help
   -- 古い保存データや、表に無い値になっていたら初期値に戻す
   let
-    -- メニューで選べる範囲（人数 1〜maxPlayers、NEXT 0〜6、HOLD 0〜5）に収める（壊れた保存値で配列が作れなくなるのを避ける）
-    count = max 1 (min maxPlayers count0)
-    next = max 0 (min 6 next0)
-    hold = max 0 (min 5 hold0)
-    mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else "endless"
+    -- メニューで選べる範囲（人数 1〜E.maxPlayers、NEXT 0〜maxNext、HOLD 0〜maxHold）に収める（壊れた保存値で配列が作れなくなるのを避ける）
+    count = clamp 1 E.maxPlayers count0
+    next = clamp 0 maxNext next0
+    hold = clamp 0 maxHold hold0
+    mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else defaults.mode
     sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
-  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30, help }
+    miniFps = if A.elem miniFps0 miniFpsChoices then miniFps0 else defaults.miniFps
+  pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps, help }
 
 -- | モードの目標の初期値
 modeDef :: String -> Int
@@ -170,9 +194,9 @@ targetOf s = case _ of
   "ultra" -> s.ultraMin
   _ -> 0
 
--- | ルール（記録を分ける単位）。5マスの棒（幅5）が入るよう、5マスを使うときは幅を5以上にする
+-- | ルール（記録を分ける単位）。5マスを使うときは、5マスの棒が入るよう幅を広げる
 ruleNow :: Settings -> Rule
-ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max 5 s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
+ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max E.maxPieceLen s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
 
 -- ===== 小さな道具 =====
 

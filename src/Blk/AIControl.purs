@@ -9,6 +9,7 @@ module Blk.AIControl
   , presets
   , tetrisBonus
   , pentaBonus
+  , defaultPreset
   , makeConfig
   , presetOf
   , presetName
@@ -101,11 +102,19 @@ base =
   , wHeight: 0.51, wLines: 0.76, wHoles: 0.36, wBump: 0.18, wTetris: 0.0, wPenta: 0.0
   }
 
+-- | 「ふつう」の設定
+normalCfg :: AIParams
+normalCfg = base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal }
+
+-- | 設定が無い・読めないときに使うプリセット
+defaultPreset :: String
+defaultPreset = "normal"
+
 -- | 強さのプリセットの表
 presets :: Array Preset
 presets =
   [ { id: "easy", name: "よわい", cfg: base { step = 230.0, think = 300.0, noise = 1.0, useHold = false, wTetris = tetrisBonus.easy, wPenta = pentaBonus.easy } }
-  , { id: "normal", name: "ふつう", cfg: base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal } }
+  , { id: defaultPreset, name: "ふつう", cfg: normalCfg }
   , { id: "hard", name: "つよい", cfg: base { step = 50.0, think = 40.0, noise = 0.0, depth = 2.0, width = 6.0, wTetris = tetrisBonus.hard, wPenta = pentaBonus.hard } }
   , { id: "max", name: "さいきょう", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 6.0, width = 8.0, wTetris = tetrisBonus.max, wPenta = pentaBonus.max } }
   , { id: "neural", name: "ニューラルネット", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 3.0, width = 6.0, useNet = true } }
@@ -113,7 +122,7 @@ presets =
 
 -- | id のプリセットの設定（なければ「ふつう」）
 makeConfig :: String -> AIParams
-makeConfig id = fromMaybe base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal } (_.cfg <$> A.find (\p -> p.id == id) presets)
+makeConfig id = fromMaybe normalCfg (_.cfg <$> A.find (\p -> p.id == id) presets)
 
 -- | 調整項目 p について、a と b が同じ値か
 sameParam :: AIParams -> AIParams -> Param -> Boolean
@@ -184,6 +193,17 @@ needsPlan ctl = do
   s <- Ref.read ctl.st
   pure (not g.over && s.forId /= g.pieceId && s.asked /= g.pieceId)
 
+-- | 高く積むのを許す度合い（0〜1）。出てくるブロックの組み合わせごとで、5マスだけのときは許さない
+riskFor :: String -> Number
+riskFor = case _ of
+  "mix" -> 0.6
+  "pento" -> 0.0
+  _ -> 1.0
+
+-- | 5マスの棒が「もうすぐ」来るかを見るとき、先読みの手数（AI.soon まで）より余分に見る NEXT の数
+soonMargin :: Int
+soonMargin = 2
+
 -- | 考えてもらうときに渡すもの
 request :: Maybe N.Weights -> Game -> AIParams -> AI.Request
 request net g c =
@@ -194,13 +214,8 @@ request net g c =
     -- 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
     wTetris = if g.cfg.pieces == "pento" then 0.0 else c.wTetris
     -- 5行消しは、5マスの棒（I5）がもうすぐ来るとき（先読みの範囲か HOLD にあるとき）だけ狙う
-    soon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth AI.soon + 2) g.queue <> g.holds)
+    soon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth AI.soon + soonMargin) g.queue <> g.holds)
     wPenta = if g.cfg.pieces /= "tetro" && soon then c.wPenta else 0.0
-    -- 5マスだけのときは高く積むのを許さない
-    risk = case g.cfg.pieces of
-      "mix" -> 0.6
-      "pento" -> 0.0
-      _ -> 1.0
   in
     { bits: Bits.toBits g.board
     , queue: A.cons g.piece.kind g.queue
@@ -209,7 +224,7 @@ request net g c =
     , altHold: fromMaybe "" (A.find (_ /= "") hp.holds)
     , cfg:
         { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
-        , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk, net: toNullable net }
+        , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk: riskFor g.cfg.pieces, net: toNullable net }
     , cols: g.cfg.cols
     , rows: g.cfg.rows
     }
@@ -301,7 +316,7 @@ update ctl dt canThink = do
       if c.step <= 0.0 then do
         -- 0ms：考える時間が過ぎたら、そのフレームのうちに置き終える
         t <- _.t <$> Ref.read ctl.st
-        unless (t < 0.0) (fast 100)
+        unless (t < 0.0) (fast instantSteps)
       else slow c.step
   where
   planned = do
@@ -338,6 +353,22 @@ nextOp g plan
   | g.piece.x > plan.x = Shift (-1)
   | otherwise = Drop
 
+-- | 操作の速さが0のとき、1フレームでまとめて操作する回数の上限
+instantSteps :: Int
+instantSteps = 100
+
+-- | 1つのブロックの操作の回数の上限（これを超えたら、そこで落とす）
+maxSteps :: Int
+maxSteps = 80
+
+-- | 試し動かしのフレーム数の上限
+rehearseFrames :: Int
+rehearseFrames = 600
+
+-- | 時間がほとんど進まないほど速い倍率（届くかを比べる基準にする）
+instantPace :: Number
+instantPace = 1.0e6
+
 -- | 急ぐ倍率の候補（小さい順に試す）と、いちばん速い倍率（最初のフレームで全部操作するのと同じ）
 paces :: Array Number
 paces = [ 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 10.0 ]
@@ -371,7 +402,7 @@ rehearse fallRate stepMs pace t0 g0 plan = act g0 t0 0
           let
             g' = (E.update (rehearseFrame * fallRate) g).game
           in
-            if n > 600 || g'.over || g'.pieceId /= g0.pieceId then Nothing else act g' (t + rehearseFrame * pace) (n + 1)
+            if n > rehearseFrames || g'.over || g'.pieceId /= g0.pieceId then Nothing else act g' (t + rehearseFrame * pace) (n + 1)
   apply op g = case op of
     Turn -> E.rotate g
     Shift d -> E.move d g
@@ -382,7 +413,7 @@ rehearse fallRate stepMs pace t0 g0 plan = act g0 t0 0
 paceFor :: Number -> Number -> Game -> { r :: Int, x :: Int } -> Number
 paceFor stepMs t0 g plan =
   let
-    goal = rehearse 1.0 stepMs 1.0e6 t0 g plan
+    goal = rehearse 1.0 stepMs instantPace t0 g plan
     arrives k = all (\f -> rehearse f stepMs k t0 g plan == goal) rehearseFalls
   in
     fromMaybe fastest (A.find arrives paces)
@@ -396,7 +427,7 @@ step ctl = do
   c <- ctl.cfg
   let p = g.piece
   case s.plan of
-    Just plan | s.steps <= 80 -> case nextOp g plan of
+    Just plan | s.steps <= maxSteps -> case nextOp g plan of
       Turn -> do
         ok <- ctl.h.rotate
         unless ok (setPlan plan { r = p.rot })

@@ -30,10 +30,28 @@ import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, buzz, callout, clearPlayers, closeZoom, defaultSound, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, resetCallouts, setSize, sfx, vibrate, watchLayout)
-import Blk.Settings (el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
+import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, buzz, callout, clearPlayers, closeZoom, defaultSound, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, resetCallouts, setSize, sfx, vibes, vibrate, watchLayout)
+import Blk.Settings (defaults, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, rushRampMs, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
+
+-- ===== 調整できる値 =====
+
+-- | 1フレームで進める時間の上限(ms)。タブを離れたあとに、一気に進まないように
+maxFrameMs :: Number
+maxFrameMs = 100.0
+
+-- | 画面の描き換えはおよそ毎秒この回数（小さい盤面を描く速さ miniFps が小さいときは、その分だけ描くのを飛ばす）
+screenFps :: Int
+screenFps = 60
+
+-- | 盤面の大きさがまだ決まっていないときの、スワイプの基準にする1マス(px)
+fallbackCell :: Number
+fallbackCell = 20.0
+
+-- | 自動せり上がりのあと、次の間隔を数え始める値(ms)（0 は「まだ始まっていない」の意味なので、1 から）
+rushRestart :: Number
+rushRestart = 1.0
 
 -- ===== 進行 =====
 -- 全体の流れ：start でゲームを作る → loop が毎フレーム「時間を進める・AI を動かす・脱落を判定する・描く」を繰り返す
@@ -64,16 +82,16 @@ onEvent app p = case _ of
     F.onLock p.fx info
     when p.human (sfx app (if info.hard then "hard" else "lock"))
     hd <- heard app p
-    when (info.cleared > 0 && hd) (sfx app ("clear" <> show (min info.cleared 4)))
-    when (info.combo >= 2 && hd) (Snd.play app.sound "combo" false info.combo) -- 続くほど音が高くなる
+    when (info.cleared > 0 && hd) (sfx app ("clear" <> show (min info.cleared E.tetrisLines))) -- 4行以上は同じ音
+    when (info.combo >= E.comboFrom && hd) (Snd.play app.sound "combo" false info.combo) -- 続くほど音が高くなる
   Garbage n -> do
     F.onGarbage p.fx n
     hd <- heard app p
     when hd (sfx app "garbage")
-    when p.human (vibrate app [ 40 ])
+    when p.human (vibrate app vibes.garbage)
   LevelUp _ -> when p.human (sfx app "levelup")
   -- 振動も消した行数で変える
-  Cleared n -> when (p.human && p.i == 0) (vibrate app (fromMaybe [ 0 ] (A.index buzz (min n 4))))
+  Cleared n -> when (p.human && p.i == 0) (vibrate app (fromMaybe [ 0 ] (A.index buzz (min n (A.length buzz - 1)))))
   Attack lines -> attack app p lines
 
 -- | 攻撃（lines 段のおじゃま）を、まだ残っているほかのプレイヤーからランダムに1人へ送る。
@@ -103,7 +121,7 @@ handleOf app p =
   { game: Ref.read p.game
   , move: \dx -> tryStep p (E.move dx)
   , rotate: tryStep p E.rotate
-  , hold: tryStep p (E.hold (-1))
+  , hold: tryStep p (E.hold E.anySlot)
   , hardDrop: Ref.read p.game >>= runStep app p <<< E.hardDrop
   , softDrop: Ref.read p.game >>= runStep app p <<< E.softDrop
   }
@@ -124,7 +142,7 @@ start app = do
   let
     cfg =
       { cols: sz.cols, rows: sz.rows, holdCount: s.hold, garbageDelay: s.garbageDelay, comboRate: s.comboRate
-      , pieces: if A.any (\x -> x.id == s.pieces) E.pieceSets then s.pieces else "tetro"
+      , pieces: if A.any (\x -> x.id == s.pieces) E.pieceSets then s.pieces else defaults.pieces
       , pentoRatio: max 0.0 (min 1.0 (toNumber s.pentoRatio / 100.0))
       }
   ps <- for (upTo 0 (n - 1)) \i -> do
@@ -160,7 +178,7 @@ frameCount :: Ref Int
 frameCount = unsafePerformEffect (Ref.new 0)
 
 -- | 毎フレームの処理（requestAnimationFrame から呼ばれる）。順に：
--- |  ①前のフレームからの経過時間 dt を出す（100ms を超えたら100msとみなす。タブを離れたあとに一気に進まないため）
+-- |  ①前のフレームからの経過時間 dt を出す（maxFrameMs まで）
 -- |  ②攻撃の演出を進める ③各プレイヤーを進める（stepPlayers） ④対戦なら自動せり上がり（rush）
 -- |  ⑤脱落した人に順位をつける（rankOut） ⑥盤面を描く（変わったところだけ） ⑦終わりか、次のフレームを予約するか（nextFrame）
 loop :: App -> Number -> Effect Unit
@@ -170,7 +188,7 @@ loop app now = do
   when (running && not paused) do
     t0f <- D.perfNow
     last <- Ref.read app.last
-    let dt = min 100.0 (now - last)
+    let dt = min maxFrameMs (now - last)
     Ref.write now app.last
     Ref.modify_ (_ + dt) app.playTime
     F.updateShots app.attack dt
@@ -180,10 +198,10 @@ loop app now = do
     when (A.length ps > 1) (rush app dt)
     rankOut app ps
     p0 <- D.perfNow
-    -- 小さい盤面は、設定が30fpsなら2フレームに1回だけ描く（見た目はほとんど変わらず、描く量が減る）
+    -- 小さい盤面は、設定の速さが画面の描き換えより遅いぶん、描くのを飛ばす（30fps なら2フレームに1回。見た目はほとんど変わらず、描く量が減る）
     frame <- Ref.modify (_ + 1) frameCount
     fps <- _.miniFps <$> Ref.read app.set
-    paint app (fps == 30 && frame `mod` 2 == 1)
+    paint app (frame `mod` max 1 (screenFps / fps) /= 0)
     p1 <- D.perfNow
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
     nextFrame app ps
@@ -239,7 +257,7 @@ nextFrame app ps = do
     solo = case m, me of
       Just x, Just q | n == 1 && not q.g.over ->
         if x.mode == "sprint" && q.g.lines >= x.target then Just (pure unit)
-        else if x.mode == "ultra" && pt >= toNumber x.target * 60000.0 then Just (Ref.write (toNumber x.target * 60000.0) app.playTime)
+        else if x.mode == "ultra" && pt >= S.ultraLimit x.target then Just (Ref.write (S.ultraLimit x.target) app.playTime)
         else Nothing
       _, _ -> Nothing
   case solo of
@@ -249,7 +267,7 @@ nextFrame app ps = do
       else D.raf (loop app)
 
 -- | 自動せり上がり。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ rows 段を送る。
--- | rows は20秒ごとに1段ずつ増える。rushStart が 0 のときは何もしない。最初の1回だけ「おじゃまタイム！」を出す
+-- | rows は rushRampMs ごとに1段ずつ増える。rushStart が 0 のときは何もしない。最初の1回だけ「おじゃまタイム！」を出す
 -- | 長引いた対戦の決着用：一定時間後、全員の下から定期的にせり上がる。段数はだんだん増える
 rush :: App -> Number -> Effect Unit
 rush app dt = do
@@ -267,8 +285,8 @@ rush app dt = do
     Ref.modify_ (_ + dt) app.rushT
     r <- Ref.read app.rushT
     when (r >= rushEvery) do
-      Ref.write 1.0 app.rushT
-      let rows = 1 + floor ((elapsed - rushStart) / 20000.0)
+      Ref.write rushRestart app.rushT
+      let rows = 1 + floor ((elapsed - rushStart) / rushRampMs)
       for_ ps \p -> do
         g <- Ref.read p.game
         unless g.over (Ref.write (E.receive rows g) p.game)
@@ -277,7 +295,7 @@ rush app dt = do
 gameInfo :: Game -> S.GameInfo
 gameInfo g =
   { score: g.score, lines: g.lines, placed: g.placed, maxCombo: g.maxCombo
-  , quads: fromMaybe 0 (A.index g.clearCounts 4), pentas: fromMaybe 0 (A.index g.clearCounts 5) }
+  , quads: fromMaybe 0 (A.index g.clearCounts E.tetrisLines), pentas: fromMaybe 0 (A.index g.clearCounts E.pentaLines) }
 
 -- | ゲームの終わり。対戦なら順位を決めて（最後の1人は1位）、人なら成績に記録し、結果の画面（順位・数字）を出す。
 -- | 1位が2人以上なら引き分け。一人用は finishSolo へ。
@@ -307,7 +325,7 @@ finish app done = do
           for_ m \x -> do
             Ref.modify_ (S.recordVs now { n, rank: myRank, tie: tie && myRank == 1, game: gameInfo g, ms: pt, rule: x.rule }) app.stats
             saveStats app
-          vibrate app (if myRank == 1 then [ 40, 60, 40 ] else [ 200 ])
+          vibrate app (if myRank == 1 then vibes.win else vibes.lose)
           sfx app (if myRank == 1 then "win" else "lose")
           pure if myRank == 1 then (if tie then "引き分け" else "あなたの優勝！") else "あなたは " <> show myRank <> "位"
         else do
@@ -348,7 +366,7 @@ finishSolo app me done = do
   let isNew = maybe false _.isNew res
   showOverlay app "result" title ((if me.human then "" else "AI・") <> label <> (if isNew then "　★新記録！" else ""))
   showResultStats app me true res
-  vibrate app (if done then [ 40, 60, 40 ] else [ 200 ])
+  vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
 
 -- | 結果の数字（数字と決まった文字だけ）
@@ -366,9 +384,9 @@ showResultStats app p solo res = do
         <> [ row "得点" (S.num g.score) (solo && mode /= "sprint" && isNew), row "行数" (S.num g.lines) false ]
         <> (if not solo || mode == "endless" then [ row "時間" (S.fmtTime pt 1) false ] else [])
         <> [ row "置いたブロック" (S.num g.placed <> "<small>（1秒に" <> fixed2 (toNumber g.placed / max 1.0 (pt / 1000.0)) <> "個）</small>") false
-           , row "4行消し" (show (fromMaybe 0 (A.index g.clearCounts 4)) <> "回") false
+           , row "4行消し" (show (fromMaybe 0 (A.index g.clearCounts E.tetrisLines)) <> "回") false
            ]
-        <> (if g.cfg.pieces /= "tetro" then [ row "5行消し" (show (fromMaybe 0 (A.index g.clearCounts 5)) <> "回") false ] else [])
+        <> (if g.cfg.pieces /= "tetro" then [ row "5行消し" (show (fromMaybe 0 (A.index g.clearCounts E.pentaLines)) <> "回") false ] else [])
         <> [ row "最大の連続" (show g.maxCombo <> "連続") false ]
         <> case res of
           Just r -> [ row "ベスト" (maybe "—" (\b -> if mode == "sprint" then S.fmtTime b 2 else S.num (floor (b + 0.5)) <> "点") r.best) false ]
@@ -413,7 +431,7 @@ resume app = do
     D.perfNow >>= flip Ref.write app.last
     D.raf (loop app)
 
--- | 人の操作。slot は HOLD の枠（-1 なら空いている枠か先頭）
+-- | 人の操作。slot は HOLD の枠（E.anySlot なら空いている枠か先頭）
 act :: App -> String -> Int -> Effect Unit
 act app a slot = do
   running <- Ref.read app.running
@@ -543,8 +561,8 @@ bindKeys app = do
   Input.bindControls
     { buttons
     , surface: p1
-    , cellSize: Ref.read app.views <#> \vs -> maybe 20.0 (\v -> if v.cell == 0.0 then 20.0 else v.cell) (A.head vs)
-    , act: \a -> act app a (-1)
+    , cellSize: Ref.read app.views <#> \vs -> maybe fallbackCell (\v -> if v.cell == 0.0 then fallbackCell else v.cell) (A.head vs)
+    , act: \a -> act app a E.anySlot
     , pause: Ref.read app.paused >>= \p -> if p then resume app else pause app
     -- メニューが開いている間は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
     , active: not <$> D.hasClass overlay "on"

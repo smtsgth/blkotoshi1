@@ -11,6 +11,7 @@ module Blk.Train
   , Bench
   , benchmark
   , survival
+  , epsFor
   , workerMain
   ) where
 
@@ -26,7 +27,7 @@ import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Engine (attackFor, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
+import Blk.Engine (attackFor, defaultSize, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
 
@@ -46,7 +47,7 @@ type Config =
 -- | 学習の既定の条件
 defaultConfig :: Config
 defaultConfig =
-  { cols: 10, rows: 20, pieces: "tetro", pentoRatio: 0.3
+  { cols: defaultSize.cols, rows: defaultSize.rows, pieces: "tetro", pentoRatio: 0.3
   , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
   , selfGarbage: 0, selfGarbageLines: 1, useHold: true
@@ -73,21 +74,28 @@ shuffle xs = do
   keyed <- foldM (\acc x -> random <#> \u -> A.snoc acc (Tuple u x)) [] xs
   pure (map (\(Tuple _ x) -> x) (A.sortBy (\(Tuple a _) (Tuple b _) -> compare a b) keyed))
 
--- 1袋ぶん（エンジンと同じ：4マスは7個、5マスは18個、混ぜるときは20個のうち割合ぶんを5マス）
+-- 1袋ぶん（エンジンと同じ：4マスは7個、5マスは18個、混ぜるときは mixBagSize 個のうち割合ぶんを5マス）
 newBag :: Config -> Effect (Array String)
 newBag c = case c.pieces of
   "pento" -> shuffle pento
   "mix" -> do
-    let n5 = round (20.0 * c.pentoRatio)
-    a <- shuffle (pento <> pento)
-    b <- shuffle (tetro <> tetro <> tetro)
-    shuffle (A.take n5 a <> A.take (20 - n5) b)
+    let
+      n5 = round (toNumber mixBagSize * c.pentoRatio)
+      -- 並べ替える前に、mixBagSize 個以上になるまで同じ種類の組をつなげる
+      copies xs = A.concat (A.replicate ((mixBagSize + A.length xs - 1) / A.length xs) xs)
+    a <- shuffle (copies pento)
+    b <- shuffle (copies tetro)
+    shuffle (A.take n5 a <> A.take (mixBagSize - n5) b)
   _ -> shuffle tetro
 
--- | 袋を、先読みに足りる（3個以上）まで補う。bag の先頭が今のブロック、そのあとが次のブロック
+-- | 袋に用意しておくブロックの数（今のブロックと、その次の2つ。HOLD して置く場合にも足りる）
+bagLookahead :: Int
+bagLookahead = 3
+
+-- | 袋を、先読みに足りる（bagLookahead 個以上）まで補う。bag の先頭が今のブロック、そのあとが次のブロック
 fill :: Config -> Side -> Effect Side
 fill c s
-  | A.length s.bag >= 3 = pure s
+  | A.length s.bag >= bagLookahead = pure s
   | otherwise = do
       more <- newBag c
       fill c s { bag = s.bag <> more }
@@ -207,18 +215,30 @@ playGame c0 w = do
                 else turn sides2 ((i + 1) `mod` np) err' (n + 1)
   turn (A.replicate np (newSide env)) 0 0.0 0
 
+-- | "any"・"any5" で、ゲームごとに引く5マスの割合の範囲（10分のいくつか）
+anyRatio :: { lo :: Int, hi :: Int }
+anyRatio = { lo: 2, hi: 8 }
+
+any5Ratio :: { lo :: Int, hi :: Int }
+any5Ratio = { lo: 4, hi: 9 }
+
+-- | "any5" の引き方（10回のうち、5マスだけ・4＋5マスになる回数。残りは4マスだけ）
+any5Mix :: { pento :: Int, mix :: Int }
+any5Mix = { pento: 5, mix: 3 }
+
 -- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
 resolve :: Config -> Effect Config
 resolve c
   | c.pieces == "any" = do
-      i <- randomInt 0 2
-      r <- randomInt 2 8
-      pure c { pieces = fromMaybe "tetro" (A.index [ "tetro", "mix", "pento" ] i), pentoRatio = toNumber r / 10.0 }
-  -- any5：any より5マスを多めにする（5マスだけ 1/2、4＋5マス 3/10、4マスだけ 1/5）
+      let kinds = [ "tetro", "mix", "pento" ]
+      i <- randomInt 0 (A.length kinds - 1)
+      r <- randomInt anyRatio.lo anyRatio.hi
+      pure c { pieces = fromMaybe "tetro" (A.index kinds i), pentoRatio = toNumber r / 10.0 }
+  -- any5：any より5マスを多めにする
   | c.pieces == "any5" = do
       i <- randomInt 0 9
-      r <- randomInt 4 9
-      let kind = if i < 5 then "pento" else if i < 8 then "mix" else "tetro"
+      r <- randomInt any5Ratio.lo any5Ratio.hi
+      let kind = if i < any5Mix.pento then "pento" else if i < any5Mix.pento + any5Mix.mix then "mix" else "tetro"
       pure c { pieces = kind, pentoRatio = toNumber r / 10.0 }
   | otherwise = pure c
 
@@ -249,7 +269,7 @@ survival c0 w games every lines = do
 -- ===== 学習ワーカー =====
 
 -- | ニューラルネットの学習を、画面とは別の処理（ワーカー）で続ける。画面には何も描かない。
--- | 少しずつ（1回60msほど）自己対戦を進めては、1秒ごとに進み具合と重みを画面側へ知らせる。
+-- | 少しずつ（1回 sliceMs ほど）自己対戦を進めては、progressEvery ごとに進み具合と重みを画面側へ知らせる。
 -- | 画面側からの命令：start（重みと設定を受け取って始める）、stop（止めて重みを返す）、bench（腕前を測る）
 
 -- | cmd のほか、start のときだけ w（重み）と cfg（設定）が入る。
@@ -280,11 +300,25 @@ benchEvery = 45000.0
 benchGames :: Int
 benchGames = 6
 
--- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる（下限 0.02）
-epsFor :: Config -> Int -> Number
-epsFor c games = max 0.02 (c.eps * pow 0.9985 (toNumber games))
+-- | 進み具合を画面側へ知らせる間隔（ms）
+progressEvery :: Number
+progressEvery = 1000.0
 
--- | 学習ワーカーの入口：start・stop・setw・bench を受けて、60ms ずつ学習し、1秒ごとに知らせる
+-- | 平均（手数・ライン・誤差・勝率）で、新しい値をどれだけ取り入れるか
+emaRate :: Number
+emaRate = 0.05
+
+-- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる：1ゲームごとに epsDecay 倍、下限 epsMin
+epsDecay :: Number
+epsDecay = 0.9985
+
+epsMin :: Number
+epsMin = 0.02
+
+epsFor :: Config -> Int -> Number
+epsFor c games = max epsMin (c.eps * pow epsDecay (toNumber games))
+
+-- | 学習ワーカーの入口：start・stop・setw・bench を受けて、sliceMs ずつ学習し、progressEvery ごとに知らせる
 workerMain :: Effect Unit
 workerMain = do
   st <- Ref.new
@@ -322,7 +356,7 @@ trainLoop st gen = do
     go t0
     s <- Ref.read st
     t <- now
-    when (t - s.lastPost >= 1000.0) do
+    when (t - s.lastPost >= progressEvery) do
       Ref.modify_ (_ { lastPost = t }) st
       postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, err: s.errAvg, win1: s.wins1 }
     t2 <- now
@@ -334,9 +368,7 @@ trainLoop st gen = do
   go t0 = do
     s <- Ref.read st
     r <- playGame (s.cfg { eps = epsFor s.cfg (s.games * s.k) }) s.w
-    let
-      k = 0.05
-      ema old x = old + (x - old) * k
+    let ema old x = old + (x - old) * emaRate
     Ref.modify_
       ( \x -> x
           { games = x.games + 1, moves = x.moves + r.moves

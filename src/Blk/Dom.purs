@@ -46,6 +46,7 @@ foreign import toggleClass :: Element -> String -> Boolean -> Effect Unit
 foreign import hasClass :: Element -> String -> Effect Boolean
 foreign import getData :: Element -> String -> Effect (Nullable String)
 foreign import setData :: Element -> String -> String -> Effect Unit
+foreign import setAttr :: Element -> String -> String -> Effect Unit
 foreign import setStyle :: Element -> String -> String -> Effect Unit
 foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import rootVar :: String -> String -> Effect Unit

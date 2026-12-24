@@ -27,7 +27,7 @@ import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random)
-import Blk.Engine (attackTable)
+import Blk.Engine (attackTable, pentaLines, tetrisLines)
 import Blk.Net as N
 import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv, placements, sumFrom, topFrom, wellFrom)
 
@@ -71,6 +71,19 @@ type Result = { plan :: Nullable Plan, hold :: Boolean }
 soon :: Int
 soon = 6
 
+-- | 4行・5行消しを狙うとき（k ＝ 4行消しと5行消しの加点の大きいほう）の評価の係数
+goalWeights ::
+  { smallClear :: Number -- 小さな消し（4行未満）の行数あたりの減点（×k）
+  , well :: Number -- 井戸の深さ1段あたりの加点（×k）
+  , safeMin :: Number -- 安全な高さ（段）の下限
+  , safeBase :: Number -- 安全な高さ（盤面の高さに対する割合）
+  , safeRisk :: Number -- risk が1のときに、安全な高さに足す割合
+  , lenient :: Number -- 高さの減点をゆるめる割合（×k）
+  , lenientMax :: Number -- ゆるめる割合の上限
+  , tooHigh :: Number -- 安全な高さを超えた段数の2乗にかける減点
+  }
+goalWeights = { smallClear: 0.2, well: 0.1, safeMin: 2.0, safeBase: 0.3, safeRisk: 0.2, lenient: 0.12, lenientMax: 0.7, tooHigh: 0.5 }
+
 -- | 盤面の良さ（手で決めた式。ニューラルネットを使わないときの評価）。
 -- | 高さ・穴・でこぼこを減点し、消した行を加点する。4行消し・5行消しを狙う設定のときは、井戸（1列だけ空けた深い溝）を加点し、
 -- | 積み上がりすぎ（盤面の半分より高い）を強く減点する。
@@ -100,13 +113,13 @@ evaluate = mkFn7 \env c b lines tetrises pentas small ->
         bump =
           if w.wx >= 0 then bump0 - ((if w.wx > 0 then abs (hx w.wx - hx (w.wx - 1)) else 0) + (if w.wx < cols - 1 then abs (hx (w.wx + 1) - hx w.wx) else 0))
           else bump0
-        s1 = base + k4 * toNumber tetrises + k5 * toNumber pentas - k * 0.2 * toNumber small + k * 0.1 * toNumber (min w.well (if k5 > k4 then 5 else 4))
+        s1 = base + k4 * toNumber tetrises + k5 * toNumber pentas - k * goalWeights.smallClear * toNumber small + k * goalWeights.well * toNumber (min w.well (if k5 > k4 then pentaLines else tetrisLines))
         -- 下半分に積むのは許し（高さの減点をゆるめる）、半分より高くなったら強く減点して詰まりを防ぐ
         -- 受け取ったせり上がり（pending）があるときは、そのぶん安全な高さを下げる
         maxH = toNumber (maxFrom h 0 0)
-        safe = max 2.0 (toNumber rows * (0.3 + 0.2 * c.risk) - toNumber c.pending)
-        s2 = s1 + c.wHeight * toNumber total * min 0.7 (k * 0.12) * c.risk
-        s3 = if maxH > safe then s2 - (maxH - safe) * (maxH - safe) * 0.5 else s2
+        safe = max goalWeights.safeMin (toNumber rows * (goalWeights.safeBase + goalWeights.safeRisk * c.risk) - toNumber c.pending)
+        s2 = s1 + c.wHeight * toNumber total * min goalWeights.lenientMax (k * goalWeights.lenient) * c.risk
+        s3 = if maxH > safe then s2 - (maxH - safe) * (maxH - safe) * goalWeights.tooHigh else s2
       in
         s3 - c.wBump * toNumber bump
 
@@ -132,15 +145,15 @@ bestMove env c bits queue hold =
     score b lines tet pen small rew nextK = case net of
       Just w -> rew + N.value w (N.features env b c.pending nextK hold)
       Nothing -> runFn7 evaluate env c b lines tet pen small
-    reward cleared = N.moveReward cleared (fromMaybe 0 (A.index attackTable (min cleared 5)))
+    reward cleared = N.moveReward cleared (fromMaybe 0 (A.index attackTable (min cleared pentaLines)))
     nextOf d = fromMaybe "" (A.index queue (d + 1))
     depth = min c.depth (A.length queue - 1)
     width = max 1 c.width
     start = A.mapWithIndex
       ( \i p ->
           let
-            tet = if p.cleared == 4 then 1 else 0
-            pen = if p.cleared >= 5 then 1 else 0
+            tet = if p.cleared == tetrisLines then 1 else 0
+            pen = if p.cleared >= pentaLines then 1 else 0
             small = if tet > 0 || pen > 0 then 0 else p.cleared
           in
             { root: i, b: p.b, lines: p.cleared, tet, pen, small, rew: reward p.cleared, s: score p.b p.cleared tet pen small (reward p.cleared) (nextOf 0) }
@@ -156,11 +169,11 @@ bestMove env c bits queue hold =
               ( \q ->
                   let
                     lines = n.lines + q.cleared
-                    tet = n.tet + (if q.cleared == 4 then 1 else 0)
+                    tet = n.tet + (if q.cleared == tetrisLines then 1 else 0)
                     -- 5行消しの加点と小さな消しの減点は近い先（soon 手まで）だけ数える。
                     -- 先読みが深いと何十手ぶんも積み重なり、消すのを避けて詰まるため
-                    pen = n.pen + (if q.cleared >= 5 && d <= soon then 1 else 0)
-                    small = n.small + (if d <= soon && q.cleared < 4 then q.cleared else 0)
+                    pen = n.pen + (if q.cleared >= pentaLines && d <= soon then 1 else 0)
+                    small = n.small + (if d <= soon && q.cleared < tetrisLines then q.cleared else 0)
                     rew = n.rew + reward q.cleared
                   in
                     { root: n.root, b: q.b, lines, tet, pen, small, rew, s: score q.b lines tet pen small rew (nextOf d) }
@@ -204,7 +217,7 @@ choose env c nextK hold r = do
   where
   planOf p s =
     let
-      atk = fromMaybe 0 (A.index attackTable (min p.cleared 5))
+      atk = fromMaybe 0 (A.index attackTable (min p.cleared pentaLines))
     in
       { r: p.r, x: p.x, s
       , feat: toNullable (toMaybe c.net <#> \_ -> N.features env p.b (max 0 (c.pending - atk)) nextK hold)

@@ -14,6 +14,8 @@ module Blk.Stats
   , modeOf
   , modeLabel
   , recentMax
+  , minuteMs
+  , ultraLimit
   , fmtTime
   , num
   , ruleKey
@@ -32,7 +34,7 @@ import Prelude
 
 import Blk.Dom as D
 import Blk.Dom (fmtDate)
-import Blk.Engine (pieceSetName)
+import Blk.Engine (maxPlayers, pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap, sum)
 import Data.Int (floor, round, toNumber)
@@ -73,6 +75,14 @@ recentMax = 10
 
 -- ===== 表示の形 =====
 
+-- | 1分(ms)
+minuteMs :: Number
+minuteMs = 60000.0
+
+-- | 時間制限モードで、目標（分）の制限時間(ms)
+ultraLimit :: Int -> Number
+ultraLimit target = toNumber target * minuteMs
+
 padStart :: Int -> String -> String -> String
 padStart n c s = if S.length s >= n then s else padStart n c (c <> s)
 
@@ -81,8 +91,8 @@ fmtTime :: Number -> Int -> String
 fmtTime ms0 digits =
   let
     ms = max 0.0 ms0
-    m = floor (ms / 60000.0)
-    s = (ms % 60000.0) / 1000.0
+    m = floor (ms / minuteMs)
+    s = (ms % minuteMs) / 1000.0
   in
     show m <> ":" <> padStart (digits + 3) "0" (toStringWith (fixed digits) s)
 
@@ -100,8 +110,8 @@ numN = num <<< round
 fmtLong :: Number -> String
 fmtLong ms =
   let
-    h = floor (ms / 3600000.0)
-    m = floor (ms / 60000.0) `mod` 60
+    h = floor (ms / (60.0 * minuteMs))
+    m = floor (ms / minuteMs) `mod` 60
   in
     if h > 0 then show h <> "時間" <> show m <> "分" else show m <> "分"
 
@@ -147,15 +157,18 @@ empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 
 
 -- ===== 読み込み（足りない項目は初期値で補う） =====
 
+-- | 前の版のベストを入れる記録の鍵。前の版は標準のルール（幅10×高さ20・4マスだけ）しか分けていなかった（昔の値なので、今の定数は使わない）
+legacyKey :: String
+legacyKey = "endless|10x20|tetro"
+
 or :: forall a. a -> Nullable a -> a
 or d x = fromMaybe d (toMaybe x)
 
--- | 保存してあったもの（無ければ Nothing）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る。
--- | 前の版は標準のルールしか記録を分けていなかった
+-- | 保存してあったもの（無ければ Nothing）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る
 load :: Maybe D.Json -> { best :: Number, win :: Int, games :: Int } -> Data
 load raw old = case raw >>= D.asObject of
   Nothing -> empty
-    { solo = if old.best > 0.0 then O.singleton "endless|10x20|tetro" (solo0 { best = toNullable (Just old.best) }) else O.empty
+    { solo = if old.best > 0.0 then O.singleton legacyKey (solo0 { best = toNullable (Just old.best) }) else O.empty
     , legacy = { win: old.win, games: old.games }
     }
   Just o ->
@@ -177,7 +190,7 @@ load raw old = case raw >>= D.asObject of
     let
       rs = A.mapMaybe (map floor <<< D.asNumber) (fromMaybe [] (D.field j "ranks" >>= D.asArray))
     in
-      { games: intAt j "games", win: intAt j "win", ranks: rs <> A.replicate (4 - A.length rs) 0 }
+      { games: intAt j "games", win: intAt j "win", ranks: rs <> A.replicate (maxPlayers - A.length rs) 0 }
   fixRecent j = case D.field j "text" >>= D.asString of
     Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString) }
     Nothing -> Nothing
@@ -186,7 +199,7 @@ solo0 :: Solo
 solo0 = { best: toNullable Nothing, plays: 0, done: 0, at: toNullable Nothing, lines: toNullable Nothing }
 
 vs0 :: Vs
-vs0 = { games: 0, win: 0, ranks: [ 0, 0, 0, 0 ] }
+vs0 = { games: 0, win: 0, ranks: A.replicate maxPlayers 0 }
 
 -- ===== 記録する =====
 
@@ -266,7 +279,7 @@ recordVs now { n, rank, tie, game, ms, rule } d =
     v' = v
       { games = v.games + 1
       , win = v.win + (if rank == 1 && not tie then 1 else 0)
-      , ranks = if rank >= 1 && rank <= 4 then fromMaybe v.ranks (A.modifyAt (rank - 1) (_ + 1) v.ranks) else v.ranks
+      , ranks = if rank >= 1 && rank <= maxPlayers then fromMaybe v.ranks (A.modifyAt (rank - 1) (_ + 1) v.ranks) else v.ranks
       }
     place = if tie then "引き分け" else if rank == 1 then "優勝" else show rank <> "位"
     text = show n <> "人対戦　" <> place <> "・" <> show game.lines <> "ライン"
@@ -336,7 +349,7 @@ html d rule =
         _ -> "—"
     in
       row (modeLabel mode target) v
-  vsRows = A.mapMaybe vsRow [ 2, 3, 4 ]
+  vsRows = A.mapMaybe vsRow (A.range 2 maxPlayers)
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
       rate = if v.games > 0 then round (toNumber v.win / toNumber v.games * 100.0) else 0

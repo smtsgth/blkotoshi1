@@ -19,6 +19,7 @@ module Blk.Look
   , setPentoSkin
   , colorOf
   , skinFor
+  , unknownColor
   ) where
 
 import Prelude
@@ -43,7 +44,7 @@ import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Blk.Dom as D
-import Blk.Engine (colorKey, pento)
+import Blk.Engine (colorKey, garbageMark, pento)
 
 -- | "#rrggbb" を数にする
 parseHex :: String -> Int
@@ -112,52 +113,49 @@ type Theme =
 -- | ソーダ（初めの色。表に無い id が保存されていたときもこれ）
 sodaTheme :: Theme
 sodaTheme =
-  mk "soda" "ソーダ" { bg: "#d6f1ff", panel: "#ffffff", board: "#f2faff", ink: "#16324f", dim: "#5b7590", acc: "#ff5d8f", btn: "#bfe6ff", garbage: "#b3c3d3" }
+  mk "soda" "ソーダ" 8.0 { bg: "#d6f1ff", panel: "#ffffff", board: "#f2faff", ink: "#16324f", dim: "#5b7590", acc: "#ff5d8f", btn: "#bfe6ff", garbage: "#b3c3d3" }
     (O.fromHomogeneous { "I": "#1ec6f0", "O": "#ffc93c", "T": "#a66bff", "S": "#35d68a", "Z": "#ff5d73", "J": "#3d7bff", "L": "#ff9640" })
 
 -- | 色のテーマの表（メニューの選択肢になる）
 themes :: Array Theme
 themes =
   [ sodaTheme
-  , mk "strawberry" "いちごミルク" { bg: "#ffdde8", panel: "#ffffff", board: "#fff5f8", ink: "#4a1d2e", dim: "#9a6578", acc: "#ff3d7f", btn: "#ffc4d7", garbage: "#dcbac6" }
+  , mk "strawberry" "いちごミルク" 330.0 { bg: "#ffdde8", panel: "#ffffff", board: "#fff5f8", ink: "#4a1d2e", dim: "#9a6578", acc: "#ff3d7f", btn: "#ffc4d7", garbage: "#dcbac6" }
       (O.fromHomogeneous { "I": "#ff8fb8", "O": "#ffcf5c", "T": "#cf78ff", "S": "#6fd690", "Z": "#ff5072", "J": "#8a9dff", "L": "#ffa057" })
-  , mk "lemon" "レモン" { bg: "#fff1a8", panel: "#fffdf0", board: "#fffbe3", ink: "#3d3200", dim: "#857532", acc: "#ff7a00", btn: "#ffe377", garbage: "#d4ca9c" }
+  , mk "lemon" "レモン" 40.0 { bg: "#fff1a8", panel: "#fffdf0", board: "#fffbe3", ink: "#3d3200", dim: "#857532", acc: "#ff7a00", btn: "#ffe377", garbage: "#d4ca9c" }
       (O.fromHomogeneous { "I": "#26c0d4", "O": "#ffcc00", "T": "#9b6bff", "S": "#63c93a", "Z": "#ff584c", "J": "#3a88ff", "L": "#ff9419" })
-  , mk "mint" "ミント" { bg: "#ccf5e2", panel: "#fbfffd", board: "#effcf6", ink: "#0f3b2c", dim: "#4c7b69", acc: "#00a873", btn: "#a3ecca", garbage: "#a9c9bb" }
+  , mk "mint" "ミント" 150.0 { bg: "#ccf5e2", panel: "#fbfffd", board: "#effcf6", ink: "#0f3b2c", dim: "#4c7b69", acc: "#00a873", btn: "#a3ecca", garbage: "#a9c9bb" }
       (O.fromHomogeneous { "I": "#22c2c9", "O": "#f9c846", "T": "#8e7bff", "S": "#2fcf7f", "Z": "#ff6b6b", "J": "#4a8cff", "L": "#ff9a4a" })
-  , mk "lavender" "ラベンダー" { bg: "#e6dfff", panel: "#fdfcff", board: "#f6f3ff", ink: "#2a1f55", dim: "#6c64a0", acc: "#7a4dff", btn: "#d3c7ff", garbage: "#c0b9da" }
+  , mk "lavender" "ラベンダー" 260.0 { bg: "#e6dfff", panel: "#fdfcff", board: "#f6f3ff", ink: "#2a1f55", dim: "#6c64a0", acc: "#7a4dff", btn: "#d3c7ff", garbage: "#c0b9da" }
       (O.fromHomogeneous { "I": "#4fc3f7", "O": "#ffd166", "T": "#b277ff", "S": "#5fd39b", "Z": "#ff6f91", "J": "#6d7cff", "L": "#ffa26b" })
   ]
 
--- | テーマを作る：id・名前・基本の色・ブロックごとの色
-mk :: String -> String -> { bg :: String, panel :: String, board :: String, ink :: String, dim :: String, acc :: String, btn :: String, garbage :: String } -> O.Object String -> Theme
-mk id name c blocks =
-  { id, name, bg: c.bg, panel: c.panel, board: c.board, ink: c.ink, dim: c.dim, acc: c.acc, btn: c.btn, garbage: c.garbage, blocks, pento: pentoColors id blocks }
+-- | テーマを作る：id・名前・5マスの色の並びの始まり（色相、度）・基本の色・ブロックごとの色
+mk :: String -> String -> Number -> { bg :: String, panel :: String, board :: String, ink :: String, dim :: String, acc :: String, btn :: String, garbage :: String } -> O.Object String -> Theme
+mk id name hue c blocks =
+  { id, name, bg: c.bg, panel: c.panel, board: c.board, ink: c.ink, dim: c.dim, acc: c.acc, btn: c.btn, garbage: c.garbage, blocks, pento: pentoColors hue blocks }
 
 -- | 5マスのブロック専用の色。
 -- | テーマの7色の明るさ・鮮やかさの平均に合わせて、色相を少しずつずらした18色を作る。
 -- | 4マスの色と見分けやすいよう、少し深め（暗め）にする
-pentoColors :: String -> O.Object String -> O.Object String
-pentoColors id blocks =
+pentoColors :: Number -> O.Object String -> O.Object String
+pentoColors hue blocks =
   let
     hs = map hexToSL (O.values blocks)
     n = toNumber (A.length hs)
-    s = min 0.7 (sum (map _.s hs) / n * 0.85)
-    l = max 0.5 (sum (map _.l hs) / n - 0.06)
-    off = offset id
+    s = min pentoShade.satMax (sum (map _.s hs) / n * pentoShade.satScale)
+    l = max pentoShade.lightMin (sum (map _.l hs) / n - pentoShade.lightDown)
     step = 360.0 / toNumber (A.length pento)
   in
-    O.fromFoldable (A.mapWithIndex (\i t -> Tuple t (hslToHex (off + toNumber i * step) s l)) pento)
+    O.fromFoldable (A.mapWithIndex (\i t -> Tuple t (hslToHex (hue + toNumber i * step) s l)) pento)
 
--- | テーマごとに色の並びの始まりを変える
-offset :: String -> Number
-offset = case _ of
-  "soda" -> 8.0
-  "strawberry" -> 330.0
-  "lemon" -> 40.0
-  "mint" -> 150.0
-  "lavender" -> 260.0
-  _ -> 0.0
+-- | 5マスの色：鮮やかさはテーマの平均×satScale（上限 satMax）、明るさは平均−lightDown（下限 lightMin）
+pentoShade :: { satScale :: Number, satMax :: Number, lightDown :: Number, lightMin :: Number }
+pentoShade = { satScale: 0.85, satMax: 0.7, lightDown: 0.06, lightMin: 0.5 }
+
+-- | 色が決まっていないときの色
+unknownColor :: String
+unknownColor = "#888888"
 
 -- | (ctx, x, y, 1マスの大きさ, 色) で1マスを描く
 type Draw = D.Ctx -> Number -> Number -> Number -> String -> Effect Unit
@@ -264,7 +262,7 @@ bg id name image = { id, name, image, size: "", position: "" }
 -- | 背景の模様の表（色はテーマの CSS 変数から作る）
 backgrounds :: Array Background
 backgrounds =
-  [ bg "plain" "無地" "none"
+  [ plainBg
   , (bg "dots" "水玉" ("radial-gradient(circle, " <> mix "var(--btn)" 75 <> " 22%, transparent 24%), radial-gradient(circle, " <> mix "var(--panel)" 55 <> " 22%, transparent 24%)"))
       { size = "32px 32px", position = "0 0, 16px 16px" }
   , bg "stripe" "ストライプ" ("repeating-linear-gradient(135deg, transparent 0 16px, " <> mix "var(--btn)" 40 <> " 16px 32px)")
@@ -287,9 +285,13 @@ backgrounds =
       ]) { size = "120px 120px" }
   ]
 
+-- | 模様なし（初めの背景）
+plainBg :: Background
+plainBg = bg "plain" "無地" "none"
+
 -- | 表に無い id なら無地
 findBackground :: String -> Background
-findBackground id = fromMaybe (bg "plain" "無地" "none") (A.find (\b -> b.id == id) backgrounds)
+findBackground id = fromMaybe plainBg (A.find (\b -> b.id == id) backgrounds)
 
 -- | 背景を要素に当てる（画面全体なら body、メニューの見本ならその枠）。
 -- | scale：模様の大きさの倍率（見本は小さな枠なので、模様も小さくして柄が分かるように）
@@ -327,10 +329,10 @@ setPentoSkin s = Ref.write s pentoSkinRef
 -- | 色：せり上がりは灰色、5マスは専用の色（設定で4マスと同じ色にもできる）、4マスはテーマの7色
 colorOf :: Theme -> String -> Effect String
 colorOf theme t
-  | t == "G" = pure theme.garbage
+  | t == garbageMark = pure theme.garbage
   | otherwise = do
       own <- Ref.read pentoColorsRef
-      let base = fromMaybe "#888888" (O.lookup (colorKey t) theme.blocks)
+      let base = fromMaybe unknownColor (O.lookup (colorKey t) theme.blocks)
       pure if own then fromMaybe base (O.lookup t theme.pento) else base
 
 -- | 5マスのブロックは、別の見た目（スキン）で描ける

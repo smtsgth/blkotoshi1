@@ -14,9 +14,11 @@ N.replace(process.env.NET ? loadWeights(process.env.NET) : NI.initial)();
 const [nameA = 'neural', nameB = 'max', games = '10'] = process.argv.slice(2);
 const pieces = process.env.PIECES ?? 'tetro';
 const unJust = m => m instanceof M.Just ? m.value0 : null;
+const rules = { ...E.defaultSize, holdCount: 1, garbageDelay: 600, comboRate: 0.5, pieces, pentoRatio: 0.3 };
+const frameMs = 16, maxFrames = Number(process.env.MAXFRAMES ?? 3000);
 
 function match(seed, swap) {
-  const mk = s => E.newGame({ cols: 10, rows: 20, holdCount: 1, garbageDelay: 600, comboRate: 0.5, pieces, pentoRatio: 0.3 })(s);
+  const mk = s => E.newGame(rules)(s);
   const P = [{ g: mk(seed), name: swap ? nameB : nameA }, { g: mk(seed + 7919), name: swap ? nameA : nameB }];
   const apply = (i, step) => {
     P[i].g = step.game;
@@ -25,14 +27,14 @@ function match(seed, swap) {
   for (const [i, p] of P.entries()) {
     const tryS = f => () => { const r = unJust(f(p.g)); if (r) { p.g = r; return true; } return false; };
     const run = f => () => apply(i, f(p.g));
-    const h = { game: () => p.g, move: dx => tryS(E.move(dx)), rotate: tryS(E.rotate), hold: tryS(E.hold(-1)), hardDrop: run(E.hardDrop), softDrop: run(E.softDrop) };
+    const h = { game: () => p.g, move: dx => tryS(E.move(dx)), rotate: tryS(E.rotate), hold: tryS(E.hold(E.anySlot)), hardDrop: run(E.hardDrop), softDrop: run(E.softDrop) };
     // 速さの差で勝負が決まらないよう、操作と考える時間は両方0（TIMING=keep なら、プリセットのまま）
     const cfg = process.env.TIMING === 'keep' ? AC.makeConfig(p.name) : { ...AC.makeConfig(p.name), step: 0, think: 0 };
     p.ctl = AC.newCtl(h)(() => cfg)(false)();
   }
   let frames = 0;
-  while (!P[0].g.over && !P[1].g.over && frames < Number(process.env.MAXFRAMES ?? 3000)) {
-    for (const [i, p] of P.entries()) { if (!p.g.over) AC.update(p.ctl)(16)(true)(); if (!p.g.over) apply(i, E.update(16)(p.g)); }
+  while (!P[0].g.over && !P[1].g.over && frames < maxFrames) {
+    for (const [i, p] of P.entries()) { if (!p.g.over) AC.update(p.ctl)(frameMs)(true)(); if (!p.g.over) apply(i, E.update(frameMs)(p.g)); }
     frames++;
   }
   // 勝ち：先に終わらなかった側。同時や時間切れは引き分け

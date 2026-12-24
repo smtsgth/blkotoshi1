@@ -44,6 +44,7 @@ import Data.Number (pow)
 import Effect (Effect)
 import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, runEffectFn1, runEffectFn2, runEffectFn3, runEffectFn4)
 import Data.Array as Arr
+import Blk.Engine (comboFrom)
 import Data.Foldable (for_)
 import Data.Int.Bits (xor, zshr, (.|.))
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -210,6 +211,45 @@ type Kit = { g :: Graph, soft :: Number, inst :: String }
 sfxShort :: Number
 sfxShort = 0.65
 
+-- | 「やわらかさ」の効き方。k（0〜1）に掛けて使う
+softness ::
+  { cents :: Number, highFrom :: Number, highPow :: Number, quieter :: Number
+  , cutoffTop :: Number, cutoffCut :: Number, cutoffFloor :: Number, attackMin :: Number, attackAdd :: Number
+  , longer :: Number, roundFrom :: Number, noiseDull :: Number, noiseQuiet :: Number }
+softness =
+  { cents: 700.0 -- 音を下げる（セント。700 で5度）
+  , highFrom: 600.0, highPow: 1.2 -- この周波数より高い音ほど、小さくする
+  , quieter: 0.2 -- 全体の音量を下げる割合
+  , cutoffTop: 2500.0, cutoffCut: 0.75, cutoffFloor: 200.0 -- 高域を削る（上限を決めてから削り、最低は残す）
+  , attackMin: 0.004, attackAdd: 0.04 -- 立ち上がり(秒)
+  , longer: 0.8 -- 余韻を伸ばす割合
+  , roundFrom: 0.3 -- これ以上なら、三角波を正弦波にする
+  , noiseDull: 0.7, noiseQuiet: 0.9 -- 雑音をこもらせて、小さくする
+  }
+
+-- | 音の配線：残響の長さ(秒)と、残響へ送る量（効果音は、やわらかいほど足す）
+reverbSec :: Number
+reverbSec = 2.4
+
+reverbSend :: { sfx :: Number, sfxSoft :: Number, bgm :: Number }
+reverbSend = { sfx: 0.18, sfxSoft: 0.32, bgm: 0.45 }
+
+-- | 設定の音量 1 のときの大きさと、変えるときになめらかに追いつく速さ(秒)
+masterGain :: { sfx :: Number, bgm :: Number, sfxTime :: Number, bgmTime :: Number }
+masterGain = { sfx: 0.9, bgm: 0.55, sfxTime: 0.05, bgmTime: 0.15 }
+
+-- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを先にする時間(秒)
+sfxTiming :: { minGap :: Number, lead :: Number }
+sfxTiming = { minGap: 0.06, lead: 0.005 }
+
+-- | BGM の予約：始めるまでの時間(秒)・予約を進める間隔(ms)・先に予約しておく長さ(秒)
+bgmClock :: { lead :: Number, tickMs :: Int, ahead :: Number }
+bgmClock = { lead: 0.1, tickMs: 30, ahead: 0.2 }
+
+-- | 連続消去の音が高くなる上限（連続回数）
+comboPitchMax :: Int
+comboPitchMax = 10
+
 -- | 音を1つ鳴らす：発振器→フィルター→音量の変化（立ち上がり・減衰・余韻）→通り道
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b oRaw = do
@@ -221,12 +261,12 @@ tone kit b oRaw = do
       if k == 0.0 then o0
       else
         o0
-          { detune = o0.detune - 700.0 * k -- 低く（最大で5度）
-          , gain = (if o0.f > 600.0 then o0.gain * pow (600.0 / o0.f) (1.2 * k) else o0.gain) * (1.0 - 0.2 * k) -- 高い音ほど小さく、全体を少し控えめに
-          , cutoff = min o0.cutoff 2500.0 * (1.0 - 0.75 * k) + 200.0 -- 高域を削る
-          , attack = max o0.attack (0.004 + 0.04 * k) -- 立ち上がりをゆっくり（「プチッ」を消す）
-          , decay = o0.decay * (1.0 + 0.8 * k) -- 余韻を長く
-          , typ = if k >= 0.3 && o0.typ == "triangle" then "sine" else o0.typ -- 角のある音色を丸い音色に
+          { detune = o0.detune - softness.cents * k -- 低く
+          , gain = (if o0.f > softness.highFrom then o0.gain * pow (softness.highFrom / o0.f) (softness.highPow * k) else o0.gain) * (1.0 - softness.quieter * k) -- 高い音ほど小さく、全体を少し控えめに
+          , cutoff = min o0.cutoff softness.cutoffTop * (1.0 - softness.cutoffCut * k) + softness.cutoffFloor -- 高域を削る
+          , attack = max o0.attack (softness.attackMin + softness.attackAdd * k) -- 立ち上がりをゆっくり（「プチッ」を消す）
+          , decay = o0.decay * (1.0 + softness.longer * k) -- 余韻を長く
+          , typ = if k >= softness.roundFrom && o0.typ == "triangle" then "sine" else o0.typ -- 角のある音色を丸い音色に
           }
     ac = kit.g.ac
   o1 <- osc ac o.typ
@@ -259,9 +299,9 @@ noise kit b o = do
     ac = kit.g.ac
     sh = if b.sfx then sfxShort else 1.0
   src <- source ac kit.g.noiseBuf
-  f <- filter ac o.typ (o.freq * (1.0 - 0.7 * k)) 1.0 -- 雑音を弱く、こもった音に
+  f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) 1.0 -- 雑音を弱く、こもった音に
   g <- gain ac
-  setAt (gainParam g) (o.gain * (1.0 - 0.9 * k)) o.t
+  setAt (gainParam g) (o.gain * (1.0 - softness.noiseQuiet * k)) o.t
   targetAt (gainParam g) 0.0 o.t (o.dur * sh / 3.0)
   connect src f
   connect f g
@@ -383,10 +423,10 @@ unlock s = do
         Just ac -> do
           out <- compressor ac
           connect out (destination ac)
-          verb <- convolver ac =<< impulse ac 2.4
+          verb <- convolver ac =<< impulse ac reverbSec
           connect verb out
-          sb <- bus ac out verb 0.18
-          bb <- bus ac out verb 0.45
+          sb <- bus ac out verb reverbSend.sfx
+          bb <- bus ac out verb reverbSend.bgm
           noiseBuf <- newNoise ac
           let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, bgmSend: bb.send, noiseBuf }
           Ref.write (Just g) s.graph
@@ -419,9 +459,9 @@ applyVolume s = Ref.read s.graph >>= case _ of
     k <- softOf s
     d <- Ref.read s.duck
     t <- now g.ac
-    targetAt (gainParam g.sfxBus.node) (o.sfx * 0.9) t 0.05
-    targetAt (gainParam g.sfxSend) (0.18 + 0.32 * k) t 0.05 -- やわらかいほど残響を深く
-    targetAt (gainParam g.bgmBus.node) (o.bgm * 0.55 * d) t 0.15
+    targetAt (gainParam g.sfxBus.node) (o.sfx * masterGain.sfx) t masterGain.sfxTime
+    targetAt (gainParam g.sfxSend) (reverbSend.sfx + reverbSend.sfxSoft * k) t masterGain.sfxTime -- やわらかいほど残響を深く
+    targetAt (gainParam g.bgmBus.node) (o.bgm * masterGain.bgm * d) t masterGain.bgmTime
 
 -- | BGM を一時的に下げる割合を決める（効果音を聞こえやすくするため）
 setDuck :: Sound -> Number -> Effect Unit
@@ -440,7 +480,7 @@ resume s = Ref.read s.graph >>= for_ <@> \g -> resumeCtx g.ac
 -- | 効果音1つ：id・名前・鳴らし方（道具 Kit・鳴らし始める時刻・連続消去の数などの引数）
 type Sfx = { id :: String, name :: String, play :: Kit -> Number -> Int -> Effect Unit }
 
--- | 効果音の一覧（22種類）。name はメニューの試聴ボタンに出る
+-- | 効果音の一覧。name はメニューの試聴ボタンに出る
 sfxList :: Array Sfx
 sfxList =
   [ { id: "move", name: "移動", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.025 } }
@@ -489,7 +529,7 @@ sfxList =
         note s (sb s) tone0 { f = mtofI 83, t = t + 0.05, gain = 0.05, decay = 0.05 }
     }
   , { id: "combo", name: "連続消去", play: \s t n -> -- 続くほど音が高くなる
-        let up = min n 10 - 2 in arp s [ 84 + up, 88 + up, 91 + up ] (t + 0.18) 0.05 0.1 0.3
+        let up = min n comboPitchMax - comboFrom in arp s [ 84 + up, 88 + up, 91 + up ] (t + 0.18) 0.05 0.1 0.3
     }
   , { id: "tap", name: "ボタン", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.02 } }
   , { id: "start", name: "スタート", play: \s t _ -> do
@@ -515,10 +555,10 @@ play s name force arg = Ref.read s.graph >>= case _ of
       Just x | st == "running" && o.sfx > 0.0 -> do
         t <- now g.ac
         last <- Ref.read s.last
-        when (force || t - fromMaybe 0.0 (O.lookup name last) >= 0.06) do
+        when (force || t - fromMaybe 0.0 (O.lookup name last) >= sfxTiming.minGap) do
           Ref.write (O.insert name t last) s.last
           k <- softOf s
-          x.play { g, soft: k, inst: o.inst } (t + 0.005) arg
+          x.play { g, soft: k, inst: o.inst } (t + sfxTiming.lead) arg
       _ -> pure unit
 
 -- ===== BGM（5曲） =====
@@ -574,6 +614,13 @@ at xs i = fromMaybe 0 (Arr.index xs i)
 midiOf :: Track -> Int -> Int
 midiOf tr deg = tr.root + 12 * (deg `div` 7) + at tr.scale (deg `mod` 7)
 
+-- | メロディの度数の範囲と、小節の拍の頭を休みにする割合（ほかの拍は曲の density）
+melodyRange :: { lo :: Int, hi :: Int }
+melodyRange = { lo: 5, hi: 14 }
+
+strongRest :: Number
+strongRest = 0.92
+
 -- | 4小節のメロディを作り、後半は最後の小節だけ変えて、根音で終わる8小節にする
 composeSong :: Track -> Song
 composeSong tr =
@@ -599,14 +646,14 @@ composeSong tr =
             r1 = rng seed
             strong = s `mod` 4 == 0
           in
-            if r1.v > (if strong then 0.92 else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
+            if r1.v > (if strong then strongRest else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
             else
               let
                 cands0 = if s `mod` 2 == 0 then [ c, c + 2, c + 4, c + 7, c - 3 ] else [ cur - 2, cur - 1, cur + 1, cur + 2 ]
                 cands = Arr.sortBy (comparing \x -> absI (x - cur)) cands0
                 r2 = rng r1.seed
                 pick = at cands (floor (r2.v * toNumber (min 3 (Arr.length cands))))
-                cur' = max 5 (min 14 pick)
+                cur' = max melodyRange.lo (min melodyRange.hi pick)
               in
                 loop (s + 1) cur' r2.seed (Arr.snoc out (Just cur'))
   absI x = if x < 0 then -x else x
@@ -665,8 +712,8 @@ setBgm s id = do
   case g, Arr.find (\k -> k.id == id) tracks of
     Just g', Just track -> do
       t <- now g'.ac
-      Ref.write (Just { track, song: composeSong track, step: 0, next: t + 0.1 }) s.bgm
-      timer <- setInterval 30 (schedule s)
+      Ref.write (Just { track, song: composeSong track, step: 0, next: t + bgmClock.lead }) s.bgm
+      timer <- setInterval bgmClock.tickMs (schedule s)
       Ref.write (Just timer) s.timer
     _, _ -> pure unit
 
@@ -683,7 +730,7 @@ schedule s = do
         sd = 60.0 / b.track.bpm / 2.0
         n = Arr.length b.song.melody
         loop bg
-          | bg.next < t0 + 0.2 = do
+          | bg.next < t0 + bgmClock.ahead = do
               playStep { g, soft: k, inst: "bell" } b.track b.song bg.step bg.next sd
               loop bg { step = (bg.step + 1) `mod` n, next = bg.next + sd }
           | otherwise = pure bg

@@ -1,5 +1,5 @@
--- | ニューラルネットによる盤面の評価。盤面（置いたあと）から13個の数（特徴）を作り、
--- | 全結合2層（13→24→12→1、ReLU）で「この盤面のこれからの見込み」を1つの数で返す。
+-- | ニューラルネットによる盤面の評価。盤面（置いたあと）と、次のブロック・HOLD のブロックから nIn 個の数（特徴）を作り、
+-- | 全結合2層（nIn→nH1→nH2→1、ReLU）で「この盤面のこれからの見込み」を1つの数で返す。
 -- | 特徴は盤面の大きさに左右されない（割合）ので、1つの重みでどの大きさの盤面にも使える。
 -- | 学習は TD 学習（置いたあとの盤面の価値を、次の手の見込みに近づける）。Blk.Train と、遊びながらの学習が使う。
 -- | 重みは1本の配列（並びは下の o〜 の位置）。学習では配列をその場で書き換える
@@ -29,6 +29,8 @@ module Blk.Net
   , updates
   , learnOn
   , Bytes
+  , fileFormat
+  , fileVersion
   , toFile
   , fromFile
   , toSafetensors
@@ -48,7 +50,7 @@ import Data.Ord (abs)
 import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
-import Effect.Uncurried (EffectFn3, EffectFn5, runEffectFn3, runEffectFn5)
+import Effect.Uncurried (EffectFn3, EffectFn6, runEffectFn3, runEffectFn6)
 import Effect.Unsafe (unsafePerformEffect)
 import Data.Int as Int
 import Data.Nullable (Nullable, toMaybe)
@@ -57,7 +59,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
-import Blk.Engine (types)
+import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 
 -- ===== ネット =====
@@ -71,7 +73,7 @@ foreign import newN :: Int -> Array Number
 
 -- ===== 形と、調整できる値 =====
 
--- 盤面の特徴17個＋次のブロック（種類ごとに1つ）＋HOLD のブロック（同じ）
+-- 盤面の特徴（features の前半）の数。そのあとに、次のブロック（種類ごとに1つ）と HOLD のブロック（同じ）が続く
 nBoard :: Int
 nBoard = 17
 
@@ -129,7 +131,7 @@ lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- | ライン n 行消したときの報酬（学習用）
 lineReward :: Int -> Number
-lineReward n = fromMaybe 0.0 (A.index lineRewards (min n 5))
+lineReward n = fromMaybe 0.0 (A.index lineRewards (min n pentaLines))
 
 -- | 1手の加点：消した行数と、攻撃の段数
 moveReward :: Int -> Int -> Number
@@ -137,7 +139,7 @@ moveReward cleared atk = lineReward cleared + attackWeight * toNumber atk
 
 -- ===== 盤面の特徴 =====
 
--- | ネットへの入力（67個）を作る：盤面の特徴17個（0〜1ほどに割った値）＋次のブロックの種類（1つだけ 1）＋HOLD のブロックの種類（同じ）。
+-- | ネットへの入力（nIn 個）を作る：盤面の特徴 nBoard 個（0〜1ほどに割った値）＋次のブロックの種類（1つだけ 1）＋HOLD のブロックの種類（同じ）。
 -- | 置いたあとの盤面（bits）から特徴を作る。pending：受け取ったまま、まだせり上がっていないおじゃまの段数
 features :: Env -> Array Int -> Int -> String -> String -> Array Number
 features env b pending next hold =
@@ -182,16 +184,20 @@ value w x = runFn3 valueImpl w x dims
 
 foreign import valueImpl :: Fn3 (Array Number) (Array Number) (Array Int) Number
 
-foreign import learnImpl :: EffectFn5 (Array Number) (Array Number) Number Number (Array Int) Number
+foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number (Array Int) Number Number
 
 -- 層の大きさと重みの並びの位置（learnImpl に渡す）
 dims :: Array Int
 dims = [ nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 ]
 
+-- | 学習1回で戻す誤差の大きさの上限（大きすぎる誤差で重みが飛ばないように）
+errorClip :: Number
+errorClip = 1.5
+
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
--- | （誤差を ±1.5 で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）
+-- | （誤差を ±errorClip で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）
 learn :: Weights -> Array Number -> Number -> Number -> Effect Number
-learn w x target lr = runEffectFn5 learnImpl w x target lr dims
+learn w x target lr = runEffectFn6 learnImpl w x target lr dims errorClip
 
 -- ===== 重みの用意 =====
 
@@ -227,13 +233,17 @@ type Shape = { i :: Int, a :: Int, b :: Int }
 curShape :: Shape
 curShape = { i: nIn, a: nH1, b: nH2 }
 
--- | 昔の形（入力の数・第1層・第2層）。新しい順
+-- | 昔の形（入力の数・第1層・第2層）。新しい順（昔の形なので、今の定数を使わず、そのときの数を書く）
 legacyShapes :: Array Shape
-legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: nBoard, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
+legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
 
 -- | 形から重みの数を出す
 weightsFor :: Shape -> Int
 weightsFor s = s.a * s.i + s.a + s.b * s.a + s.b + s.b + 1
+
+-- | 昔の形の重みに足す、新しいユニットへの重みの大きさの上限
+newWeightScale :: Number
+newWeightScale = 0.05
 
 -- | 昔の形の重みを、今の形にする（足した入力は0。足した隠れのユニットは、出力側を0にして、いまの出力が変わらないようにする）。今の形ならそのまま。合わなければ Nothing
 upgrade :: Array Number -> Maybe (Array Number)
@@ -246,7 +256,7 @@ upgrade w
         o2b = o2 + s.b * s.a
         o3 = o2b + s.b
         -- 新しいユニットの入ってくる重み：小さな決まった値（0だと学習が進まないため）
-        seed j n = map (\i -> 0.05 * sin (toNumber (j * 1000 + i) * 12.9898)) (A.range 0 (n - 1))
+        seed j n = map (\i -> newWeightScale * sin (toNumber (j * 1000 + i) * 12.9898)) (A.range 0 (n - 1))
         l1 = A.concatMap (\j -> if j < s.a then A.slice (j * s.i) ((j + 1) * s.i) w <> A.replicate (nIn - s.i) 0.0 else seed j nIn) (A.range 0 (nH1 - 1))
         b1 = A.slice (s.a * s.i) o2 w <> A.replicate (nH1 - s.a) 0.0
         l2 = A.concatMap (\k -> if k < s.b then A.slice (o2 + k * s.a) (o2 + (k + 1) * s.a) w <> A.replicate (nH1 - s.a) 0.0 else seed (500 + k) nH1) (A.range 0 (nH2 - 1))
@@ -255,12 +265,16 @@ upgrade w
         b3 = A.slice (o3 + s.b) (o3 + s.b + 1) w
       Just (l1 <> b1 <> l2 <> b2 <> l3 <> b3)
 
--- | 重みを入れ替える（今の形か、13個だったころの形なら入れ替えて true。合わなければ何もしない）
+-- | 使える重みの大きさの上限（これ以上の値や数でない値は、壊れたものとみなして0にする）
+maxWeight :: Number
+maxWeight = 1.0e6
+
+-- | 重みを入れ替える（今の形か昔の形なら入れ替えて true。合わなければ何もしない）
 replace :: Array Number -> Effect Boolean
 replace w0 = case upgrade w0 of
   Nothing -> pure false
   Just w -> do
-    Ref.write (A.mapWithIndex (\_ x -> if x == x && abs x < 1.0e6 then x else 0.0) w) shared
+    Ref.write (A.mapWithIndex (\_ x -> if x == x && abs x < maxWeight then x else 0.0) w) shared
     pure true
 
 -- | 重みを写し取る（元と別の配列にする）
@@ -279,8 +293,8 @@ learnOn = unsafePerformEffect (Ref.new false)
 
 -- | 重みをファイル（JSON）にする・ファイルから読む
 -- | 形式（blk-net、version 1）は層ごとの行列で、他の道具でも読める：
--- |   { "format": "blk-net", "version": 1, "name": "名前", "shape": [13,24,12,1], "activation": "relu",
--- |     "layers": [ { "W": [[…13個]×24行], "b": [24個] }, { "W": [[…24個]×12行], "b": [12個] }, { "W": [[…12個]×1行], "b": [1個] } ] }
+-- |   { "format": "blk-net", "version": 1, "name": "名前", "shape": [67,48,24,1], "activation": "relu",
+-- |     "layers": [ { "W": [[…67個]×48行], "b": [48個] }, { "W": [[…48個]×24行], "b": [24個] }, { "W": [[…24個]×1行], "b": [1個] } ] }
 -- | W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
 -- | 数の並びだけの JSON（tools/train.mjs の出力）も読める。
 
@@ -302,12 +316,19 @@ foreign import fromBase64 :: String -> Nullable Bytes
 rows :: Int -> Int -> Int -> Weights -> Array (Array Number)
 rows n k o w = map (\j -> A.slice (o + j * k) (o + (j + 1) * k) w) (A.range 0 (n - 1))
 
+-- | 重みのファイルの形式の名前と版
+fileFormat :: String
+fileFormat = "blk-net"
+
+fileVersion :: Int
+fileVersion = 1
+
 -- | 重みをファイルの文字（JSON）にする
 toFile :: String -> Weights -> String
 toFile name w =
   stringify
-    { format: "blk-net"
-    , version: 1
+    { format: fileFormat
+    , version: fileVersion
     , name
     , shape: [ nIn, nH1, nH2, 1 ]
     , activation: "relu"
@@ -329,7 +350,7 @@ fromFile text = do
       upgrade w <#> \w' -> { name: "", w: w' }
     Nothing -> do
       fmt <- D.field v "format" >>= D.asString
-      if fmt /= "blk-net" then Nothing
+      if fmt /= fileFormat then Nothing
       else do
         layers <- D.field v "layers" >>= D.asArray
         case layers of
@@ -373,7 +394,7 @@ count = A.foldl (*) 1
 toSafetensors :: String -> Weights -> Bytes
 toSafetensors name w = encodeSafetensors header w
   where
-  header = stringify (O.fromFoldable (A.cons (Tuple "__metadata__" (unsafeCoerce { format: "blk-net", name })) entries))
+  header = stringify (O.fromFoldable (A.cons (Tuple "__metadata__" (unsafeCoerce { format: fileFormat, name })) entries))
   entries = (A.foldl step { off: 0, acc: [] } tensors).acc
   step st t =
     let end = st.off + 4 * count t.shape

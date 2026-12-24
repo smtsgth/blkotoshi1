@@ -29,6 +29,16 @@ import Blk.Dom as D
 lateMs :: Number
 lateMs = 34.0
 
+-- | 数字を書き直す間隔(ms)
+reportMs :: Number
+reportMs = 1000.0
+
+-- | 原因を切り分けるための切り替えの名前（アドレスの &名前）。
+-- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
+-- |  bitmap：作り置きの絵を ImageBitmap にする
+flagNames :: Array String
+flagNames = [ "nodraw", "notag", "flat", "bitmap" ]
+
 -- | 計測の集計：フレーム数・処理時間の合計と最大・描画時間・間隔の最大・遅れた回数・AI の回数と時間
 type Acc =
   { frames :: Int, work :: Number, workMax :: Number, paint :: Number, gapMax :: Number, late :: Int, since :: Number
@@ -52,9 +62,7 @@ params = unsafePerformEffect do
   q <- D.locationSearch
   pure (Str.split (Str.Pattern "&") (Str.drop 1 q))
 
--- | 原因を切り分けるための切り替え（?perf&nodraw など）。
--- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
--- |  bitmap：作り置きの絵を ImageBitmap にする
+-- | 原因を切り分けるための切り替え（?perf&nodraw など。名前は flagNames）
 flag :: String -> Boolean
 flag k = A.elem k params
 
@@ -112,7 +120,7 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
     , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
   now <- D.perfNow
   a <- Ref.read acc
-  when (now - a.since >= 1000.0 && a.frames > 0) do
+  when (now - a.since >= reportMs && a.frames > 0) do
     d <- D.devicePixelRatio
     r <- D.pixelRatio
     let
@@ -127,7 +135,7 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
       )
     Ref.write (empty now) acc
   where
-  flags = A.filter flag [ "nodraw", "notag", "flat", "bitmap" ]
+  flags = A.filter flag flagNames
 
 -- | AI に問い合わせてから答えが来るまでの時間
 aiAnswer :: Number -> Effect Unit

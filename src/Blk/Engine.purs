@@ -13,6 +13,15 @@ module Blk.Engine
   , pieceSetName
   , sizeLimits
   , clampSize
+  , defaultSize
+  , maxPlayers
+  , maxPieceLen
+  , tetrisLines
+  , pentaLines
+  , comboFrom
+  , speedAt
+  , manySets
+  , mixBagSize
   , points
   , attackTable
   , maxRise
@@ -38,6 +47,7 @@ module Blk.Engine
   , hardDrop
   , update
   , hold
+  , anySlot
   , holdPreview
   , receive
   , pending
@@ -166,16 +176,28 @@ pieceSets =
 pieceSetName :: String -> String
 pieceSetName id = fromMaybe "" (_.name <$> A.find (\p -> p.id == id) pieceSets)
 
+-- | いちばん長い形の長さ（5マスの棒で5）
+maxPieceLen :: Int
+maxPieceLen = fromMaybe 0 (maximum (map boxOf types))
+
 -- | 盤面の大きさ
 type Size = { cols :: Int, rows :: Int }
 
--- | 幅は16まで（AIが1行を16ビットで扱うため）
-sizeLimits :: { cols :: Array Int, rows :: Array Int }
-sizeLimits = { cols: [ 4, 16 ], rows: [ 8, 40 ] }
+-- | 選べる盤面の大きさの範囲（幅は16まで：AIが1行を16ビットで扱うため）
+sizeLimits :: { cols :: { min :: Int, max :: Int }, rows :: { min :: Int, max :: Int } }
+sizeLimits = { cols: { min: 4, max: 16 }, rows: { min: 8, max: 40 } }
 
--- | 盤面の大きさを範囲内（幅4〜16・高さ8〜40）にする
+-- | 標準の盤面の大きさ
+defaultSize :: Size
+defaultSize = { cols: 10, rows: 20 }
+
+-- | 盤面の大きさを範囲内にする
 clampSize :: Int -> Int -> Size
-clampSize c r = { cols: max 4 (min 16 c), rows: max 8 (min 40 r) }
+clampSize c r = { cols: clamp sizeLimits.cols.min sizeLimits.cols.max c, rows: clamp sizeLimits.rows.min sizeLimits.rows.max r }
+
+-- | 対戦の人数の上限
+maxPlayers :: Int
+maxPlayers = 4
 
 -- | ゲームの決まりごと
 -- | holdCount: HOLD の枠の数（0 なら HOLD なし）
@@ -207,7 +229,7 @@ type Game =
   , queue :: Array String -- これから出てくるブロック（NEXT。AI の先読みにも使う）
   , score :: Int
   , lines :: Int -- 消した行の合計
-  , level :: Int -- 10ライン消すごとに1上がり、落ちる速さと得点が増える
+  , level :: Int -- linesPerLevel ライン消すごとに1上がり、落ちる速さと得点が増える
   , incoming :: Array Garb -- まだせり上がっていないおじゃま（古い順）
   , clock :: Number -- このゲームの経過時間(ms)。おじゃまの「せり上がれる時刻」と比べる
   , over :: Boolean -- 負け（新しいブロックが出せない・せり上がりで押し出された）
@@ -246,7 +268,35 @@ data Event
 -- | 1回の操作の結果：新しい状態と、起きたことの一覧
 type Step = { game :: Game, events :: Array Event }
 
--- | 消したライン数ごとの得点（5行は5マスの棒で消せる）
+-- | 4行消し（テトリス）の行数
+tetrisLines :: Int
+tetrisLines = 4
+
+-- | 5行消し（いちばん長い形でだけ消せる、一度に消せる上限）の行数
+pentaLines :: Int
+pentaLines = maxPieceLen
+
+-- | 続けて消した回数がこれ以上なら「連続消去」（画面に出す）
+comboFrom :: Int
+comboFrom = 2
+
+-- | このライン数を消すごとに、レベルが1上がる
+linesPerLevel :: Int
+linesPerLevel = 10
+
+-- | 落ちる速さ（1マス落ちるまでのミリ秒）：レベル1で start、1上がるごとに step ずつ速くなり、fastest が下限
+fallTime :: { start :: Number, step :: Number, fastest :: Number }
+fallTime = { start: 800.0, step: 70.0, fastest: 70.0 }
+
+-- | 自分で落としたときの得点（1段あたり）：soft は1段下げる、hard は一気に落とす
+dropPoints :: { soft :: Int, hard :: Int }
+dropPoints = { soft: 1, hard: 2 }
+
+-- | 「4＋5マス」の1セットの個数（5マスの割合は5%きざみなので、20個ならぴったり割り切れる）
+mixBagSize :: Int
+mixBagSize = 20
+
+-- | 消したライン数ごとの得点（添字＝行数）
 points :: Array Int
 points = [ 0, 100, 300, 500, 800, 1200 ]
 
@@ -349,9 +399,13 @@ dropY s b cells x y = if collides s b cells x (y + 1) then y else dropY s b cell
 size :: Game -> Size
 size g = { cols: g.cfg.cols, rows: g.cfg.rows }
 
--- | 1マス落ちるまでのミリ秒。レベルが1上がるごとに70msずつ速くなり、70ms が下限
+-- | そのレベルで1マス落ちるまでのミリ秒（fallTime）
+speedAt :: Int -> Number
+speedAt level = max fallTime.fastest (fallTime.start - toNumber (level - 1) * fallTime.step)
+
+-- | いまのゲームで1マス落ちるまでのミリ秒
 speed :: Game -> Number
-speed g = max 70.0 (800.0 - toNumber (g.level - 1) * 70.0)
+speed g = speedAt g.level
 
 -- | 着地しているか（1段下に動けないか）
 grounded :: Game -> Boolean
@@ -362,9 +416,16 @@ ghostY :: Game -> Int
 ghostY g = dropY (size g) g.board g.piece.cells g.piece.x g.piece.y
 
 -- ===== 出てくるブロック =====
+-- | xs を並べ替えた束を、need 個以上になるまで続けて作る（同じ形がかたよらないよう、種類を一巡ずつ使う）
+manySets :: forall a. Int -> Array a -> Int -> { xs :: Array a, seed :: Int }
+manySets need xs = go []
+  where
+  go acc s
+    | A.length acc >= need = { xs: acc, seed: s }
+    | otherwise = let r = shuffle xs s in go (acc <> r.xs) r.seed
+
 -- | 1セットずつ、順番をシャッフルして出す。4マス：7種　5マス：18種
--- | 混ぜる：20個のうち（割合は5%きざみなのでぴったり割り切れる）、割合ぶんを5マス、残りを4マスにする
--- | （どちらも同じ形がかたよらないよう、種類を一巡ずつ使う）
+-- | 混ぜる：mixBagSize 個のうち、割合ぶんを5マス、残りを4マスにする
 refill :: Game -> Game
 refill g =
   let
@@ -372,15 +433,12 @@ refill g =
       "pento" -> shuffle pento g.seed
       "mix" ->
         let
-          n5 = round (20.0 * g.cfg.pentoRatio)
-          a = shuffle pento g.seed
-          b = shuffle pento a.seed
-          c = shuffle tetro b.seed
-          d = shuffle tetro c.seed
-          e = shuffle tetro d.seed
-          picked = A.take n5 (a.xs <> b.xs) <> A.take (20 - n5) (c.xs <> d.xs <> e.xs)
+          n5 = round (toNumber mixBagSize * g.cfg.pentoRatio)
+          five = manySets mixBagSize pento g.seed
+          four = manySets mixBagSize tetro five.seed
+          picked = A.take n5 five.xs <> A.take (mixBagSize - n5) four.xs
         in
-          shuffle picked e.seed
+          shuffle picked four.seed
       _ -> shuffle tetro g.seed
   in
     g { bag = set.xs, seed = set.seed }
@@ -435,7 +493,7 @@ newGame cfg seed =
     , combo: 0
     , maxCombo: 0
     , placed: 0
-    , clearCounts: [ 0, 0, 0, 0, 0, 0 ]
+    , clearCounts: A.replicate (pentaLines + 1) 0
     , holds: A.replicate cfg.holdCount ""
     , canHold: true
     , piece: { kind: "I", cells: [], x: 0, y: 0, rot: 0 }
@@ -477,14 +535,14 @@ turn q ks g
           Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + q) `mod` 4 } }))
           Nothing -> Nothing
 
--- | 1段下げる（得点+1）。すでに着地していれば、そこで固定する
+-- | 1段下げる（得点は dropPoints.soft）。すでに着地していれば、そこで固定する
 softDrop :: Game -> Step
 softDrop g
   | g.over = { game: g, events: [] }
   | grounded g = lock false g
-  | otherwise = { game: g { piece = g.piece { y = g.piece.y + 1 }, score = g.score + 1, gravityT = 0.0 }, events: [] }
+  | otherwise = { game: g { piece = g.piece { y = g.piece.y + 1 }, score = g.score + dropPoints.soft, gravityT = 0.0 }, events: [] }
 
--- | 一気に落として固定する（落ちた段数×2点）
+-- | 一気に落として固定する（落ちた段数×dropPoints.hard 点）
 hardDrop :: Game -> Step
 hardDrop g
   | g.over = { game: g, events: [] }
@@ -492,7 +550,7 @@ hardDrop g
       let
         y = ghostY g
       in
-        lock true (g { score = g.score + (y - g.piece.y) * 2, piece = g.piece { y = y } })
+        lock true (g { score = g.score + (y - g.piece.y) * dropPoints.hard, piece = g.piece { y = y } })
 
 -- | まだせり上がっていないおじゃまの合計と、そのうちもうせり上がれる段数
 pending :: Game -> Int
@@ -556,16 +614,16 @@ lock hard g0 = case place g0.board g0.piece of
       g1 = g0
         { board = board
         , placed = g0.placed + 1
-        , clearCounts = if cleared > 0 then fromMaybe g0.clearCounts (A.modifyAt (min cleared 5) (_ + 1) g0.clearCounts) else g0.clearCounts
+        , clearCounts = if cleared > 0 then fromMaybe g0.clearCounts (A.modifyAt (min cleared pentaLines) (_ + 1) g0.clearCounts) else g0.clearCounts
         , combo = combo
         , maxCombo = max g0.maxCombo combo
         }
       p = g0.piece
       info = { cells: map (\c -> { x: p.x + c.x, y: p.y + c.y }) p.cells, rows, colors, cleared, hard, combo }
       -- 消したら得点とレベル
-      lvl = if cleared > 0 then (g1.lines + cleared) / 10 + 1 else g1.level
+      lvl = if cleared > 0 then (g1.lines + cleared) / linesPerLevel + 1 else g1.level
       g2 =
-        if cleared > 0 then g1 { lines = g1.lines + cleared, score = g1.score + at 0 points (min cleared 5) * g1.level, level = lvl }
+        if cleared > 0 then g1 { lines = g1.lines + cleared, score = g1.score + at 0 points (min cleared pentaLines) * g1.level, level = lvl }
         else g1
       evClear = if cleared > 0 then (if lvl > g1.level then [ LevelUp lvl ] else []) <> [ Cleared cleared ] else []
       -- 攻撃：消した行数の段数＋連続ボーナス。まず自分に溜まったおじゃまを古い順に打ち消し、残りを相手へ
@@ -609,6 +667,10 @@ swapHold slot g =
       Just i -> { out: "", holds: fromMaybe g.holds (A.updateAt i cur g.holds) }
       Nothing -> { out: at "" g.holds 0, holds: A.snoc (A.drop 1 g.holds) cur }
 
+-- | HOLD の枠を指定しないとき（空いた枠へ。全部埋まっていれば一番古い枠と入れ替える）
+anySlot :: Int
+anySlot = -1
+
 -- | HOLD：今のブロックを枠にしまい、枠にあったブロック（空なら次のブロック）を出す（枠の選び方は swapHold）。
 -- | 1つのブロックにつき1回まで
 hold :: Int -> Game -> Maybe Game
@@ -625,7 +687,7 @@ hold slot g
 holdPreview :: Game -> { kind :: String, rest :: Array String, holds :: Array String }
 holdPreview g =
   let
-    r = swapHold (-1) g
+    r = swapHold anySlot g
   in
     if r.out == "" then { kind: at "" g.queue 0, rest: A.drop 1 g.queue, holds: r.holds }
     else { kind: r.out, rest: g.queue, holds: r.holds }
@@ -640,7 +702,7 @@ comboBonus rate combo = floor (rate * toNumber (combo - 1) + 1.0e-9)
 -- | 消した行数と連続回数から送る段数（消していなければ 0）
 attackFor :: Number -> Int -> Int -> Int
 attackFor rate cleared combo =
-  if cleared > 0 then at 0 attackTable (min cleared 5) + comboBonus rate combo else 0
+  if cleared > 0 then at 0 attackTable (min cleared pentaLines) + comboBonus rate combo else 0
 
 -- | 攻撃 a 段で、溜まったおじゃまを古い順に打ち消す。打ち消しきれずに残った攻撃（left）と、残ったおじゃま（incoming）を返す
 offsetGarbage :: forall r. Int -> Array { n :: Int | r } -> { left :: Int, incoming :: Array { n :: Int | r } }

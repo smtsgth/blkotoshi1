@@ -26,9 +26,47 @@ import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
-import Blk.Settings (GarbageRule, Settings, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick, ruleNow, targetOf, upTo)
+import Blk.Settings (GarbageRule, Settings, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, maxHold, maxNext, miniFpsChoices, numOf, onClick, onPick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
+
+-- ===== 調整できる値 =====
+
+-- | テーマの見本の点に使うブロック
+swatchPieces :: Array String
+swatchPieces = [ "I", "O", "T", "Z" ]
+
+-- | 背景の見本の模様の縮尺
+bgPreviewScale :: Number
+bgPreviewScale = 0.5
+
+-- | メニューを出している間の BGM の音量（ふだんの何倍か）
+menuDuck :: Number
+menuDuck = 0.5
+
+-- | 「全AIに反映しました」「消しました」を元の表示に戻すまでの時間(ms)
+doneMs :: Int
+doneMs = 1400
+
+-- | 「成績をすべて消す」は、この時間(ms)のうちにもう一度押すと消える
+confirmMs :: Int
+confirmMs = 3000
+
+-- | おじゃまの項目の説明を出しておく時間(ms)
+tipMs :: Int
+tipMs = 5000
+
+-- | −／＋ボタンの押しっぱなし：最初の待ち時間と、くり返しの間隔(ms)
+adjustRepeat :: { delay :: Int, every :: Int }
+adjustRepeat = { delay: 400, every: 60 }
+
+-- | 試しに鳴らす音：音色を選んだときと、効果音の音量・やわらかさを決めたとき
+previewSounds :: { inst :: Array String, volume :: Array String }
+previewSounds = { inst: [ "clear3", "rotate" ], volume: [ "clear2", "hard" ] }
+
+-- | 連続の倍率の説明に出す、連続回数の例
+comboExamples :: Array Int
+comboExamples = [ 2, 3, 4, 5 ]
 
 -- ===== テーマ =====
 
@@ -74,7 +112,7 @@ renderRules app = do
   s <- Ref.read app.set
   game <- inGame app
   sz <- Ref.read app.size
-  el "countSeg" >>= flip D.setHtml (seg [ 1, 2, 3, 4 ] \n ->
+  el "countSeg" >>= flip D.setHtml (seg (A.range 1 E.maxPlayers) \n ->
     "<button type=\"button\" data-count=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.count) <> "\">" <> show n <> "人</button>")
 
   -- 1人のときのモードと目標（modes の表から作る）
@@ -102,9 +140,9 @@ renderRules app = do
     "<button type=\"button\" data-pcol=\"" <> attrBool v <> "\" aria-pressed=\"" <> attrBool (v == s.pentoColor) <> "\">" <> name <> "</button>")
   el "pcolField" >>= flip D.setHidden (s.pieces == "tetro")
 
-  el "nextSeg" >>= flip D.setHtml (seg (upTo 0 6) \n ->
+  el "nextSeg" >>= flip D.setHtml (seg (upTo 0 maxNext) \n ->
     "<button type=\"button\" data-next=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.next) <> "\">" <> show n <> "</button>")
-  el "holdSeg" >>= flip D.setHtml (seg (upTo 0 5) \n ->
+  el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
     "<button type=\"button\" data-hold=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.hold) <> "\">" <> (if n > 0 then show n else "なし") <> "</button>")
   hc <- holdCount app
   pads <- el "pads"
@@ -134,7 +172,7 @@ renderLooks app = do
   th <- Ref.read app.theme
   el "themeSeg" >>= flip D.setHtml (seg Look.themes \t ->
     "\n    <button type=\"button\" class=\"swatch\" data-theme-id=\"" <> t.id <> "\" aria-pressed=\"" <> attrBool (t.id == s.theme) <> "\" style=\"--sw-bg:" <> t.bg <> ";--sw-acc:" <> t.acc <> "\">\n"
-      <> "      <span class=\"dots\">" <> seg [ "I", "O", "T", "Z" ] (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
+      <> "      <span class=\"dots\">" <> seg swatchPieces (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
       <> "      <span>" <> t.name <> "</span>\n    </button>")
 
   el "bgSeg" >>= flip D.setHtml (seg Look.backgrounds \k ->
@@ -142,7 +180,7 @@ renderLooks app = do
       <> "      <span class=\"bgprev\" data-bgprev=\"" <> k.id <> "\"></span><span>" <> k.name <> "</span>\n    </button>")
   D.queryAll "[data-bgprev]" >>= traverse_ \e -> do
     id <- fromMaybe "" <<< toMaybe <$> D.getData e "bgprev"
-    void (Look.applyBackground id e 0.5)
+    void (Look.applyBackground id e bgPreviewScale)
 
   el "skinSeg" >>= flip D.setHtml (seg Look.skins \k ->
     "\n    <button type=\"button\" class=\"skin\" data-skin=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.skin) <> "\">\n"
@@ -170,7 +208,7 @@ renderSwitches app = do
 
   pf <- Perf.shown
   el "helpSeg" >>= flip D.setHtml ("<button type=\"button\" data-help=\"1\" aria-pressed=\"" <> attrBool s.help <> "\">有</button><button type=\"button\" data-help=\"0\" aria-pressed=\"" <> attrBool (not s.help) <> "\">無</button>")
-  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") [ 30, 60 ])
+  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") miniFpsChoices)
   el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">有</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">無</button></div>")
 
   el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k ->
@@ -196,7 +234,7 @@ showOverlay app kind title text = do
   ov <- el "overlay"
   D.toggleClass ov "on" true
   el "menuView" >>= flip D.setScrollTop 0.0 -- 前にスクロールした位置のままだと、結果や題名が見えないため
-  Snd.setDuck app.sound 0.5
+  Snd.setDuck app.sound menuDuck
 
 hideOverlay :: App -> Effect Unit
 hideOverlay app = do
@@ -431,7 +469,7 @@ bindAI app = do
     Ref.modify_ (map (const src)) app.ais
     saveAIs app
     D.setText copyAll "全AIに反映しました"
-    void (D.setTimeout_ 1400 (D.setText copyAll "全AIにこの設定を使う"))
+    void (D.setTimeout_ doneMs (D.setText copyAll "全AIにこの設定を使う"))
   onClick "aiBack" (closeAI app)
   onClick "aiDone" (closeAI app)
 
@@ -493,19 +531,19 @@ bindStats app = do
   D.on statsClear "click" \_ -> do
     now <- D.dateNow
     armed <- Ref.read app.clearArmed
-    if now - armed > 3000.0 then do
+    if now - armed > toNumber confirmMs then do
       Ref.write now app.clearArmed
       D.setText statsClear "もう一度押すと消えます"
-      void $ D.setTimeout_ 3100 do
+      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎたあとに確かめる（間に押し直したら、そのまま）
         t <- D.dateNow
         a <- Ref.read app.clearArmed
-        when (t - a >= 3000.0) (D.setText statsClear "成績をすべて消す")
+        when (t - a >= toNumber confirmMs) (D.setText statsClear "成績をすべて消す")
     else do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
       saveStats app
       D.setText statsClear "消しました"
-      void (D.setTimeout_ 1400 (D.setText statsClear "成績をすべて消す"))
+      void (D.setTimeout_ doneMs (D.setText statsClear "成績をすべて消す"))
       renderMenu app
 
 -- ===== 音 =====
@@ -545,6 +583,7 @@ bindSound app = do
       s <- Ref.read app.snd
       when (not has && s.track /= "off") (Snd.setBgm app.sound s.track)
     pure ok
+  el "sfxSummary" >>= flip D.setText ("効果音を試聴（" <> show (A.length Snd.sfxList) <> "種類）")
   sfxGrid <- el "sfxGrid"
   D.setHtml sfxGrid (seg Snd.sfxList \x -> "<button type=\"button\" class=\"chip\" data-sfx=\"" <> x.id <> "\">" <> x.name <> "</button>")
   onPick "sfxGrid" "sfx" \id -> withSound app (Snd.play app.sound id true 0)
@@ -557,7 +596,7 @@ bindSound app = do
     Ref.modify_ (_ { inst = id }) app.snd
     saveSound app
     renderSound app
-    withSound app (Snd.play app.sound "clear3" true 0 *> Snd.play app.sound "rotate" true 0) -- 試しに鳴らす
+    withSound app (for_ previewSounds.inst \x -> Snd.play app.sound x true 0) -- 試しに鳴らす
   for_ [ "bgmVol" /\ "bgm", "sfxVol" /\ "sfx", "softVol" /\ "soft" ] \(id /\ k) -> do
     input <- el id
     D.on input "input" \_ -> do
@@ -569,7 +608,7 @@ bindSound app = do
       saveSound app
   -- やわらかさ・効果音の音量を決めたら、試しに鳴らす
   for_ [ "softVol", "sfxVol" ] \id -> el id >>= \input -> D.on input "change" \_ ->
-    withSound app (Snd.play app.sound "clear2" true 0 *> Snd.play app.sound "hard" true 0)
+    withSound app (for_ previewSounds.volume \x -> Snd.play app.sound x true 0)
   -- メニューのボタンを押したときの音（スタート・再開はそれぞれの音を鳴らす）
   overlay <- el "overlay"
   D.on overlay "click" \e -> do
@@ -602,7 +641,7 @@ renderGarbage app = do
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= flip D.setValue (jsNum (r.get s))
     el (r.id <> "Out") >>= flip D.setText (r.fmt (r.get s))
-  let ex = Str.joinWith "・" (map (\c -> show c <> "連続 +" <> show (E.comboBonus s.comboRate c)) [ 2, 3, 4, 5 ])
+  let ex = Str.joinWith "・" (map (\c -> show c <> "連続 +" <> show (E.comboBonus s.comboRate c)) comboExamples)
   el "comboTip" >>= flip D.setText ("連続して消したとき、消した行のぶんに加えて送る段数の倍率です。今の値では " <> ex <> "。")
 
 -- | 値を変えて保存し、表示を直す
@@ -627,7 +666,7 @@ bindGarbage app = do
     showTip r = do
       for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden (q.key /= r.key)
       Ref.read tipT >>= traverse_ D.clearTimeout_
-      t <- D.setTimeout_ 5000 (for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden true)
+      t <- D.setTimeout_ tipMs (for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden true)
       Ref.write (Just t) tipT
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
@@ -647,7 +686,7 @@ bindGarbage app = do
       d <- maybe 0.0 numOf <$> dataOf b "d"
       let go = adjust app r d *> showTip r
       go
-      t <- D.setTimeout_ 400 (D.setInterval_ 60 go >>= \i -> Ref.write (Just i) t2)
+      t <- D.setTimeout_ adjustRepeat.delay (D.setInterval_ adjustRepeat.every go >>= \i -> Ref.write (Just i) t2)
       Ref.write (Just t) t1
     for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stopRep
   renderGarbage app
@@ -671,9 +710,15 @@ changeSize app cols rows = do
   el "sizeNote" >>= flip D.setHidden (not game || (cols == sz.cols && rows == sz.rows))
   renderRecord app
 
--- | 盤面の大きさのスライダーと、5マスの割合のスライダー
+-- | 盤面の大きさのスライダーと、5マスの割合のスライダー。スライダーの範囲・刻みと「標準に戻す」の文字は、Engine の値から付ける
 bindSizes :: App -> Effect Unit
 bindSizes app = do
+  for_ [ "cols" /\ E.sizeLimits.cols, "rows" /\ E.sizeLimits.rows ] \(k /\ lim) -> do
+    input <- el (k <> "In")
+    D.setAttr input "min" (show lim.min)
+    D.setAttr input "max" (show lim.max)
+  el "ratioIn" >>= \input -> D.setAttr input "step" (show (100 / E.mixBagSize)) -- 1セット（mixBagSize 個）でぴったりの割合になる刻み
+  el "sizeReset" >>= flip D.setText ("標準（幅" <> show E.defaultSize.cols <> "×高さ" <> show E.defaultSize.rows <> "）に戻す")
   el "colsIn" >>= \input -> D.on input "input" \_ -> do
     v <- intOf <$> D.getValue input
     s <- Ref.read app.set
@@ -682,7 +727,7 @@ bindSizes app = do
     v <- intOf <$> D.getValue input
     s <- Ref.read app.set
     changeSize app s.cols v
-  onClick "sizeReset" (changeSize app 10 20 *> renderMenu app)
+  onClick "sizeReset" (changeSize app E.defaultSize.cols E.defaultSize.rows *> renderMenu app)
   -- 5マスの割合（4マス＋5マスのとき、次のゲームから）
   el "ratioIn" >>= \input -> D.on input "input" \_ -> do
     v <- intOf <$> D.getValue input
