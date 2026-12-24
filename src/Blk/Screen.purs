@@ -1,5 +1,5 @@
 -- | 画面に出すもの：全体の状態（App）、いまの様子、レイアウト、拡大表示、画面の高さ、名前欄、描画。
--- | ゲームの進行は Blk.Main、メニューは Blk.Menu
+-- | ゲームの進行は Blk.Main、メニューは Blk.Menu。並べ方や文字の大きさの値は Blk.Data.Ui
 module Blk.Screen where
 
 import Prelude
@@ -21,11 +21,14 @@ import Effect.Ref as Ref
 import Blk.AIControl (AIParams, Ctl)
 import Blk.AIControl as AC
 import Blk.Dom as D
+import Blk.Data.Ui
+  ( FontSizes, Settings, SoundSet, arenaPad, calloutUnits, gap, minCell, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
+  , tagPad, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
 import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
 import Blk.Engine (Game, Size)
 import Blk.Engine as E
-import Blk.Settings (Settings, closestN, dataOf, el, fixed2, intOf, jsNum, onClick, px, targetOf, upTo)
+import Blk.Settings (closestN, dataOf, el, fixed2, intOf, jsNum, onClick, px, targetOf, upTo)
 import Blk.Perf as Perf
 import Blk.Look as Look
 import Blk.Render as R
@@ -34,61 +37,11 @@ import Blk.Stats (Rule)
 import Blk.Stats as S
 import Blk.Look (Theme)
 
--- ===== 調整できる値 =====
+-- ===== 処理と画面の高さ合わせの値（見た目や手ざわりの値は Blk.Data.Ui） =====
 
 -- | 1フレームで AI が考えてよい時間(ms)。超えたら次のフレームに回す
 aiBudget :: Number
 aiBudget = 8.0
-
--- | 盤面どうしのすき間(px)
-gap :: Number
-gap = 10.0
-
--- | 盤面と HOLD・NEXT の帯の間(px)。CSS の .brow の gap と同じ
-sideGap :: Number
-sideGap = 6.0
-
--- | 1マスの大きさの下限(px)：ふつうの表示と拡大表示
-minCell :: Number
-minCell = 2.0
-
-zoomMinCell :: Number
-zoomMinCell = 8.0
-
--- | 盤面を置く枠の端の余白(px)。拡大表示の h は、名前欄などのぶんも引く
-arenaPad :: { w :: Number, h :: Number }
-arenaPad = { w: 24.0, h: 20.0 }
-
-zoomPad :: { w :: Number, h :: Number }
-zoomPad = { w: 24.0, h: 120.0 }
-
--- | 使える幅が高さのこの倍より大きいときは、名前欄を盤面の左に置く
-wideRatio :: Number
-wideRatio = 1.15
-
--- | 測った名前欄に足す余白(px)：盤面の左に置くとき（side）と、上に置くとき（top）
-tagPad :: { side :: Number, top :: Number }
-tagPad = { side: 10.0, top: 6.0 }
-
--- | 人がいるときの並べ方の選び方：ほかの盤面の大きさを P1 の lo〜hi 倍（step きざみ）で試して、
--- | P1 の1マス ×（1 + otherWeight × 倍率）がいちばん大きい並べ方にする
-otherScale :: { lo :: Number, hi :: Number, step :: Number }
-otherScale = { lo: 0.3, hi: 0.7, step: 0.05 }
-
-otherWeight :: Number
-otherWeight = 1.2
-
--- | HOLD・NEXT の帯の1単位（R.boxW）が、盤面の何マスぶんになるかの上限と、縦に残す余白（マス）
-sideScale :: { max :: Number, spare :: Number }
-sideScale = { max: 0.5, spare: 0.2 }
-
--- | HOLD・NEXT のキャンバスの下の余白(px)
-sideExtra :: Number
-sideExtra = 2.0
-
--- | HOLD・NEXT の下に「消去」「連続」の枠（約8マスぶん）が入る場所も残す
-calloutUnits :: Number
-calloutUnits = 8.2
 
 -- | Firefox ではキャンバスの画素の倍率をここまでにする（スマホの Firefox はキャンバスを CPU で描いて画面へ写すので、
 -- | 画素が多いと重い。ブロックの絵なので 2 倍でも見た目はほとんど変わらない）
@@ -103,35 +56,7 @@ visibleHeight = { min: 120.0, slack: 2.0 }
 orientationDelay :: Int
 orientationDelay = 300
 
--- | 名前欄の文字の大きさ(px)：拡大表示（big）・小さな盤面（mini）・ふつう（normal）と、入らないときに縮める下限（min）
-type FontSizes = { big :: Int, mini :: Int, normal :: Int, min :: Int }
-
-whoFont :: FontSizes
-whoFont = { big: 22, mini: 13, normal: 17, min: 9 }
-
-subFont :: FontSizes
-subFont = { big: 20, mini: 12, normal: 16, min: 10 }
-
--- | 観戦のとき、盤面がこの数以上なら名前欄を小さくする
-watchMiniFrom :: Int
-watchMiniFrom = 3
-
--- | 音の設定の初期値（保存してない項目はこの値）
-defaultSound :: SoundSet
-defaultSound = { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze", inst: "bell" }
-
--- | 消した行数ごとの振動
-buzz :: Array (Array Int)
-buzz = [ [ 0 ], [ 15 ], [ 30 ], [ 30, 40, 30 ], [ 40, 50, 40, 50, 90 ] ]
-
--- | そのほかの振動：おじゃまがせり上がったとき、勝ったとき、負けた（終わった）とき
-vibes :: { garbage :: Array Int, win :: Array Int, lose :: Array Int }
-vibes = { garbage: [ 40 ], win: [ 40, 60, 40 ], lose: [ 200 ] }
-
 -- ===== 状態 =====
-
--- | 音の設定（soft：効果音のやわらかさ 0〜1）
-type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String, inst :: String }
 
 type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int) }
 

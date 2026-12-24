@@ -19,6 +19,8 @@ import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.AIControl as AC
+import Blk.Data.Game (rushRampMs)
+import Blk.Data.Ui (buzz, defaultSound, defaults, vibes)
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
@@ -30,8 +32,8 @@ import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, buzz, callout, clearPlayers, closeZoom, defaultSound, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, resetCallouts, setSize, sfx, vibes, vibrate, watchLayout)
-import Blk.Settings (defaults, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, rushRampMs, targetOf, upTo)
+import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Settings (el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 

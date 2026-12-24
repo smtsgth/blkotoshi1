@@ -25,12 +25,12 @@ export const linearToImpl = (p, v, t) => { p.linearRampToValueAtTime(v, t); };
 export const expToImpl = (p, v, t) => { p.exponentialRampToValueAtTime(v, t); };
 export const targetAtImpl = (p, v, t, tc) => { p.setTargetAtTime(v, t, tc); };
 export const startStopImpl = (n, a, b) => { n.start(a); n.stop(b); };
-// 残響の響き（だんだん小さくなる雑音）と、雑音1秒ぶん。数が多いのでここで作る
-export const impulseImpl = (ac, sec) => {
+// 残響の響き（だんだん小さくなる雑音。falloff が大きいほど早く小さくなる）と、雑音1秒ぶん。数が多いのでここで作る
+export const impulseImpl = (ac, sec, falloff) => {
   const len = Math.floor(ac.sampleRate * sec), buf = ac.createBuffer(2, len, ac.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** falloff;
   }
   return buf;
 };

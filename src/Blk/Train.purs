@@ -4,8 +4,7 @@
 -- | 1人だけで積み上げる練習もできる。重みは配列のままその場で書き換える
 -- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Train.js）
 module Blk.Train
-  ( Config
-  , defaultConfig
+  ( module Blk.Data.AI -- 学習の条件（Config・defaultConfig）など
   , GameStat
   , playGame
   , Bench
@@ -27,31 +26,12 @@ import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Engine (attackFor, defaultSize, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
+import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, defaultConfig, epsDecay, epsMin)
+import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
 
 -- ===== 自己対戦と腕前の測定 =====
-
--- | pieces：出てくるブロック（tetro／mix／pento。any ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
--- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数
--- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
--- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）
-type Config =
-  { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
-  , players :: Int, delay :: Int, comboRate :: Number
-  , lr :: Number, eps :: Number, maxPieces :: Int
-  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean
-  }
-
--- | 学習の既定の条件
-defaultConfig :: Config
-defaultConfig =
-  { cols: defaultSize.cols, rows: defaultSize.rows, pieces: "tetro", pentoRatio: 0.3
-  , players: 2, delay: 2, comboRate: 1.0
-  , lr: 0.002, eps: 0.05, maxPieces: 400
-  , selfGarbage: 0, selfGarbageLines: 1, useHold: true
-  }
 
 -- | 待機中のおじゃま：n＝段数、age＝何手待ったか（delay 手たつとせり上がれる）
 type Garb = { n :: Int, age :: Int }
@@ -215,17 +195,6 @@ playGame c0 w = do
                 else turn sides2 ((i + 1) `mod` np) err' (n + 1)
   turn (A.replicate np (newSide env)) 0 0.0 0
 
--- | "any"・"any5" で、ゲームごとに引く5マスの割合の範囲（10分のいくつか）
-anyRatio :: { lo :: Int, hi :: Int }
-anyRatio = { lo: 2, hi: 8 }
-
-any5Ratio :: { lo :: Int, hi :: Int }
-any5Ratio = { lo: 4, hi: 9 }
-
--- | "any5" の引き方（10回のうち、5マスだけ・4＋5マスになる回数。残りは4マスだけ）
-any5Mix :: { pento :: Int, mix :: Int }
-any5Mix = { pento: 5, mix: 3 }
-
 -- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
 resolve :: Config -> Effect Config
 resolve c
@@ -308,13 +277,7 @@ progressEvery = 1000.0
 emaRate :: Number
 emaRate = 0.05
 
--- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる：1ゲームごとに epsDecay 倍、下限 epsMin
-epsDecay :: Number
-epsDecay = 0.9985
-
-epsMin :: Number
-epsMin = 0.02
-
+-- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる（値は Blk.Data.AI の epsDecay・epsMin）
 epsFor :: Config -> Int -> Number
 epsFor c games = max epsMin (c.eps * pow epsDecay (toNumber games))
 

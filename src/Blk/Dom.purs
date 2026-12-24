@@ -4,6 +4,7 @@ module Blk.Dom where
 
 import Prelude
 
+import Blk.Data.Look (fontFamily)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Number (isFinite)
@@ -370,9 +371,9 @@ sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
 
--- | 太い丸文字（M PLUS Rounded 1c）の指定
+-- | 太い丸文字（字体は Blk.Data.Look の fontFamily）の指定
 roundedFont :: Number -> String
-roundedFont px = "800 " <> show px <> "px \"M PLUS Rounded 1c\", system-ui, sans-serif"
+roundedFont px = "800 " <> show px <> "px " <> fontFamily
 
 foreign import lineCapImpl :: EffectFn2 Ctx String Unit
 

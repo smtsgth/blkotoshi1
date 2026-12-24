@@ -18,6 +18,10 @@ import Effect.Ref as Ref
 import Foreign.Object as O
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
+import Blk.Data.Game (maxHold, maxNext)
+import Blk.Data.Ui
+  ( Settings, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
+  , swatchPieces, tipMs )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine as E
@@ -26,47 +30,9 @@ import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
-import Blk.Settings (GarbageRule, Settings, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, maxHold, maxNext, miniFpsChoices, numOf, onClick, onPick, ruleNow, targetOf, upTo)
+import Blk.Settings (GarbageRule, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
-
--- ===== 調整できる値 =====
-
--- | テーマの見本の点に使うブロック
-swatchPieces :: Array String
-swatchPieces = [ "I", "O", "T", "Z" ]
-
--- | 背景の見本の模様の縮尺
-bgPreviewScale :: Number
-bgPreviewScale = 0.5
-
--- | メニューを出している間の BGM の音量（ふだんの何倍か）
-menuDuck :: Number
-menuDuck = 0.5
-
--- | 「全AIに反映しました」「消しました」を元の表示に戻すまでの時間(ms)
-doneMs :: Int
-doneMs = 1400
-
--- | 「成績をすべて消す」は、この時間(ms)のうちにもう一度押すと消える
-confirmMs :: Int
-confirmMs = 3000
-
--- | おじゃまの項目の説明を出しておく時間(ms)
-tipMs :: Int
-tipMs = 5000
-
--- | −／＋ボタンの押しっぱなし：最初の待ち時間と、くり返しの間隔(ms)
-adjustRepeat :: { delay :: Int, every :: Int }
-adjustRepeat = { delay: 400, every: 60 }
-
--- | 試しに鳴らす音：音色を選んだときと、効果音の音量・やわらかさを決めたとき
-previewSounds :: { inst :: Array String, volume :: Array String }
-previewSounds = { inst: [ "clear3", "rotate" ], volume: [ "clear2", "hard" ] }
-
--- | 連続の倍率の説明に出す、連続回数の例
-comboExamples :: Array Int
-comboExamples = [ 2, 3, 4, 5 ]
 
 -- ===== テーマ =====
 

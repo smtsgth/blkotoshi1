@@ -1,8 +1,9 @@
 -- | 成績：一人用モードの記録（モード・ルールごと）、対戦の勝敗（人数ごと）、通算、最近の結果。
+-- | モードの表（modes）と残す件数は Blk.Data.Game にある。
 -- | 記録はふつうの値（Data）で、記録するたびに新しい値を返す。端末への保存は js/stats.js がする（「blk-stats」）。
 -- | 保存の形は前の版（JavaScript）と同じにしてあるので、前の記録もそのまま読める
 module Blk.Stats
-  ( Mode
+  ( module Blk.Data.Game -- 一人用モードの表（Mode・modes）と recentMax
   , Rule
   , Solo
   , Vs
@@ -10,10 +11,8 @@ module Blk.Stats
   , Recent
   , Data
   , GameInfo
-  , modes
   , modeOf
   , modeLabel
-  , recentMax
   , minuteMs
   , ultraLimit
   , fmtTime
@@ -32,6 +31,7 @@ module Blk.Stats
 
 import Prelude
 
+import Blk.Data.Game (Mode, endless, modes, recentMax)
 import Blk.Dom as D
 import Blk.Dom (fmtDate)
 import Blk.Engine (maxPlayers, pieceSetName)
@@ -45,20 +45,6 @@ import Data.Number.Format (fixed, toStringWith)
 import Data.String as S
 import Foreign.Object as O
 
--- | 一人用のモード。目標（行数・分）は targets から選ぶ（エンドレスは目標なし）
-type Mode = { id :: String, name :: String, menu :: String, unit :: String, targets :: Array Int, def :: Int, hint :: String }
-
--- | エンドレス（目標なし）
-endless :: Mode
-endless = { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "詰まるまで続けて、得点を競います。" }
-
-modes :: Array Mode
-modes =
-  [ endless
-  , { id: "sprint", name: "ライン", menu: "ライン消し", unit: "ライン", targets: [ 20, 40, 100 ], def: 40, hint: "決めた行数を消すまでのタイムを競います。" }
-  , { id: "ultra", name: "分間", menu: "時間制限", unit: "分", targets: [ 1, 2, 3, 5 ], def: 2, hint: "決めた時間のうちに、どれだけ得点できるかを競います。" }
-  ]
-
 -- | id の一人用モード（知らない id ならエンドレス）
 modeOf :: String -> Mode
 modeOf id = fromMaybe endless (A.find (\m -> m.id == id) modes)
@@ -68,10 +54,6 @@ modeName id = fromMaybe "" (_.name <$> A.find (\m -> m.id == id) modes)
 
 modeLabel :: String -> Int -> String
 modeLabel mode target = if mode == "endless" then modeName "endless" else show target <> modeName mode
-
--- | 最近の結果を何件残すか
-recentMax :: Int
-recentMax = 10
 
 -- ===== 表示の形 =====
 

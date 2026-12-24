@@ -1,15 +1,10 @@
--- | CPU の設定（調整画面の表とプリセット）と、決めた場所まで動かす操作。
+-- | CPU の設定（調整画面の表とプリセット。値は Blk.Data.AI）と、決めた場所まで動かす操作。
 -- | 置き場所を考える中身は Blk.AI。ワーカー（dist/aiworker.js）があればそちらで考える
 module Blk.AIControl
-  ( AIParams
+  ( module Blk.Data.AI
   , Param
   , ParamKind(..)
   , params
-  , Preset
-  , presets
-  , tetrisBonus
-  , pentaBonus
-  , defaultPreset
   , makeConfig
   , presetOf
   , presetName
@@ -31,6 +26,8 @@ import Prelude
 
 import Blk.AI as AI
 import Blk.Bits as Bits
+import Blk.Data.AI (AIParams, Preset, defaultPreset, normalCfg, onlineRate, pentaBonus, presets, soon, soonMargin, tetrisBonus)
+import Blk.Data.AI as AD
 import Blk.Dom as D
 import Blk.Engine (Game)
 import Blk.Engine as E
@@ -44,13 +41,6 @@ import Data.Nullable (Nullable, toMaybe, toNullable)
 import Effect (Effect)
 import Effect.Ref as Ref
 
--- | 調整できる値（端末に「blk-ais」として保存する形と同じ）
-type AIParams =
-  { step :: Number, think :: Number, noise :: Number, depth :: Number, width :: Number
-  , useHold :: Boolean, drop :: Boolean, useNet :: Boolean
-  , wHeight :: Number, wLines :: Number, wTetris :: Number, wPenta :: Number, wHoles :: Number, wBump :: Number
-  }
-
 -- | 調整項目の種類：スイッチ（Toggle）かスライダー（Slider）
 data ParamKind
   = Slider { min :: Number, max :: Number, step :: Number, unit :: String, get :: AIParams -> Number, set :: Number -> AIParams -> AIParams }
@@ -59,65 +49,31 @@ data ParamKind
 -- | 調整画面の1行。group があれば見出しの下にまとめる
 type Param = { key :: String, label :: String, hint :: String, group :: String, kind :: ParamKind }
 
--- | スライダーの項目を作る（最小・最大・刻み・単位・説明・見出し・読み書きの関数）
-slider :: String -> String -> Number -> Number -> Number -> String -> String -> String -> (AIParams -> Number) -> (Number -> AIParams -> AIParams) -> Param
-slider key label min max stp unit hint group get set = { key, label, hint, group, kind: Slider { min, max, step: stp, unit, get, set } }
+-- | Blk.Data.AI の値に、読み書きする関数を足してスライダーの項目にする
+slider :: AD.SliderSpec -> (AIParams -> Number) -> (Number -> AIParams -> AIParams) -> Param
+slider s get set = { key: s.key, label: s.label, hint: s.hint, group: s.group, kind: Slider { min: s.min, max: s.max, step: s.step, unit: s.unit, get, set } }
 
--- | 調整できる項目の一覧。画面のスライダーはこの表から作る
+-- | 同じく、スイッチの項目
+toggle :: AD.ToggleSpec -> (AIParams -> Boolean) -> (Boolean -> AIParams -> AIParams) -> Param
+toggle s get set = { key: s.key, label: s.label, hint: s.hint, group: s.group, kind: Toggle { get, set } }
+
+-- | 調整できる項目の一覧（名前や範囲は Blk.Data.AI）。画面のスライダーはこの表から作る
 params :: Array Param
 params =
-  [ slider "step" "操作の速さ" 0.0 400.0 5.0 "ms" "移動・回転1回ごとの間隔。0にすると考えた瞬間に置く。落下が速くて間に合わないときは急ぐ" "" _.step (\v c -> c { step = v })
-  , slider "think" "考える時間" 0.0 1500.0 10.0 "ms" "ブロックが出てから動き始めるまで" "" _.think (\v c -> c { think = v })
-  , slider "noise" "ミスのしやすさ" 0.0 3.0 0.05 "" "大きいほど最善ではない場所に置きやすい" "" _.noise (\v c -> c { noise = v })
-  , slider "depth" "先読み" 0.0 32.0 1.0 "手" "この先に来るブロックを何個まで考えるか。0は今のブロックだけ" "" _.depth (\v c -> c { depth = v })
-  , slider "width" "先読みの幅" 1.0 32.0 1.0 "" "1手ごとに残す候補の数。大きいほど強いが計算が重くなる。先読みを深くするときは幅も大きくしないと、かえって弱くなることがある" "" _.width (\v c -> c { width = v })
-  , { key: "useHold", label: "HOLDを使う", hint: "HOLDしたほうが良い形になるときはHOLDする（HOLDありのルールのとき）", group: "", kind: Toggle { get: _.useHold, set: \v c -> c { useHold = v } } }
-  , { key: "drop", label: "最後は一気に落とす", hint: "オフだと1段ずつ下ろす", group: "", kind: Toggle { get: _.drop, set: \v c -> c { drop = v } } }
-  , { key: "useNet", label: "ニューラルネットで評価", hint: "盤面の良さをニューラルネット（学習した重み）で決める。オンのとき、下の「置き方の好み」は使わない。学習はメニューの「ニューラルCPUの学習」で", group: "", kind: Toggle { get: _.useNet, set: \v c -> c { useNet = v } } }
-  , slider "wHeight" "高く積むのを嫌う" 0.0 1.5 0.01 "" "盤面全体の高さへの減点" g _.wHeight (\v c -> c { wHeight = v })
-  , slider "wLines" "ライン消しを狙う" 0.0 1.5 0.01 "" "消したライン数への加点" g _.wLines (\v c -> c { wLines = v })
-  , slider "wTetris" "4行消しを狙う" 0.0 15.0 0.5 "" "4行まとめて消すと加点。大きいほど1列あけて積み、4行消しを狙う" g _.wTetris (\v c -> c { wTetris = v })
-  , slider "wPenta" "5行消しを狙う" 0.0 15.0 0.5 "" "5行まとめて消すと加点（5マスの棒で消せる）。5マスが出るルールのときに効く" g _.wPenta (\v c -> c { wPenta = v })
-  , slider "wHoles" "穴を嫌う" 0.0 1.5 0.01 "" "ブロックの下にできるすき間への減点" g _.wHoles (\v c -> c { wHoles = v })
-  , slider "wBump" "でこぼこを嫌う" 0.0 1.5 0.01 "" "隣の列との高さの差への減点" g _.wBump (\v c -> c { wBump = v })
-  ]
-  where
-  g = "置き方の好み"
-
--- | 強さのプリセット：id・名前・設定
-type Preset = { id :: String, name :: String, cfg :: AIParams }
-
--- | 4行消しの加点は強さごとに変える（先読みのない AI は大きくすると詰まりやすい）
-tetrisBonus :: { easy :: Number, normal :: Number, hard :: Number, max :: Number }
-tetrisBonus = { easy: 0.0, normal: 2.0, hard: 5.0, max: 10.0 }
-
--- | 5行消しは4行消しより少し大きく
-pentaBonus :: { easy :: Number, normal :: Number, hard :: Number, max :: Number }
-pentaBonus = { easy: 0.0, normal: 2.0, hard: 6.0, max: 12.0 }
-
--- | プリセットの土台になる設定
-base :: AIParams
-base =
-  { step: 170.0, think: 170.0, noise: 0.15, depth: 0.0, width: 4.0, useHold: true, drop: true, useNet: false
-  , wHeight: 0.51, wLines: 0.76, wHoles: 0.36, wBump: 0.18, wTetris: 0.0, wPenta: 0.0
-  }
-
--- | 「ふつう」の設定
-normalCfg :: AIParams
-normalCfg = base { wTetris = tetrisBonus.normal, wPenta = pentaBonus.normal }
-
--- | 設定が無い・読めないときに使うプリセット
-defaultPreset :: String
-defaultPreset = "normal"
-
--- | 強さのプリセットの表
-presets :: Array Preset
-presets =
-  [ { id: "easy", name: "よわい", cfg: base { step = 230.0, think = 300.0, noise = 1.0, useHold = false, wTetris = tetrisBonus.easy, wPenta = pentaBonus.easy } }
-  , { id: defaultPreset, name: "ふつう", cfg: normalCfg }
-  , { id: "hard", name: "つよい", cfg: base { step = 50.0, think = 40.0, noise = 0.0, depth = 2.0, width = 6.0, wTetris = tetrisBonus.hard, wPenta = pentaBonus.hard } }
-  , { id: "max", name: "さいきょう", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 6.0, width = 8.0, wTetris = tetrisBonus.max, wPenta = pentaBonus.max } }
-  , { id: "neural", name: "ニューラルネット", cfg: base { step = 0.0, think = 0.0, noise = 0.0, depth = 3.0, width = 6.0, useNet = true } }
+  [ slider AD.stepSpec _.step (\v c -> c { step = v })
+  , slider AD.thinkSpec _.think (\v c -> c { think = v })
+  , slider AD.noiseSpec _.noise (\v c -> c { noise = v })
+  , slider AD.depthSpec _.depth (\v c -> c { depth = v })
+  , slider AD.widthSpec _.width (\v c -> c { width = v })
+  , toggle AD.useHoldSpec _.useHold (\v c -> c { useHold = v })
+  , toggle AD.dropSpec _.drop (\v c -> c { drop = v })
+  , toggle AD.useNetSpec _.useNet (\v c -> c { useNet = v })
+  , slider AD.wHeightSpec _.wHeight (\v c -> c { wHeight = v })
+  , slider AD.wLinesSpec _.wLines (\v c -> c { wLines = v })
+  , slider AD.wTetrisSpec _.wTetris (\v c -> c { wTetris = v })
+  , slider AD.wPentaSpec _.wPenta (\v c -> c { wPenta = v })
+  , slider AD.wHolesSpec _.wHoles (\v c -> c { wHoles = v })
+  , slider AD.wBumpSpec _.wBump (\v c -> c { wBump = v })
   ]
 
 -- | id のプリセットの設定（なければ「ふつう」）
@@ -193,16 +149,12 @@ needsPlan ctl = do
   s <- Ref.read ctl.st
   pure (not g.over && s.forId /= g.pieceId && s.asked /= g.pieceId)
 
--- | 高く積むのを許す度合い（0〜1）。出てくるブロックの組み合わせごとで、5マスだけのときは許さない
+-- | 高く積むのを許す度合い（0〜1。値は AD.risk）
 riskFor :: String -> Number
 riskFor = case _ of
-  "mix" -> 0.6
-  "pento" -> 0.0
-  _ -> 1.0
-
--- | 5マスの棒が「もうすぐ」来るかを見るとき、先読みの手数（AI.soon まで）より余分に見る NEXT の数
-soonMargin :: Int
-soonMargin = 2
+  "mix" -> AD.risk.mix
+  "pento" -> AD.risk.pento
+  _ -> AD.risk.tetro
 
 -- | 考えてもらうときに渡すもの
 request :: Maybe N.Weights -> Game -> AIParams -> AI.Request
@@ -214,8 +166,8 @@ request net g c =
     -- 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
     wTetris = if g.cfg.pieces == "pento" then 0.0 else c.wTetris
     -- 5行消しは、5マスの棒（I5）がもうすぐ来るとき（先読みの範囲か HOLD にあるとき）だけ狙う
-    soon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth AI.soon + soonMargin) g.queue <> g.holds)
-    wPenta = if g.cfg.pieces /= "tetro" && soon then c.wPenta else 0.0
+    stickSoon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth soon + soonMargin) g.queue <> g.holds)
+    wPenta = if g.cfg.pieces /= "tetro" && stickSoon then c.wPenta else 0.0
   in
     { bits: Bits.toBits g.board
     , queue: A.cons g.piece.kind g.queue
@@ -262,10 +214,6 @@ learnFrom ctl c res = do
           Ref.modify_ (_ + 1) N.updates
         Ref.modify_ (_ { prev = Just next.f }) ctl.st
       Nothing -> pure unit
-
--- | 遊びながら学習するときの学習の細かさ（自己対戦より小さく、動きが急に変わらないように）
-onlineRate :: Number
-onlineRate = 0.0007
 
 -- | この人のゲームが終わった（負けた）。前の盤面の価値を「ゲームオーバー」に近づける
 died :: Ctl -> Effect Unit

@@ -7,7 +7,6 @@ module Blk.AI
   , Request
   , Plan
   , Result
-  , soon
   , decide
   , workerMain
   ) where
@@ -27,6 +26,7 @@ import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random)
+import Blk.Data.AI (goalWeights, soon)
 import Blk.Engine (attackTable, pentaLines, tetrisLines)
 import Blk.Net as N
 import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv, placements, sumFrom, topFrom, wellFrom)
@@ -66,23 +66,6 @@ type Plan = { r :: Int, x :: Int, s :: Number, feat :: Nullable (Array Number), 
 
 -- | 考えた結果：手（plan）と、HOLD してから置くか
 type Result = { plan :: Nullable Plan, hold :: Boolean }
-
--- | 5行消しを狙うのは、5マスの棒がこの手数以内に来るときだけ（先読みを深くしても遠い先の棒はあてにしない）
-soon :: Int
-soon = 6
-
--- | 4行・5行消しを狙うとき（k ＝ 4行消しと5行消しの加点の大きいほう）の評価の係数
-goalWeights ::
-  { smallClear :: Number -- 小さな消し（4行未満）の行数あたりの減点（×k）
-  , well :: Number -- 井戸の深さ1段あたりの加点（×k）
-  , safeMin :: Number -- 安全な高さ（段）の下限
-  , safeBase :: Number -- 安全な高さ（盤面の高さに対する割合）
-  , safeRisk :: Number -- risk が1のときに、安全な高さに足す割合
-  , lenient :: Number -- 高さの減点をゆるめる割合（×k）
-  , lenientMax :: Number -- ゆるめる割合の上限
-  , tooHigh :: Number -- 安全な高さを超えた段数の2乗にかける減点
-  }
-goalWeights = { smallClear: 0.2, well: 0.1, safeMin: 2.0, safeBase: 0.3, safeRisk: 0.2, lenient: 0.12, lenientMax: 0.7, tooHigh: 0.5 }
 
 -- | 盤面の良さ（手で決めた式。ニューラルネットを使わないときの評価）。
 -- | 高さ・穴・でこぼこを減点し、消した行を加点する。4行消し・5行消しを狙う設定のときは、井戸（1列だけ空けた深い溝）を加点し、

@@ -34,25 +34,26 @@
 | `index.html` | ページの骨組み（対戦画面の上に操作説明バー `#helpBar`。メニューの「操作説明を対戦画面に出す」で有／無、保存は `blk-help`。キー表示は PC（hover:hover）のときだけ） |
 | `css/style.css` | 見た目 |
 | `js/main.js` / `js/aiworker.js` / `js/trainworker.js` | 入口（中身は PureScript）。`aiworker` は AI を別処理で考えさせ、`trainworker` はニューラルネットの学習を別処理で行う |
+| `src/Blk/Data/`（`Game.purs`・`AI.purs`・`Look.purs`・`Sound.purs`・`Ui.purs`） | 表のデータと作り込みの値。`Game`：ブロックの形・回転のずらし順・ルールの数・得点と攻撃の表・一人用モード・おじゃまの調整項目。`AI`：CPU の強さのプリセット・調整画面の項目・評価の係数・学習の条件と加点。`Look`：テーマの色・ブロックの形（`SkinShape`）・背景の模様・盤面と HOLD・NEXT の寸法・演出・おじゃまを送る演出。`Sound`：音色（`Timbre`）・効果音の楽譜（`Voice`）・BGM の曲と伴奏・やわらかさ・残響。`Ui`：並べ方・文字の大きさ・操作の手ざわり・振動・メニューの動き・設定の初期値・学習画面の説明。**値を変えるときはここを直す**（描く・鳴らす・考えるしくみは下の各ファイル） |
 | `src/Blk/Main.purs` | ゲームの進行（1手の処理・毎フレーム・攻撃・順位・決着）と起動。起動は、保存した設定で `App` を作り、各画面の `bind〜` を順に呼ぶ（一時停止・HOLD のタップ・操作キーの結びつけは Main） |
 | `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト（並べ方の計算は `choosePlan`）、拡大表示とその操作、画面の高さ、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
 | `src/Blk/Menu.purs` | メニュー：テーマの反映、表示、ボタン（押したときの処理は `choices` の表）、AI の調整画面、学習・成績の画面、音、おじゃま・盤面の大きさ。画面ごとの `bind〜` を Main が呼ぶ |
 | `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
-| `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
-| `src/Blk/Engine.purs` | ルール（ブロックの形・色・回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
+| `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表は `Data/Ui`） |
+| `src/Blk/Engine.purs` | ルール（ブロックの色・回転、ライン消去、HOLD、おじゃま、乱数。形と決まりの数は `Data/Game`）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
 | `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ（`AI.js` はその橋渡し） |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
 | `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（層の大きさや昔の形は `output/` の `Blk.Net` の値を使う。`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs`（＋`Train.js`） | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。`Train.js` はワーカーの橋渡し（`tools/` の Node からも読むので、`MessageChannel` は使うときに作る） |
-| `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
-| `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
-| `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
-| `src/Blk/Stats.purs` | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`） |
-| `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、色のテーマ（`themes`）、ブロックの見た目（`skins`）、画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
+| `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
+| `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
+| `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作。`AIControl.js` はワーカーの橋渡し |
+| `src/Blk/Stats.purs` | 成績の記録・表示（保存は `blk-stats`。モードの表は `Data/Game`） |
+| `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
-| `src/Blk/Effects.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）と、おじゃまを送る演出（`attackStyles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
-| `src/Blk/Sound.purs`（＋`Sound.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ・音色（`instruments`）。前半は Web Audio の薄い橋渡し（`Sound.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）、後半が効果音と BGM の組み立て |
+| `src/Blk/Effects.purs` | 盤面の演出と、おじゃまを送る演出（キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす）。表（`tiers`・`fxOptions`・`attackShake`・`attackStyles`）と強さ・長さ・色の値は `Data/Look` |
+| `src/Blk/Sound.purs`（＋`Sound.js`） | 効果音と BGM（作曲）。前半は Web Audio の薄い橋渡し（`Sound.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）、後半が効果音と BGM の組み立て。音色（`instruments`）・楽譜（`sfxList`）・曲（`tracks`）・やわらかさは `Data/Sound` |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
@@ -64,6 +65,6 @@
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
-- 調整できる値は、なるべくファイル先頭の表（`params`、`presets`、`garbageRules`、`tiers`、`sfxList`、`tracks`、`modes`、`backgrounds` など）にまとめ、画面はその表から作る。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Engine` に置き、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。
+- 調整できる値・表のデータ・絵や音の作り込みの値は `src/Blk/Data/` に置き、画面はその表から作る。ロジックのファイルに数を直に書かない。キャッシュや同時に出す数の上限、ワーカーの時間の区切りのような内部の値は、使うファイルの先頭に名前を付けて置く。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Data/Game` に置き（`Engine` からも出る）、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。

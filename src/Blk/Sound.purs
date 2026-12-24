@@ -3,14 +3,14 @@
 -- | 立ち上がりと余韻をなだらかにして、軽い残響をかける。
 -- | 効果音は「やわらかさ」（soft 0〜1）でさらに丸くできる：音を少し低く、高い音を小さく、
 -- | 高域を削り、立ち上がりをゆっくりに、雑音（ザッという音）を弱く、残響を少し深く
--- | 前半は Web Audio の薄い橋渡し（Sound.js）と音の部品（tone・noise・note・bell・arp）、後半が効果音と BGM の組み立て
+-- | 前半は Web Audio の薄い橋渡し（Sound.js）と音の部品（tone・noise・note・bell・arp）、後半が効果音と BGM の組み立て。
+-- | 音色・効果音の楽譜・BGM の曲と伴奏は Blk.Data.Sound にある
 module Blk.Sound
-  ( Opts
+  ( module Blk.Data.Sound -- 音色・効果音・曲の表（instruments・sfxList・tracks）
+  , Opts
   , Sound
   , Bgm
   , Song
-  , Track
-  , Sfx
   , Ctx
   , Node
   , Buffer
@@ -28,11 +28,7 @@ module Blk.Sound
   , setBgm
   , stopBgm
   , hasBgm
-  , sfxList
-  , tracks
   , composeSong
-  , Inst
-  , instruments
   ) where
 
 import Prelude
@@ -41,6 +37,10 @@ import Data.FoldableWithIndex (forWithIndex_)
 import Data.Int (toNumber, floor)
 import Data.Nullable (Nullable, toMaybe)
 import Data.Number (pow)
+import Blk.Data.Sound
+  ( Decay(..), Inst, NoiseOpts, Sfx, Timbre(..), ToneOpts, Track, Voice(..), arpOrder, bellOvertone, bgmParts, comboPitchMax
+  , heldLength, instruments, masterGain, melodyRules, mtof, mtofI, noiseQ, reverb, reverbSend, sfxList, sfxShort, softness
+  , steps, tone0, toneQ, tracks, windInst )
 import Effect (Effect)
 import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, runEffectFn1, runEffectFn2, runEffectFn3, runEffectFn4)
 import Data.Array as Arr
@@ -83,7 +83,7 @@ foreign import linearToImpl :: EffectFn3 Param Number Number Unit
 foreign import expToImpl :: EffectFn3 Param Number Number Unit
 foreign import targetAtImpl :: EffectFn4 Param Number Number Number Unit
 foreign import startStopImpl :: EffectFn3 Node Number Number Unit
-foreign import impulseImpl :: EffectFn2 Ctx Number Buffer
+foreign import impulseImpl :: EffectFn3 Ctx Number Number Buffer
 foreign import noiseImpl :: EffectFn1 Ctx Buffer
 foreign import setIntervalImpl :: EffectFn2 Int (Effect Unit) Timer
 foreign import clearIntervalImpl :: EffectFn1 Timer Unit
@@ -162,9 +162,9 @@ targetAt = runEffectFn4 targetAtImpl
 startStop :: Node -> Number -> Number -> Effect Unit
 startStop = runEffectFn3 startStopImpl
 
--- | 残響用の反響の形を作る（長さ：秒）
-impulse :: Ctx -> Number -> Effect Buffer
-impulse = runEffectFn2 impulseImpl
+-- | 残響用の反響の形を作る（長さ：秒、消え方：大きいほど早く消える）
+impulse :: Ctx -> Number -> Number -> Effect Buffer
+impulse = runEffectFn3 impulseImpl
 
 -- | ノイズのバッファを作る
 newNoise :: Ctx -> Effect Buffer
@@ -185,58 +185,10 @@ type Bus = { node :: Node, sfx :: Boolean }
 type Graph =
   { ac :: Ctx, out :: Node, verb :: Node, sfxBus :: Bus, sfxSend :: Node, bgmBus :: Bus, bgmSend :: Node, noiseBuf :: Buffer }
 
--- | MIDI の音の番号を周波数(Hz)にする
-mtof :: Number -> Number
-mtof m = 440.0 * pow 2.0 ((m - 69.0) / 12.0)
-
--- | mtof の整数版
-mtofI :: Int -> Number
-mtofI = mtof <<< toNumber
-
 -- ===== 音の部品 =====
-
--- | decay を 0 より大きくすると、鳴らした瞬間から自然に減衰する（はじく音）。0 なら dur のあいだ伸ばす
-type ToneOpts =
-  { f :: Number, t :: Number, dur :: Number, typ :: String, gain :: Number, attack :: Number, decay :: Number
-  , release :: Number, cutoff :: Number, glide :: Number, detune :: Number }
-
--- | 音の既定値（これを書き換えて使う）
-tone0 :: ToneOpts
-tone0 = { f: 440.0, t: 0.0, dur: 0.2, typ: "sine", gain: 0.2, attack: 0.008, decay: 0.0, release: 0.15, cutoff: 3000.0, glide: 0.0, detune: 0.0 }
 
 -- | 鳴らすときの道具（効果音の表から使う）
 type Kit = { g :: Graph, soft :: Number, inst :: String }
-
--- | 効果音の長さの倍率（音の長さ・余韻・雑音を、この割合に縮める。BGM には効かない）
-sfxShort :: Number
-sfxShort = 0.65
-
--- | 「やわらかさ」の効き方。k（0〜1）に掛けて使う
-softness ::
-  { cents :: Number, highFrom :: Number, highPow :: Number, quieter :: Number
-  , cutoffTop :: Number, cutoffCut :: Number, cutoffFloor :: Number, attackMin :: Number, attackAdd :: Number
-  , longer :: Number, roundFrom :: Number, noiseDull :: Number, noiseQuiet :: Number }
-softness =
-  { cents: 700.0 -- 音を下げる（セント。700 で5度）
-  , highFrom: 600.0, highPow: 1.2 -- この周波数より高い音ほど、小さくする
-  , quieter: 0.2 -- 全体の音量を下げる割合
-  , cutoffTop: 2500.0, cutoffCut: 0.75, cutoffFloor: 200.0 -- 高域を削る（上限を決めてから削り、最低は残す）
-  , attackMin: 0.004, attackAdd: 0.04 -- 立ち上がり(秒)
-  , longer: 0.8 -- 余韻を伸ばす割合
-  , roundFrom: 0.3 -- これ以上なら、三角波を正弦波にする
-  , noiseDull: 0.7, noiseQuiet: 0.9 -- 雑音をこもらせて、小さくする
-  }
-
--- | 音の配線：残響の長さ(秒)と、残響へ送る量（効果音は、やわらかいほど足す）
-reverbSec :: Number
-reverbSec = 2.4
-
-reverbSend :: { sfx :: Number, sfxSoft :: Number, bgm :: Number }
-reverbSend = { sfx: 0.18, sfxSoft: 0.32, bgm: 0.45 }
-
--- | 設定の音量 1 のときの大きさと、変えるときになめらかに追いつく速さ(秒)
-masterGain :: { sfx :: Number, bgm :: Number, sfxTime :: Number, bgmTime :: Number }
-masterGain = { sfx: 0.9, bgm: 0.55, sfxTime: 0.05, bgmTime: 0.15 }
 
 -- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを先にする時間(秒)
 sfxTiming :: { minGap :: Number, lead :: Number }
@@ -245,10 +197,6 @@ sfxTiming = { minGap: 0.06, lead: 0.005 }
 -- | BGM の予約：始めるまでの時間(秒)・予約を進める間隔(ms)・先に予約しておく長さ(秒)
 bgmClock :: { lead :: Number, tickMs :: Int, ahead :: Number }
 bgmClock = { lead: 0.1, tickMs: 30, ahead: 0.2 }
-
--- | 連続消去の音が高くなる上限（連続回数）
-comboPitchMax :: Int
-comboPitchMax = 10
 
 -- | 音を1つ鳴らす：発振器→フィルター→音量の変化（立ち上がり・減衰・余韻）→通り道
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
@@ -271,7 +219,7 @@ tone kit b oRaw = do
     ac = kit.g.ac
   o1 <- osc ac o.typ
   g <- gain ac
-  lp <- filter ac "lowpass" o.cutoff 0.4
+  lp <- filter ac "lowpass" o.cutoff toneQ
   setAt (freqParam o1) o.f o.t
   when (o.glide > 0.0) (expTo (freqParam o1) o.glide (o.t + o.dur))
   setValue (detuneParam o1) o.detune
@@ -284,13 +232,6 @@ tone kit b oRaw = do
   connect g b.node
   startStop o1 o.t (o.t + o.attack + (if o.decay > 0.0 then o.decay * 6.0 else o.dur + o.release) + 0.05)
 
--- | ノイズ1つの設定：開始時刻・長さ・音量・周波数・フィルターの種類
-type NoiseOpts = { t :: Number, dur :: Number, gain :: Number, freq :: Number, typ :: String }
-
--- | ノイズの既定値
-noise0 :: NoiseOpts
-noise0 = { t: 0.0, dur: 0.1, gain: 0.05, freq: 800.0, typ: "lowpass" }
-
 -- | ノイズを1つ鳴らす（打楽器や風の音に使う）
 noise :: Kit -> Bus -> NoiseOpts -> Effect Unit
 noise kit b o = do
@@ -299,7 +240,7 @@ noise kit b o = do
     ac = kit.g.ac
     sh = if b.sfx then sfxShort else 1.0
   src <- source ac kit.g.noiseBuf
-  f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) 1.0 -- 雑音を弱く、こもった音に
+  f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) noiseQ -- 雑音を弱く、こもった音に
   g <- gain ac
   setAt (gainParam g) (o.gain * (1.0 - softness.noiseQuiet * k)) o.t
   targetAt (gainParam g) 0.0 o.t (o.dur * sh / 3.0)
@@ -308,67 +249,50 @@ noise kit b o = do
   connect g b.node
   startStop src o.t (o.t + o.dur * sh * 2.0 + 0.05)
 
--- | 効果音の音色（メニューの「効果音の音色」。bell は今までの音）
-type Inst = { id :: String, name :: String }
+-- | id の音色（表に無ければ木管）
+timbreOf :: String -> Timbre
+timbreOf id = _.timbre (fromMaybe windInst (Arr.find (\i -> i.id == id) instruments))
 
--- | 音色の表（note で選ぶ。鐘・木琴・マリンバなど、倍音と減衰の組み合わせ）
-instruments :: Array Inst
-instruments =
-  [ { id: "bell", name: "ベル" }, { id: "xylo", name: "木琴" }, { id: "marimba", name: "マリンバ" }
-  , { id: "organ", name: "オルガン" }, { id: "wind", name: "木管" }
-  , { id: "chip", name: "ピコピコ" }, { id: "pluck", name: "弦" }, { id: "glass", name: "グラス" }, { id: "pop", name: "ポップ" }
-  ]
-
--- | 高さのある効果音の1音。音色が bell ならそのまま、ほかは音色に合わせて倍音・立ち上がり・余韻を作る。
+-- | 高さのある効果音の1音。音色が「そのまま」ならそのまま、ほかは音色の表に合わせて倍音・立ち上がり・余韻を作る。
 -- | 効果音の流れ（b.sfx）だけに効き、BGM には効かない。o.decay > 0 は「はじく音」、0 は「のばす音」
 note :: Kit -> Bus -> ToneOpts -> Effect Unit
 note kit b o
-  | not b.sfx || kit.inst == "bell" = tone kit b o
-  | otherwise = case kit.inst of
-      -- 木琴：硬い撥の高い響きが、一瞬で消える
-      "xylo" -> do
-        pl 1.0 0.9 (if plucked then o.decay * 0.9 else 0.14)
-        pl 3.0 0.35 0.06
-      -- マリンバ：まるくて温かい基音に、4倍音がほんの少し。余韻はやや長め
-      "marimba" -> do
-        pl 1.0 1.0 (if plucked then o.decay * 1.6 else 0.32)
-        pl 4.0 0.22 0.07
-      -- オルガン：基音と2・3倍音をそろえて、のばす
-      "organ" -> do
-        sus 1.0 0.7 0.012 0.09
-        sus 2.0 0.35 0.012 0.09
-        sus 3.0 0.18 0.012 0.09
-      -- ピコピコ：四角い波を、一瞬だけ鳴らす（昔のゲーム機のような音）
-      "chip" -> tone kit b o { typ = "square", gain = o.gain * 0.45, cutoff = 4000.0, decay = if plucked then o.decay * 0.7 else 0.0, dur = if plucked then o.dur else min o.dur 0.08, release = 0.03 }
-      -- 弦：のこぎり波を、低域フィルタで丸くして、はじく
-      "pluck" -> tone kit b o { typ = "sawtooth", gain = o.gain * 0.5, cutoff = 1600.0, decay = if plucked then o.decay * 0.8 else 0.16, release = 0.08 }
-      -- グラス：基音に、ずれた倍音（2.76・5.4倍）を足した、ガラスをはじくような音
-      "glass" -> do
-        pl 1.0 0.8 (if plucked then o.decay * 1.2 else 0.22)
-        pl 2.76 0.3 0.08
-        pl 5.4 0.1 0.04
-      -- ポップ：高いところから下がる、まるい音
-      "pop" -> tone kit b o { f = o.f * 1.5, glide = o.f, dur = 0.05, typ = "sine", decay = if plucked then o.decay * 0.7 else 0.07, release = 0.05 }
-      -- 木管：基音と3倍音（クラリネットのような奇数倍音）を、息を入れるようにゆっくり立ち上げる
-      _ -> do
-        sus 1.0 0.8 0.05 0.12
-        sus 3.0 0.12 0.05 0.12
+  | not b.sfx = tone kit b o
+  | otherwise = case timbreOf kit.inst of
+      Original -> tone kit b o
+      Struck parts -> for_ parts \p -> pl p.mult p.gain (decayOf p.decay)
+      Held parts -> for_ parts \p -> sus p.mult p.gain p.attack p.release
+      Wave w -> tone kit b o
+        { typ = w.typ, gain = o.gain * w.gain, cutoff = w.cutoff, decay = decayOf w.decay
+        , dur = case w.maxDur of
+            Just m | not plucked -> min o.dur m
+            _ -> o.dur
+        , release = w.release
+        }
+      Drop d -> tone kit b o { f = o.f * d.from, glide = o.f, dur = d.dur, typ = d.typ, decay = decayOf d.decay, release = d.release }
   where
   plucked = o.decay > 0.0
+  decayOf = case _ of
+    Fixed d -> d
+    Follow k d -> if plucked then o.decay * k else d
   -- のばす楽器では、はじく音（decay 指定）も短くのばす音にする
-  len = if plucked then o.decay * 3.0 + 0.06 else o.dur
+  len = if plucked then o.decay * heldLength.perDecay + heldLength.add else o.dur
   gl m = if o.glide > 0.0 then o.glide * m else 0.0
   pl m g d = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = d, dur = o.dur }
   sus m g att rel = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = 0.0, dur = len, attack = max o.attack att, release = rel }
 
--- | オルゴールのような鐘の音（基音＋小さな倍音）
+-- | オルゴールのような鐘の音（基音＋小さな倍音 bellOvertone）
 bell :: Kit -> Bus -> Number -> Number -> Number -> Number -> Effect Unit
 bell kit b m t amp decay = do
   let k = if b.sfx then kit.soft else 0.0 -- やわらかいほど、きらっとした倍音を弱く
-  if b.sfx && kit.inst /= "bell" then note kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
+  if b.sfx && not (original (timbreOf kit.inst)) then note kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
   else do
     tone kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
-    tone kit b tone0 { f = mtof m * 2.0, t = t, gain = amp * 0.18 * (1.0 - 0.8 * k), decay = decay * 0.5 }
+    tone kit b tone0 { f = mtof m * bellOvertone.mult, t = t, gain = amp * bellOvertone.gain * (1.0 - bellOvertone.softCut * k), decay = decay * bellOvertone.decay }
+  where
+  original = case _ of
+    Original -> true
+    _ -> false
 
 -- | 鐘の音（MIDI の番号 notes）を、gap 秒の間隔で順に鳴らす（amp：音量、decay：余韻。効果音の流れだけ）
 arp :: Kit -> Array Int -> Number -> Number -> Number -> Number -> Effect Unit
@@ -423,7 +347,7 @@ unlock s = do
         Just ac -> do
           out <- compressor ac
           connect out (destination ac)
-          verb <- convolver ac =<< impulse ac reverbSec
+          verb <- convolver ac =<< impulse ac reverb.sec reverb.falloff
           connect verb out
           sb <- bus ac out verb reverbSend.sfx
           bb <- bus ac out verb reverbSend.bgm
@@ -439,12 +363,12 @@ unlock s = do
       when (st == "suspended") (resumeCtx g'.ac)
       pure true
 
--- | 音の通り道を作る：本線（out）と残響（verb）に、reverb の量で分けて送る
+-- | 音の通り道を作る：本線（out）と残響（verb）に、amount の量で分けて送る
 bus :: Ctx -> Node -> Node -> Number -> Effect { g :: Node, send :: Node }
-bus ac out verb reverb = do
+bus ac out verb amount = do
   g <- gain ac
   send <- gain ac
-  setValue (gainParam send) reverb
+  setValue (gainParam send) amount
   connect g out
   connect g send
   connect send verb
@@ -477,68 +401,19 @@ resume s = Ref.read s.graph >>= for_ <@> \g -> resumeCtx g.ac
 
 -- ===== 効果音 =====
 
--- | 効果音1つ：id・名前・鳴らし方（道具 Kit・鳴らし始める時刻・連続消去の数などの引数）
-type Sfx = { id :: String, name :: String, play :: Kit -> Number -> Int -> Effect Unit }
-
--- | 効果音の一覧。name はメニューの試聴ボタンに出る
-sfxList :: Array Sfx
-sfxList =
-  [ { id: "move", name: "移動", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.025 } }
-  , { id: "rotate", name: "回転", play: \s t _ -> note s (sb s) tone0 { f = mtofI 86, glide = mtofI 91, t = t, dur = 0.06, typ = "triangle", gain = 0.11, decay = 0.045, cutoff = 2400.0 } }
-  , { id: "soft", name: "ゆっくり落下", play: \s t _ -> note s (sb s) tone0 { f = mtofI 62, t = t, gain = 0.05, decay = 0.03 } }
-  , { id: "hard", name: "一気に落下", play: \s t _ -> do
-        tone s (sb s) tone0 { f = 200.0, glide = 70.0, t = t, dur = 0.18, gain = 0.32, decay = 0.08 }
-        noise s (sb s) noise0 { t = t, dur = 0.1, gain = 0.1, freq = 450.0 }
-    }
-  , { id: "lock", name: "着地", play: \s t _ -> do
-        note s (sb s) tone0 { f = mtofI 57, t = t, gain = 0.12, decay = 0.045 }
-        note s (sb s) tone0 { f = mtofI 64, t = t, gain = 0.05, decay = 0.035 }
-    }
-  , { id: "clear1", name: "×1", play: \s t _ -> arp s [ 79, 84 ] t 0.07 0.14 0.35 }
-  , { id: "clear2", name: "×2", play: \s t _ -> arp s [ 79, 84, 88 ] t 0.065 0.14 0.35 }
-  , { id: "clear3", name: "×3", play: \s t _ -> arp s [ 76, 79, 84, 88 ] t 0.06 0.14 0.35 }
-  , { id: "clear4", name: "×4", play: \s t _ -> do
-        arp s [ 72, 76, 79, 84, 88, 91 ] t 0.055 0.15 0.5
-        arp s [ 96, 100 ] (t + 0.26) 0.06 0.05 0.5
-    }
-  , { id: "garbage", name: "せり上がり", play: \s t _ -> do
-        tone s (sb s) tone0 { f = 160.0, glide = 90.0, t = t, dur = 0.3, typ = "triangle", gain = 0.2, decay = 0.12, cutoff = 600.0 }
-        noise s (sb s) noise0 { t = t, dur = 0.25, gain = 0.06, freq = 280.0 }
-    }
-  , { id: "attack", name: "攻撃", play: \s t _ -> do
-        tone s (sb s) tone0 { f = 480.0, glide = 1100.0, t = t, dur = 0.18, typ = "triangle", gain = 0.06, decay = 0.08, cutoff = 1800.0 }
-        bell s (sb s) 91.0 (t + 0.12) 0.05 0.25
-    }
-  , { id: "levelup", name: "レベルアップ", play: \s t _ -> arp s [ 79, 83, 86, 91 ] t 0.05 0.12 0.4 }
-  , { id: "rush", name: "おじゃまタイム", play: \s t _ -> arp s [ 88, 84, 88, 84 ] t 0.15 0.12 0.4 }
-  , { id: "out", name: "脱落", play: \s t _ ->
-        forWithIndex_ [ 76, 72, 67 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.09, typ = "triangle", gain = 0.1, decay = 0.1, cutoff = 1500.0 }
-    }
-  , { id: "win", name: "勝利", play: \s t _ -> do
-        arp s [ 72, 76, 79 ] t 0.13 0.13 0.4
-        for_ [ 72, 76, 79, 84 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t + 0.3, dur = 0.8, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.6, cutoff = 1800.0 }
-    }
-  , { id: "lose", name: "ゲームオーバー", play: \s t _ -> do
-        forWithIndex_ [ 76, 74, 72 ] \i m -> note s (sb s) tone0 { f = mtofI m, t = t + toNumber i * 0.15, dur = 0.14, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }
-        note s (sb s) tone0 { f = mtofI 69, t = t + 0.45, dur = 0.6, typ = "triangle", gain = 0.1, attack = 0.03, release = 0.7, cutoff = 1000.0 }
-    }
-  , { id: "pause", name: "一時停止", play: \s t _ -> arp s [ 79, 72 ] t 0.1 0.1 0.25 }
-  , { id: "resume", name: "再開", play: \s t _ -> arp s [ 72, 79 ] t 0.1 0.1 0.25 }
-  , { id: "hold", name: "HOLD", play: \s t _ -> do
-        note s (sb s) tone0 { f = mtofI 76, glide = mtofI 72, t = t, dur = 0.09, typ = "triangle", gain = 0.1, decay = 0.06, cutoff = 2000.0 }
-        note s (sb s) tone0 { f = mtofI 83, t = t + 0.05, gain = 0.05, decay = 0.05 }
-    }
-  , { id: "combo", name: "連続消去", play: \s t n -> -- 続くほど音が高くなる
-        let up = min n comboPitchMax - comboFrom in arp s [ 84 + up, 88 + up, 91 + up ] (t + 0.18) 0.05 0.1 0.3
-    }
-  , { id: "tap", name: "ボタン", play: \s t _ -> note s (sb s) tone0 { f = mtofI 84, t = t, gain = 0.08, decay = 0.02 } }
-  , { id: "start", name: "スタート", play: \s t _ -> do
-        arp s [ 72, 79, 84 ] t 0.09 0.13 0.45
-        for_ [ 60, 67, 72 ] \m -> note s (sb s) tone0 { f = mtofI m, t = t, dur = 0.5, typ = "triangle", gain = 0.04, attack = 0.05, release = 0.6, cutoff = 1200.0 }
-    }
-  ]
+-- | 効果音1つを t から鳴らす（音の並びは Blk.Data.Sound の sfxList）。count は連続消去の数（RisingArp の高さ）
+playSfx :: Kit -> Sfx -> Number -> Int -> Effect Unit
+playSfx kit x t count = for_ x.voices case _ of
+  Tone o -> tone kit sb o { t = t + o.t }
+  Note o -> note kit sb o { t = t + o.t }
+  Noise o -> noise kit sb o { t = t + o.t }
+  Arp a -> arp kit a.notes (t + a.at) a.gap a.amp a.decay
+  RisingArp a -> do
+    let up = min count comboPitchMax - comboFrom
+    arp kit (map (_ + up) a.notes) (t + a.at) a.gap a.amp a.decay
+  Bell v -> bell kit sb v.m (t + v.at) v.amp v.decay
   where
-  sb s = s.g.sfxBus
+  sb = kit.g.sfxBus
 
 -- | id から効果音を引く表（sfxList から作る）
 sfxTable :: O.Object Sfx
@@ -558,41 +433,10 @@ play s name force arg = Ref.read s.graph >>= case _ of
         when (force || t - fromMaybe 0.0 (O.lookup name last) >= sfxTiming.minGap) do
           Ref.write (O.insert name t last) s.last
           k <- softOf s
-          x.play { g, soft: k, inst: o.inst } (t + sfxTiming.lead) arg
+          playSfx { g, soft: k, inst: o.inst } x (t + sfxTiming.lead) arg
       _ -> pure unit
 
 -- ===== BGM（5曲） =====
-
--- | prog はコード進行（音階の何番目を根音にするか）。メロディは seed から毎回同じものが作られる
-type Track =
-  { id :: String, name :: String, bpm :: Number, root :: Int, scale :: Array Int, prog :: Array Int
-  , arp :: String, hat :: Boolean, seed :: Int, density :: Number }
-
--- | 長音階の半音の並び
-major :: Array Int
-major = [ 0, 2, 4, 5, 7, 9, 11 ]
-
--- | 短音階の半音の並び
-minor :: Array Int
-minor = [ 0, 2, 3, 5, 7, 8, 10 ]
-
--- | ドリアン音階の半音の並び
-dorian :: Array Int
-dorian = [ 0, 2, 3, 5, 7, 9, 10 ]
-
--- | BGM の曲の表（音階・和音の進行・速さ・音色など）
-tracks :: Array Track
-tracks =
-  [ { id: "soyokaze", name: "そよかぜ", bpm: 84.0, root: 60, scale: major, prog: [ 0, 4, 5, 3 ], arp: "pluck", hat: false, seed: 3, density: 0.55 }
-  , { id: "yuyake", name: "ゆうやけ", bpm: 72.0, root: 65, scale: major, prog: [ 1, 4, 0, 5 ], arp: "pluck", hat: false, seed: 11, density: 0.45 }
-  , { id: "hoshizora", name: "ほしぞら", bpm: 66.0, root: 57, scale: minor, prog: [ 0, 5, 2, 6 ], arp: "bell", hat: false, seed: 7, density: 0.4 }
-  , { id: "pokapoka", name: "ぽかぽか", bpm: 104.0, root: 67, scale: major, prog: [ 0, 3, 4, 0 ], arp: "pluck", hat: true, seed: 21, density: 0.6 }
-  , { id: "amefuri", name: "あめふり", bpm: 78.0, root: 62, scale: dorian, prog: [ 0, 3, 0, 4 ], arp: "bell", hat: true, seed: 5, density: 0.5 }
-  ]
-
--- | 1小節を8分音符8つで刻む
-steps :: Int
-steps = 8
 
 -- | 決まった並びの乱数（同じ曲が毎回同じに聞こえるように）。次の種と 0〜1 の値を返す
 rng :: Int -> { seed :: Int, v :: Number }
@@ -614,18 +458,11 @@ at xs i = fromMaybe 0 (Arr.index xs i)
 midiOf :: Track -> Int -> Int
 midiOf tr deg = tr.root + 12 * (deg `div` 7) + at tr.scale (deg `mod` 7)
 
--- | メロディの度数の範囲と、小節の拍の頭を休みにする割合（ほかの拍は曲の density）
-melodyRange :: { lo :: Int, hi :: Int }
-melodyRange = { lo: 5, hi: 14 }
-
-strongRest :: Number
-strongRest = 0.92
-
 -- | 4小節のメロディを作り、後半は最後の小節だけ変えて、根音で終わる8小節にする
 composeSong :: Track -> Song
 composeSong tr =
   let
-    four = go 0 (at tr.prog 0 + 9) tr.seed []
+    four = go 0 (at tr.prog 0 + melodyRules.start) tr.seed []
     tailBar = bar 3 four.cur four.seed true
     a = four.notes
   in
@@ -636,7 +473,7 @@ composeSong tr =
     | otherwise = let x = bar b cur seed false in go (b + 1) x.cur x.seed (acc <> x.notes)
   bar b cur0 seed0 end = loop 0 cur0 seed0 []
     where
-    c = at tr.prog (b `mod` 4) + 7
+    c = at tr.prog (b `mod` 4) + melodyRules.chordUp
     loop s cur seed out
       | s >= steps = { notes: out, cur, seed }
       | end && s == 0 = loop (s + 1) c seed (Arr.snoc out (Just c))
@@ -646,23 +483,19 @@ composeSong tr =
             r1 = rng seed
             strong = s `mod` 4 == 0
           in
-            if r1.v > (if strong then strongRest else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
+            if r1.v > (if strong then melodyRules.strongRate else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
             else
               let
-                cands0 = if s `mod` 2 == 0 then [ c, c + 2, c + 4, c + 7, c - 3 ] else [ cur - 2, cur - 1, cur + 1, cur + 2 ]
+                cands0 = if s `mod` 2 == 0 then map (c + _) melodyRules.chordTones else map (cur + _) melodyRules.passing
                 cands = Arr.sortBy (comparing \x -> absI (x - cur)) cands0
                 r2 = rng r1.seed
-                pick = at cands (floor (r2.v * toNumber (min 3 (Arr.length cands))))
-                cur' = max melodyRange.lo (min melodyRange.hi pick)
+                pick = at cands (floor (r2.v * toNumber (min melodyRules.nearest (Arr.length cands))))
+                cur' = max melodyRules.range.lo (min melodyRules.range.hi pick)
               in
                 loop (s + 1) cur' r2.seed (Arr.snoc out (Just cur'))
   absI x = if x < 0 then -x else x
 
--- | 分散和音の順（和音の何番目の音を鳴らすか）
-arpOrder :: Array Int
-arpOrder = [ 0, 2, 1, 2, 0, 2, 1, 2 ]
-
--- | BGM の1拍を鳴らす：パッド（小節の頭）・ベース・分散和音・ハイハット・メロディ
+-- | BGM の1拍を鳴らす：パッド（小節の頭）・ベース・分散和音・ハイハット・メロディ（音の形は bgmParts）
 playStep :: Kit -> Track -> Song -> Int -> Number -> Number -> Effect Unit
 playStep kit tr song step t sd = do
   let
@@ -670,26 +503,29 @@ playStep kit tr song step t sd = do
     barIdx = step `div` steps
     st = step `mod` steps
     c = at tr.prog (barIdx `mod` 4)
-    chord = [ c, c + 2, c + 4 ]
+    chord = map (c + _) bgmParts.chord
     melodyLen = Arr.length song.melody
     noteAt i = join (Arr.index song.melody i)
+    pad = bgmParts.pad
+    bass = bgmParts.bass
+    melody = bgmParts.melody
   when (st == 0) do -- やわらかいパッド（小節の頭で和音を伸ばす）
-    for_ chord \d -> for_ [ -7.0, 7.0 ] \det ->
-      tone kit b tone0 { f = mtofI (midiOf tr d), t = t, dur = sd * toNumber steps * 0.9, typ = "triangle", gain = 0.022, attack = 0.35, release = 0.8, cutoff = 900.0, detune = det }
-  when (st == 0 || st == 4) do -- ベース
-    tone kit b tone0 { f = mtofI (midiOf tr c - 12), t = t, gain = 0.13, decay = sd * 1.6, cutoff = 500.0 }
+    for_ chord \d -> for_ pad.detune \det ->
+      tone kit b pad.voice { f = mtofI (midiOf tr d), t = t, dur = sd * toNumber steps * pad.length, detune = det }
+  when (Arr.elem st bass.steps) do -- ベース
+    tone kit b bass.voice { f = mtofI (midiOf tr c - bass.down), t = t, decay = sd * bass.decay }
   let chordNote = midiOf tr (at chord (at arpOrder st))
   if tr.arp == "pluck" then -- 分散和音
-    tone kit b tone0 { f = mtofI chordNote, t = t, typ = "triangle", gain = 0.035, decay = 0.18, cutoff = 1400.0 }
-  else when (st `mod` 3 == 0) (bell kit b (toNumber (chordNote + 12)) t 0.03 0.5)
-  when (tr.hat && st `mod` 2 == 1) (noise kit b noise0 { t = t, dur = 0.03, gain = 0.012, freq = 7000.0, typ = "highpass" })
-  case noteAt step of -- メロディ（次の音まで、最大2拍のばす）
+    tone kit b bgmParts.pluck { f = mtofI chordNote, t = t }
+  else when (st `mod` bgmParts.bell.every == 0) (bell kit b (toNumber (chordNote + bgmParts.bell.up)) t bgmParts.bell.amp bgmParts.bell.decay)
+  when (tr.hat && st `mod` 2 == 1) (noise kit b bgmParts.hat { t = t })
+  case noteAt step of -- メロディ（次の音まで、最大 melody.hold 拍のばす）
     Nothing -> pure unit
     Just m -> do
       let
         len = holdLen 1
-        holdLen l = if l < 4 && noteAt ((step + l) `mod` melodyLen) == Nothing then holdLen (l + 1) else l
-      tone kit b tone0 { f = mtofI (midiOf tr m), t = t, dur = sd * toNumber len * 0.85, typ = if tr.arp == "bell" then "sine" else "triangle", gain = 0.06, attack = 0.03, release = 0.25, cutoff = 1800.0 }
+        holdLen l = if l < melody.hold && noteAt ((step + l) `mod` melodyLen) == Nothing then holdLen (l + 1) else l
+      tone kit b melody.voice { f = mtofI (midiOf tr m), t = t, dur = sd * toNumber len * melody.length, typ = if tr.arp == "bell" then "sine" else "triangle" }
 
 -- | BGM が流れているか
 hasBgm :: Sound -> Effect Boolean

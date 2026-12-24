@@ -14,9 +14,7 @@ module Blk.Net
   , legacyShapes
   , curShape
   , Shape
-  , gamma
-  , deathValue
-  , attackWeight
+  , module Blk.Data.AI -- 学習の加点（gamma・deathValue・attackWeight・lineRewards）
   , lineReward
   , moveReward
   , features
@@ -59,6 +57,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
+import Blk.Data.AI (attackWeight, deathValue, gamma, lineRewards)
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 
@@ -112,22 +111,6 @@ oB3 = oW3 + nH2
 -- | 重みの数
 nW :: Int
 nW = oB3 + 1
-
--- | 先の見込みの割引（1手先は gamma 倍）
-gamma :: Number
-gamma = 0.98
-
--- | ゲームオーバーになる盤面の価値
-deathValue :: Number
-deathValue = -2.0
-
--- | 攻撃（おじゃまを送る・打ち消す）1段あたりの加点
-attackWeight :: Number
-attackWeight = 0.15
-
--- | 消した行数ごとの加点（4行消し＝1）
-lineRewards :: Array Number
-lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- | ライン n 行消したときの報酬（学習用）
 lineReward :: Int -> Number

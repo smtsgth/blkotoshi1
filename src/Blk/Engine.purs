@@ -1,7 +1,8 @@
 -- | ゲームのルールと、その土台になるブロックの形・色・回転（画面や入力には関わらない）。
--- | 状態（Game）はふつうの値で、操作するたびに新しい Game と「起きたこと」（Event）の一覧を返す
+-- | 形やルールの数は Blk.Data.Game にある。状態（Game）はふつうの値で、操作するたびに新しい Game と「起きたこと」（Event）の一覧を返す
 module Blk.Engine
-  ( Size
+  ( module Blk.Data.Game -- ブロックの形やルールの数は、ここからも使える
+  , Size
   , Cfg
   , Piece
   , Garb
@@ -9,31 +10,17 @@ module Blk.Engine
   , LockInfo
   , Event(..)
   , Step
-  , pieceSets
   , pieceSetName
-  , sizeLimits
   , clampSize
-  , defaultSize
-  , maxPlayers
   , maxPieceLen
-  , tetrisLines
   , pentaLines
-  , comboFrom
   , speedAt
   , manySets
-  , mixBagSize
-  , points
-  , attackTable
-  , maxRise
   , comboBonus
   , attackFor
   , offsetGarbage
   , takeGarbage
   , totalGarbage
-  , lockDelay
-  , maxResets
-  , garbageMark
-  , queueLen
   , newGame
   , speed
   , collides
@@ -53,15 +40,12 @@ module Blk.Engine
   , pending
   , pendingReady
   , Pt
-  , shapeList
-  , tetro
   , pento
   , types
   , cellsOf
   , boxOf
   , colorKey
   , rotateCells
-  , kicks
   , spawnAt
   ) where
 
@@ -74,54 +58,16 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Data.Int (floor, round, toNumber)
 import Data.Int.Bits (shl, xor, zshr)
+import Blk.Data.Game (attackTable, comboFrom, defaultSize, dropPoints, fallTime, garbageMark, kicks, linesPerLevel, lockDelay, maxPlayers, maxResets, maxRise, mixBagSize, pentoColorKeys, pieceSets, points, queueLen, shapeList, sizeLimits, spawnMinBox, tetrisLines, tetro)
 
 -- ===== ブロックの形・色・回転 =====
 
 -- | マスの位置（左上を原点）
 type Pt = { x :: Int, y :: Int }
 
--- | 点を作る
-pt :: Int -> Int -> Pt
-pt x y = { x, y }
-
--- | ブロックの形はデータで定義（左上を原点にした座標）
--- | 4マス（テトロミノ）7種と、5マス（ペントミノ）18種。回転だけでは重ならない鏡写しの形（○m）も入れている
-shapeList :: Array { name :: String, cells :: Array Pt }
-shapeList =
-  [ { name: "I", cells: [ pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "O", cells: [ pt 1 0, pt 2 0, pt 1 1, pt 2 1 ] }
-  , { name: "T", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1 ] }
-  , { name: "S", cells: [ pt 1 0, pt 2 0, pt 0 1, pt 1 1 ] }
-  , { name: "Z", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1 ] }
-  , { name: "J", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 2 1 ] }
-  , { name: "L", cells: [ pt 2 0, pt 0 1, pt 1 1, pt 2 1 ] }
-  , { name: "F", cells: [ pt 1 0, pt 2 0, pt 0 1, pt 1 1, pt 1 2 ] }
-  , { name: "Fm", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1, pt 1 2 ] }
-  , { name: "I5", cells: [ pt 0 2, pt 1 2, pt 2 2, pt 3 2, pt 4 2 ] }
-  , { name: "L5", cells: [ pt 3 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "J5", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "N5", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "N5m", cells: [ pt 2 0, pt 3 0, pt 0 1, pt 1 1, pt 2 1 ] }
-  , { name: "P", cells: [ pt 0 0, pt 1 0, pt 0 1, pt 1 1, pt 0 2 ] }
-  , { name: "Pm", cells: [ pt 0 0, pt 1 0, pt 0 1, pt 1 1, pt 1 2 ] }
-  , { name: "T5", cells: [ pt 0 0, pt 1 0, pt 2 0, pt 1 1, pt 1 2 ] }
-  , { name: "U", cells: [ pt 0 0, pt 2 0, pt 0 1, pt 1 1, pt 2 1 ] }
-  , { name: "V", cells: [ pt 0 0, pt 0 1, pt 0 2, pt 1 2, pt 2 2 ] }
-  , { name: "W", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 1 2, pt 2 2 ] }
-  , { name: "X", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1, pt 1 2 ] }
-  , { name: "Y", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "Ym", cells: [ pt 2 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
-  , { name: "Z5", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 1 2, pt 2 2 ] }
-  , { name: "S5", cells: [ pt 1 0, pt 2 0, pt 1 1, pt 0 2, pt 1 2 ] }
-  ]
-
 -- | ブロックの名前から、マスの並びを引く表
 shapes :: O.Object (Array Pt)
 shapes = O.fromFoldable (map (\s -> Tuple s.name s.cells) shapeList)
-
--- | 4マスのブロックの名前
-tetro :: Array String
-tetro = [ "I", "O", "T", "S", "Z", "J", "L" ]
 
 -- | 全部のブロックの名前（4マス7種＋5マス18種）
 types :: Array String
@@ -139,14 +85,9 @@ cellsOf t = fromMaybe [] (O.lookup t shapes)
 boxOf :: String -> Int
 boxOf t = 1 + fromMaybe 0 (maximum (A.concatMap (\c -> [ c.x, c.y ]) (cellsOf t)))
 
--- | 5マスのブロックの色は、テーマにある7色から借りる
+-- | 5マスのブロックの色は、テーマにある7色から借りる（どれを借りるかは pentoColorKeys）
 colorKey :: String -> String
-colorKey t = fromMaybe t (O.lookup t base)
-  where
-  base = O.fromHomogeneous
-    { "F": "T", "Fm": "L", "I5": "I", "L5": "L", "J5": "J", "N5": "S", "N5m": "Z", "P": "O", "Pm": "O"
-    , "T5": "T", "U": "J", "V": "L", "W": "S", "X": "Z", "Y": "I", "Ym": "T", "Z5": "Z", "S5": "S"
-    }
+colorKey t = fromMaybe t (O.lookup t pentoColorKeys)
 
 -- | 時計回りに回す: (x, y) → (n-1-y, x)
 rotateCells :: String -> Array Pt -> Array Pt
@@ -154,23 +95,11 @@ rotateCells t cells
   | t == "O" = cells
   | otherwise = let n = boxOf t in map (\c -> { x: n - 1 - c.y, y: c.x }) cells
 
--- | 回した形が重なるとき、ずらして入るかを試す順（エンジンの回転と、AI が届くかを確かめるときに使う）
-kicks :: Array { kx :: Int, ky :: Int }
-kicks = [ { kx: 0, ky: 0 }, { kx: -1, ky: 0 }, { kx: 1, ky: 0 }, { kx: -2, ky: 0 }, { kx: 2, ky: 0 }, { kx: 0, ky: -1 } ]
-
 -- | 出てくる位置（左右は形の入る四角で中央にそろえ、上は形のいちばん上の段を盤面の上端に合わせる）
 spawnAt :: Int -> String -> Pt
-spawnAt cols t = { x: (cols - max (boxOf t) 3) / 2, y: -(fromMaybe 0 (minimum (map _.y (cellsOf t)))) }
+spawnAt cols t = { x: (cols - max (boxOf t) spawnMinBox) / 2, y: -(fromMaybe 0 (minimum (map _.y (cellsOf t)))) }
 
 -- ===== ルール =====
-
--- | 出てくるブロックの組み合わせ（id は設定に保存する値）
-pieceSets :: Array { id :: String, name :: String }
-pieceSets =
-  [ { id: "tetro", name: "4マスだけ" }
-  , { id: "mix", name: "4＋5マス" }
-  , { id: "pento", name: "5マスだけ" }
-  ]
 
 -- | ブロックの種類の名前
 pieceSetName :: String -> String
@@ -183,21 +112,9 @@ maxPieceLen = fromMaybe 0 (maximum (map boxOf types))
 -- | 盤面の大きさ
 type Size = { cols :: Int, rows :: Int }
 
--- | 選べる盤面の大きさの範囲（幅は16まで：AIが1行を16ビットで扱うため）
-sizeLimits :: { cols :: { min :: Int, max :: Int }, rows :: { min :: Int, max :: Int } }
-sizeLimits = { cols: { min: 4, max: 16 }, rows: { min: 8, max: 40 } }
-
--- | 標準の盤面の大きさ
-defaultSize :: Size
-defaultSize = { cols: 10, rows: 20 }
-
 -- | 盤面の大きさを範囲内にする
 clampSize :: Int -> Int -> Size
 clampSize c r = { cols: clamp sizeLimits.cols.min sizeLimits.cols.max c, rows: clamp sizeLimits.rows.min sizeLimits.rows.max r }
-
--- | 対戦の人数の上限
-maxPlayers :: Int
-maxPlayers = 4
 
 -- | ゲームの決まりごと
 -- | holdCount: HOLD の枠の数（0 なら HOLD なし）
@@ -268,61 +185,9 @@ data Event
 -- | 1回の操作の結果：新しい状態と、起きたことの一覧
 type Step = { game :: Game, events :: Array Event }
 
--- | 4行消し（テトリス）の行数
-tetrisLines :: Int
-tetrisLines = 4
-
 -- | 5行消し（いちばん長い形でだけ消せる、一度に消せる上限）の行数
 pentaLines :: Int
 pentaLines = maxPieceLen
-
--- | 続けて消した回数がこれ以上なら「連続消去」（画面に出す）
-comboFrom :: Int
-comboFrom = 2
-
--- | このライン数を消すごとに、レベルが1上がる
-linesPerLevel :: Int
-linesPerLevel = 10
-
--- | 落ちる速さ（1マス落ちるまでのミリ秒）：レベル1で start、1上がるごとに step ずつ速くなり、fastest が下限
-fallTime :: { start :: Number, step :: Number, fastest :: Number }
-fallTime = { start: 800.0, step: 70.0, fastest: 70.0 }
-
--- | 自分で落としたときの得点（1段あたり）：soft は1段下げる、hard は一気に落とす
-dropPoints :: { soft :: Int, hard :: Int }
-dropPoints = { soft: 1, hard: 2 }
-
--- | 「4＋5マス」の1セットの個数（5マスの割合は5%きざみなので、20個ならぴったり割り切れる）
-mixBagSize :: Int
-mixBagSize = 20
-
--- | 消したライン数ごとの得点（添字＝行数）
-points :: Array Int
-points = [ 0, 100, 300, 500, 800, 1200 ]
-
--- | 消したライン数ごとに相手へ送るせり上がり段数
-attackTable :: Array Int
-attackTable = [ 0, 0, 1, 2, 4, 6 ]
-
--- | 一度にせり上がる段数の上限
-maxRise :: Int
-maxRise = 8
-
--- | 着地してから固定されるまでのミリ秒
-lockDelay :: Number
-lockDelay = 450.0
-
--- | 着地後に動かして固定を延ばせる回数
-maxResets :: Int
-maxResets = 15
-
--- | せり上がりブロックの印
-garbageMark :: String
-garbageMark = "G"
-
--- | 先の分まで用意しておくブロック数（AIの先読み32手＋HOLD用）
-queueLen :: Int
-queueLen = 33
 
 -- | 配列の i 番目（範囲外は d）
 at :: forall a. a -> Array a -> Int -> a

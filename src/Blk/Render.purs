@@ -1,6 +1,7 @@
--- | 描画だけを扱う（ゲームの状態は読むだけで変えない）
+-- | 描画だけを扱う（ゲームの状態は読むだけで変えない）。帯の寸法や見本の絵などの値は Blk.Data.Look にある
 module Blk.Render
-  ( drawBoard
+  ( module Exports -- 帯の寸法（boxW・boxH・labelH・sepH）
+  , drawBoard
   , clearLabelCache
   , Layer
   , drawSide
@@ -9,10 +10,6 @@ module Blk.Render
   , holdSlotAt
   , drawSample
   , drawSample5
-  , boxW
-  , boxH
-  , labelH
-  , sepH
   ) where
 
 import Prelude
@@ -23,19 +20,22 @@ import Data.FoldableWithIndex (forWithIndex_)
 import Data.Int (floor, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Nullable (Nullable, toMaybe)
-import Data.Tuple.Nested ((/\))
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
 import Blk.Dom as D
 import Blk.Dom (same)
+import Blk.Data.Look (boxH, boxW, labelH, sepH) as Exports
+import Blk.Data.Look
+  ( boxGap, boxH, boxW, ghostAlpha, gridInk, labelFont, labelH, miniFit, miniRadius, overVeil, pendingBar, sample, sample5, sampleCell
+  , sepH, usedHoldAlpha )
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
 import Blk.Look (Skin, Theme, colorOf, skinFor, unknownColor)
 import Blk.Perf as Perf
 
--- ===== 調整できる値 =====
+-- ===== 作り置きの上限 =====
 
 -- | 作り置きする1マスの絵・見出しの文字の大きさの上限（超えたら全部捨てる）
 spriteCacheMax :: Int
@@ -43,37 +43,6 @@ spriteCacheMax = 600
 
 labelCacheMax :: Int
 labelCacheMax = 40
-
--- | 方眼の濃さ（#rrggbbaa の aa）と、ゲームが終わった盤面にかける白
-gridInk :: String
-gridInk = "12"
-
-overVeil :: String
-overVeil = "rgba(255,255,255,.6)"
-
--- | 落ちる先の影の濃さ
-ghostAlpha :: Number
-ghostAlpha = 0.22
-
--- | 受け取るおじゃまの帯：幅（1マスの何倍か。最低 min px）と、まだ待っている分の濃さ
-pendingBar :: { width :: Number, min :: Number, waiting :: Number }
-pendingBar = { width: 0.22, min: 3.0, waiting: 0.35 }
-
--- | この回はもう HOLD できないときの、HOLD の枠の濃さ
-usedHoldAlpha :: Number
-usedHoldAlpha = 0.55
-
--- | 枠の中でブロックが使える大きさ（u の何倍か。収まらない形は小さくする）
-miniFit :: { w :: Number, h :: Number }
-miniFit = { w: 4.2, h: 2.3 }
-
--- | HOLD・NEXT の見出し：文字の大きさ（u の何倍。最低 min px）と、枠に入らないときに小さくする下限と刻み
-labelFont :: { scale :: Number, min :: Number, floor :: Number, step :: Number }
-labelFont = { scale: 0.95, min: 10.0, floor: 6.0, step: 0.5 }
-
--- | 見本の1マスの大きさ(px)
-sampleCell :: Number
-sampleCell = 12.0
 
 -- ===== ブロック1マスの絵 =====
 -- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）
@@ -223,25 +192,11 @@ upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n
 
 -- ===== HOLD と NEXT の帯（盤面の横） =====
--- u は小さいブロック1マスの大きさ。枠は横4.6マス×縦2.8マス
-boxW :: Number
-boxW = 4.6
-
--- | HOLD・NEXT の1つの枠の高さ（1マス＝1 の単位）
-boxH :: Number
-boxH = 2.8
-
--- | 枠の上の見出し（HOLD・NEXT）の高さ
-labelH :: Number
-labelH = 1.3
-
--- | 枠どうしのすき間
-sepH :: Number
-sepH = 0.6
+-- u は小さいブロック1マスの大きさ。枠は横 boxW マス×縦 boxH マス
 
 -- | 枠の中の高さ（枠の下にすき間を残す）
 boxInner :: Number
-boxInner = boxH - 0.3
+boxInner = boxH - boxGap
 
 -- | 帯の高さ（u の何倍か）
 sideUnits :: Int -> Int -> Number
@@ -266,7 +221,7 @@ drawMini :: D.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Nu
 drawMini ctx t x y u theme skin a = do
   D.fillStyle ctx theme.board
   D.beginPath ctx
-  D.roundRect ctx x y (boxW * u) (boxInner * u) (min 3.0 (u * 0.2))
+  D.roundRect ctx x y (boxW * u) (boxInner * u) (min miniRadius.max (u * miniRadius.scale))
   D.fill ctx
   when (t /= "") do
     let
@@ -303,7 +258,7 @@ drawSide ctx gameN u theme skin next hold full = do
       pure (max a b)
     fit fs = do
       m <- widest fs
-      if fs > labelFont.floor && m > w - 3.0 then fit (fs - labelFont.step) else pure { fs, m }
+      if fs > labelFont.floor && m > w - labelFont.fitPad then fit (fs - labelFont.step) else pure { fs, m }
   -- 文字の大きさを決めるのに何回も測るので、帯の幅ごとに作り置きする（字体が読み込まれたら clearLabelCache で捨てる）
   cache <- Ref.read labelFits
   lf <- if not full then pure { fs: 0.0, m: 0.0 } else case O.lookup (show u) cache of
@@ -316,14 +271,14 @@ drawSide ctx gameN u theme skin next hold full = do
     D.font ctx (D.roundedFont lf.fs)
     D.textBaseline ctx "middle"
     D.textAlign ctx "left"
-  let showLabel = full && lf.m <= w - 2.0 -- 入りきらないほど小さい盤面では見出しを出さない
+  let showLabel = full && lf.m <= w - labelFont.showPad -- 入りきらないほど小さい盤面では見出しを出さない
   yRef <- Ref.new 0.0
   let
     label text = do
       y <- Ref.read yRef
       when showLabel do
         D.fillStyle ctx theme.dim
-        D.fillText ctx text 2.0 (y + labelH * u * 0.5)
+        D.fillText ctx text labelFont.x (y + labelH * u * 0.5)
       Ref.write (y + labelH * u) yRef
     slot t a = do
       y <- Ref.read yRef
@@ -351,23 +306,19 @@ drawSide ctx gameN u theme skin next hold full = do
     for_ (A.range 0 (next - 1)) \i -> slot (fromMaybe "" (game >>= \g -> A.index g.queue i)) 1.0
 
 -- ===== メニューの見本 =====
--- T と O などを並べて描く（4マスの見た目）
+-- T と O などを並べて描く（4マスの見た目。絵は Blk.Data.Look の sample）
 drawSample :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample cv skin theme = do
-  ctx <- D.sizeCanvas cv (sampleCell * 5.0) (sampleCell * 2.0)
-  for_ sample \p -> skin.draw ctx (p.x * sampleCell) (p.y * sampleCell) sampleCell (fromMaybe unknownColor (O.lookup p.t theme.blocks))
-  where
-  sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 0.0 /\ 0.0 /\ "T", 1.0 /\ 0.0 /\ "T", 2.0 /\ 0.0 /\ "T", 1.0 /\ 1.0 /\ "T", 3.0 /\ 0.0 /\ "O", 4.0 /\ 0.0 /\ "O", 3.0 /\ 1.0 /\ "O", 4.0 /\ 1.0 /\ "O", 0.0 /\ 1.0 /\ "S", 2.0 /\ 1.0 /\ "Z" ]
+  ctx <- D.sizeCanvas cv (sampleCell * sample.w) (sampleCell * sample.h)
+  for_ sample.cells \p -> skin.draw ctx (p.x * sampleCell) (p.y * sampleCell) sampleCell (fromMaybe unknownColor (O.lookup p.t theme.blocks))
 
--- F と I5 を5マスの色で描く（5マスの見た目）
+-- F と I5 を5マスの色で描く（5マスの見た目。絵は sample5）
 drawSample5 :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample5 cv skin theme = do
-  ctx <- D.sizeCanvas cv (sampleCell * 5.0) (sampleCell * 4.0)
-  for_ sample \p -> do
+  ctx <- D.sizeCanvas cv (sampleCell * sample5.w) (sampleCell * sample5.h)
+  for_ sample5.cells \p -> do
     col <- colorOf theme p.t
     skin.draw ctx (p.x * sampleCell) (p.y * sampleCell) sampleCell col
-  where
-  sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 1.0 /\ 0.0 /\ "F", 2.0 /\ 0.0 /\ "F", 0.0 /\ 1.0 /\ "F", 1.0 /\ 1.0 /\ "F", 1.0 /\ 2.0 /\ "F", 0.0 /\ 3.0 /\ "I5", 1.0 /\ 3.0 /\ "I5", 2.0 /\ 3.0 /\ "I5", 3.0 /\ 3.0 /\ "I5", 4.0 /\ 3.0 /\ "I5" ]
 
 -- | HOLD・NEXT の見出しの文字の大きさ（帯の幅ごと）と、そのときの幅
 labelFits :: Ref.Ref (O.Object { fs :: Number, m :: Number })

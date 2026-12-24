@@ -1,21 +1,18 @@
 -- | 盤面の演出。盤面1つごとに Fx を1つ持つ。位置や大きさはマス単位で持ち、描くときに拡大する。
 -- | opts は設定への参照（Ref）なので、途中でオン・オフしてもすぐ反映される
--- | 後半は、おじゃまを送ったときに盤面から盤面へ飛ぶ演出（AttackFx。キャンバスではなく #fxLayer の div を動かす）
+-- | 後半は、おじゃまを送ったときに盤面から盤面へ飛ぶ演出（AttackFx。キャンバスではなく #fxLayer の div を動かす）。
+-- | 演出の強さ・長さ・色・形の値は Blk.Data.Look にある
 module Blk.Effects
-  ( FxOpts
+  ( module Exports -- 演出の表（Tier・tiers・fxOptions・attackShake・gravity・attackStyles）
+  , FxOpts
   , Fx
   , State
   , Item
   , Kind
-  , Tier
-  , tiers
-  , fxOptions
-  , attackShake
   , busy
   , defaultFx
   , setOpt
   , getOpt
-  , gravity
   , maxItems
   , newFx
   , setOnCallout
@@ -32,7 +29,6 @@ module Blk.Effects
   , Shot
   , Parts
   , Point
-  , attackStyles
   , newAttackFx
   , clearShots
   , sendShot
@@ -56,22 +52,18 @@ import Foreign.Object as O
 import Data.Traversable (for)
 import Blk.Dom as D
 import Blk.Engine (LockInfo, Pt, tetrisLines, tetro)
+import Blk.Data.Look (Tier, attackShake, attackStyles, fxOptions, gravity, tiers) as Exports
+import Blk.Data.Look
+  ( Tier, arc, beamLines, beamMs, burstMs, burstRing, confettiFall, confettiLook, confettiMove, confettiSway, debrisMs, dotLook
+  , dotMove, easePow, flashLook, flyTime, glowLook, gravity, headScale, landLook, launchAt, lifeMs, maxAttackLines, orbs
+  , ringLook, shakeKicks, shakeMs, shotLook, single, starLook, starMove, sweepLook, textLook, textOutline, textScale, textStack
+  , tiers, trailLook )
 import Blk.Look (Theme, colorOf)
 
 -- ===== 盤面の演出 =====
 
 -- | 演出の設定（メニューのオン・オフ）。atkShake はおじゃまのときの揺れの強さ
 type FxOpts = { flash :: Boolean, particles :: Boolean, shake :: Boolean, text :: Boolean, vibe :: Boolean, atkShake :: Number }
-
--- | メニューのオン・オフの一覧（key は FxOpts の項目）
-fxOptions :: Array { key :: String, label :: String }
-fxOptions =
-  [ { key: "flash", label: "ライン消しの光" }
-  , { key: "particles", label: "はじける粒" }
-  , { key: "shake", label: "画面のゆれ" }
-  , { key: "text", label: "文字の演出" }
-  , { key: "vibe", label: "スマホの振動" }
-  ]
 
 -- | 演出の設定 o から、k の項目（flash・particles・shake・text・vibe）のオン・オフを読む
 getOpt :: String -> FxOpts -> Boolean
@@ -97,71 +89,9 @@ setOpt k v o = case k of
 defaultFx :: Boolean -> FxOpts
 defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text: true, vibe: true, atkShake: if reduce then 0.0 else 1.0 }
 
--- | おじゃまのときの揺れの強さ（atkShake に入る値）
-attackShake :: Array { v :: Number, name :: String }
-attackShake = [ { v: 0.0, name: "なし" }, { v: 0.5, name: "弱い" }, { v: 1.0, name: "ふつう" }, { v: 1.8, name: "強い" } ]
-
--- | 消した行数ごとの演出。数字を変えれば強さを調整できる
--- |  flash: 光の色（acc なら強調色）  beam: 光が中央から広がる  sweep: 光の帯が横切る  ring: 衝撃波の輪
--- |  dots: 1マスあたりの粒の数  speed: 粒の勢い  stars: きらめき  confetti: 紙吹雪
--- |  glow: 盤面全体が光る時間(ms)  shake: ゆれの強さ
-type Tier =
-  { acc :: Boolean, life :: Number, beam :: Boolean, sweep :: Boolean, ring :: Boolean
-  , dots :: Int, speed :: Number, stars :: Int, confetti :: Int, glow :: Number, shake :: Number
-  }
-
--- | 消した行数ごとの演出の強さの表（添字＝行数-1。行数が表より多いときは最後の段）
-tiers :: Array Tier
-tiers =
-  [ single
-  , { acc: false, life: 380.0, beam: true, sweep: false, ring: false, dots: 2, speed: 1.0, stars: 0, confetti: 0, glow: 0.0, shake: 0.1 }
-  , { acc: true, life: 450.0, beam: true, sweep: true, ring: true, dots: 3, speed: 1.25, stars: 6, confetti: 0, glow: 0.0, shake: 0.22 }
-  , { acc: true, life: 600.0, beam: true, sweep: true, ring: true, dots: 4, speed: 1.5, stars: 14, confetti: 45, glow: 750.0, shake: 0.4 }
-  ]
-
--- | 1行消しの演出（いちばん弱い段）
-single :: Tier
-single = { acc: false, life: 300.0, beam: false, sweep: false, ring: false, dots: 1, speed: 0.8, stars: 0, confetti: 0, glow: 0.0, shake: 0.0 }
-
--- | 置いた光・光の帯・衝撃波の輪・おじゃまが届いた輪・文字が出ている長さ(ms)
-lifeMs :: { land :: Number, sweep :: Number, ring :: Number, hit :: Number, text :: Number }
-lifeMs = { land: 180.0, sweep: 380.0, ring: 520.0, hit: 420.0, text: 1000.0 }
-
--- | はじける粒・きらめき・紙吹雪が出ている長さ(ms)。xxxVar は乱数で足すばらつき
-debrisMs :: { dot :: Number, dotVar :: Number, star :: Number, starVar :: Number, confetti :: Number, confettiVar :: Number }
-debrisMs = { dot: 650.0, dotVar: 350.0, star: 700.0, starVar: 500.0, confetti: 1500.0, confettiVar: 600.0 }
-
--- | ゆれの強さ：一気に落として置いたとき、おじゃまがせり上がったとき、おじゃまが届いたとき（hit＋段数×perLine）
-kicks :: { hard :: Number, rise :: Number, hit :: Number, perLine :: Number }
-kicks = { hard: 0.12, rise: 0.25, hit: 0.12, perLine: 0.03 }
-
--- | ゆれの長さ(ms)：base＋強さ×per。残りが base を切ると、だんだん弱まる
-shakeMs :: { base :: Number, per :: Number }
-shakeMs = { base: 220.0, per: 400.0 }
-
--- | 届いたおじゃまの段数が多くても、ゆれや弾の大きさはこの段数で頭打ち
-maxAttackLines :: Int
-maxAttackLines = 8
-
--- | 同時に出す文字の数と、前の文字を上へずらす高さ（文字の大きさの何倍か）
-textStack :: { max :: Int, gap :: Number }
-textStack = { max: 3, gap: 1.3 }
-
--- | 「○へ +n」と「おじゃま +n」の文字の大きさ
-textScale :: { sent :: Number, garbage :: Number }
-textScale = { sent: 0.7, garbage: 0.8 }
-
--- | 紙吹雪が落ちる加速（マス/秒²）と、それより速くならない速さ（マス/秒）
-confettiFall :: { accel :: Number, max :: Number }
-confettiFall = { accel: 4.0, max: 5.0 }
-
 -- | 作り置きする文字の絵の上限（超えたら全部捨てる）
 textCacheMax :: Int
 textCacheMax = 60
-
--- | 粒の重力（マス/秒²）
-gravity :: Number
-gravity = 26.0
 
 -- | 同時に出す演出の上限（重くならないように）
 maxItems :: Int
@@ -226,7 +156,7 @@ onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
   o <- Ref.read fx.opts
   when o.flash $ push fx (item lifeMs.land (Land info.cells))
-  when info.hard $ kick fx kicks.hard
+  when info.hard $ kick fx shakeKicks.hard
   when (info.cleared > 0) do
     let
       tier = fromMaybe single (A.index tiers (min info.cleared (A.length tiers) - 1))
@@ -249,14 +179,14 @@ onLock fx info = do
             a <- rnd
             b <- rnd
             c <- rnd
-            push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * 10.0 * tier.speed, vy: (-b * 9.0 - 3.0) * tier.speed }))
+            push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
       for_ (upTo tier.stars) \_ -> do
         a <- rnd
         b <- rnd
         c <- rnd
         d <- rnd
         e <- rnd
-        push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -2.0 - c * 3.0, size: 0.3 + d * 0.35 }))
+        push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
       for_ (upTo tier.confetti) \_ -> do
         t <- pick "I" tetro
         a <- rnd
@@ -267,7 +197,7 @@ onLock fx info = do
         f <- rnd
         g <- rnd
         h <- rnd
-        push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -1.0 - b * 4.0, vx: (c - 0.5) * 2.0, vy: 2.0 + d * 3.0, rot: e * 6.0, vr: (f - 0.5) * 12.0, phase: g * 6.0 }))
+        push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -confettiMove.drop - b * confettiMove.dropVar, vx: (c - 0.5) * confettiMove.vx, vy: confettiMove.vy + d * confettiMove.vyVar, rot: e * confettiMove.rot, vr: (f - 0.5) * confettiMove.spin, phase: g * confettiMove.phase }))
     -- 消した行数と連続回数は、盤面の外（横）に出す
     when o.text do
       f <- Ref.read fx.callout
@@ -283,13 +213,13 @@ hit :: Fx -> Int -> Effect Unit
 hit fx n = do
   o <- Ref.read fx.opts
   when o.flash $ push fx (item lifeMs.hit (Ring Nothing (n >= tetrisLines)))
-  kick fx ((kicks.hit + toNumber (min n maxAttackLines) * kicks.perLine) * o.atkShake)
+  kick fx ((shakeKicks.hit + toNumber (min n maxAttackLines) * shakeKicks.perLine) * o.atkShake)
 
 -- | おじゃまがせり上がったとき
 onGarbage :: Fx -> Int -> Effect Unit
 onGarbage fx n = do
   o <- Ref.read fx.opts
-  kick fx (kicks.rise * o.atkShake)
+  kick fx (shakeKicks.rise * o.atkShake)
   when o.text $ say fx ("おじゃま +" <> show n) true textScale.garbage false
 
 -- | 文字。重ならないよう、前の文字を上へずらす。同時に出す数は textStack.max まで
@@ -336,7 +266,7 @@ update fx dt = Ref.modify_ step fx.st
           let
             vy = min (d.vy + confettiFall.accel * sec) confettiFall.max
           in
-            it { k = Conf d { vy = vy, x = d.x + (d.vx + sin (it.t / 200.0 + d.phase) * 1.5) * sec, y = d.y + vy * sec, rot = d.rot + d.vr * sec } }
+            it { k = Conf d { vy = vy, x = d.x + (d.vx + sin (it.t / confettiSway.ms + d.phase) * confettiSway.width) * sec, y = d.y + vy * sec, rot = d.rot + d.vr * sec } }
         _ -> it
 
 -- | 演出が動いているか（止まっていれば、盤面を描き直さなくてよい）
@@ -366,43 +296,43 @@ draw fx c cell theme colsI rowsI = do
   drawItem it p = case it.k of
     RowFlash ys tier -> do
       -- 消えた行が光る。2行以上は中央から上下に広がる
-      D.alpha c (0.85 * (1.0 - p))
-      D.fillStyle c (if tier.acc then theme.acc else "#fff")
-      let h = if tier.beam then cell * (0.25 + 0.75 * min 1.0 (p * 5.0)) else cell
+      D.alpha c (flashLook.alpha * (1.0 - p))
+      D.fillStyle c (if tier.acc then theme.acc else flashLook.color)
+      let h = if tier.beam then cell * (flashLook.from + flashLook.grow * min 1.0 (p * flashLook.speed)) else cell
       for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
       when tier.acc do
         -- 中心は白く
-        D.fillStyle c "#fff"
-        for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * 0.38) (cols * cell) (cell * 0.24)
+        D.fillStyle c flashLook.color
+        for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * flashLook.coreY) (cols * cell) (cell * flashLook.coreH)
       D.alpha c 1.0
     Sweep top bottom -> do
       -- 光の帯が左から右へ横切る
       let
-        x = (p * 1.3 - 0.15) * cols * cell
-        w = cell * 2.2
+        x = (p * sweepLook.span - sweepLook.lead) * cols * cell
+        w = cell * sweepLook.width
       g <- D.linearGradient c (x - w) 0.0 (x + w) 0.0
-      D.addStop g 0.0 "rgba(255,255,255,0)"
-      D.addStop g 0.5 "rgba(255,255,255,.9)"
-      D.addStop g 1.0 "rgba(255,255,255,0)"
+      D.addStop g 0.0 sweepLook.edge
+      D.addStop g 0.5 sweepLook.center
+      D.addStop g 1.0 sweepLook.edge
       D.fillGradient c g
       D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
     Ring y big -> do
       -- 消えた行の中心から広がる衝撃波
-      let r = (0.6 + p * cols * (if big then 1.1 else 0.7)) * cell
+      let r = (ringLook.from + p * cols * (if big then ringLook.growBig else ringLook.grow)) * cell
       D.alpha c (1.0 - p)
       D.strokeStyle c theme.acc
-      D.lineWidth c (max 1.0 (cell * (if big then 0.5 else 0.3) * (1.0 - p)))
+      D.lineWidth c (max 1.0 (cell * (if big then ringLook.lineBig else ringLook.line) * (1.0 - p)))
       D.beginPath c
       D.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
       D.stroke c
       D.alpha c 1.0
     Glow -> do
       -- 盤面全体がふわっと光り、縁が輝く
-      D.alpha c (0.28 * (1.0 - p))
+      D.alpha c (glowLook.alpha * (1.0 - p))
       D.fillStyle c theme.acc
       D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
       D.alpha c (1.0 - p)
-      let lw = cell * 0.5 * (1.0 - p)
+      let lw = cell * glowLook.edge * (1.0 - p)
       D.lineWidth c lw
       D.strokeStyle c theme.acc
       D.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
@@ -413,8 +343,8 @@ draw fx c cell theme colsI rowsI = do
         sz = d.size * cell * sin (pi * p)
         cx = d.x * cell
         cy = d.y * cell
-      D.fillStyle c "#fff"
-      D.alpha c 0.95
+      D.fillStyle c starLook.color
+      D.alpha c starLook.alpha
       D.beginPath c
       D.moveTo c cx (cy - sz)
       D.quadTo c cx cy (cx + sz) cy
@@ -426,18 +356,18 @@ draw fx c cell theme colsI rowsI = do
     Conf d -> do
       -- 紙吹雪
       D.save c
-      D.alpha c (if p > 0.8 then (1.0 - p) / 0.2 else 1.0)
+      D.alpha c (if p > confettiLook.fadeFrom then (1.0 - p) / confettiLook.fadeLen else 1.0)
       D.translate c (d.x * cell) (d.y * cell)
       D.rotate c d.rot
-      D.fillStyle c (fromMaybe "#fff" (O.lookup d.kind theme.blocks))
-      let k = abs (cos (d.rot * 1.7))
-      D.fillRect c (-cell * 0.18) (-cell * 0.09 * k - 0.5) (cell * 0.36) (cell * 0.18 * k + 1.0)
+      D.fillStyle c (fromMaybe confettiLook.color (O.lookup d.kind theme.blocks))
+      let k = abs (cos (d.rot * confettiLook.flip))
+      D.fillRect c (-cell * confettiLook.halfW) (-cell * confettiLook.halfH * k - confettiLook.offsetY) (cell * confettiLook.w) (cell * confettiLook.h * k + confettiLook.minH)
       D.restore c
     Land cells -> do
-      D.fillStyle c ("rgba(255,255,255," <> show (0.55 * (1.0 - p)) <> ")")
+      D.fillStyle c ("rgba(" <> landLook.rgb <> "," <> show (landLook.alpha * (1.0 - p)) <> ")")
       for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
     Dot d -> do
-      let sz = cell * 0.28 * (1.0 - p * 0.6)
+      let sz = cell * dotLook.size * (1.0 - p * dotLook.shrink)
       D.alpha c (1.0 - p * p)
       col <- colorOf theme d.kind
       D.fillStyle c col
@@ -445,14 +375,14 @@ draw fx c cell theme colsI rowsI = do
       D.alpha c 1.0
     Text d -> do
       let
-        px = max 12.0 (cell * 1.15 * d.size)
-        y = (rows * 0.42 - d.lift - p * 2.2) * cell
+        px = max textLook.minPx (cell * textLook.size * d.size)
+        y = (rows * textLook.y - d.lift - p * textLook.rise) * cell
         t = it.t
         -- 弾む文字：大きく出て、少し縮んでから元の大きさに落ち着く
         k =
           if not d.pop then 1.0
-          else if t < 120.0 then 1.8 - 0.95 * (t / 120.0)
-          else if t < 220.0 then 0.85 + 0.15 * ((t - 120.0) / 100.0)
+          else if t < textLook.popMs then textLook.popFrom - textLook.popDrop * (t / textLook.popMs)
+          else if t < textLook.settleMs then textLook.settleFrom + textLook.settleRise * ((t - textLook.popMs) / textLook.settleLen)
           else 1.0
         cx = cols * cell / 2.0
       -- 縁取りした文字を描くのは重いので、作り置きの絵を写す
@@ -460,7 +390,7 @@ draw fx c cell theme colsI rowsI = do
       D.save c
       D.translate c cx y
       D.scale c k k
-      D.alpha c (if p < 0.7 then 1.0 else (1.0 - p) / 0.3)
+      D.alpha c (if p < textLook.fadeFrom then 1.0 else (1.0 - p) / textLook.fadeLen)
       D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
       D.restore c
       D.alpha c 1.0
@@ -501,9 +431,9 @@ textSprite text px color = do
       D.font m (D.roundedFont px)
       tw <- D.measure m text
       let
-        lw = px * 0.22
-        w = toNumber (ceil (tw + lw + 4.0))
-        h = toNumber (ceil (px * 1.6 + lw))
+        lw = px * textOutline.width
+        w = toNumber (ceil (tw + lw + textOutline.pad))
+        h = toNumber (ceil (px * textOutline.line + lw))
       sp <- D.layer w h
       let c = sp.ctx
       D.font c (D.roundedFont px)
@@ -511,7 +441,7 @@ textSprite text px color = do
       D.textBaseline c "middle"
       D.lineJoin c "round"
       D.lineWidth c lw
-      D.strokeStyle c "#fff"
+      D.strokeStyle c textOutline.color
       D.strokeText c text (w / 2.0) (h / 2.0)
       D.fillStyle c color
       D.fillText c text (w / 2.0) (h / 2.0)
@@ -524,53 +454,11 @@ textSprite text px color = do
 -- | おじゃまを送ったときの演出。送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
 -- | 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
 -- | 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
--- | 種類を足すときは attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
-
--- | おじゃまを送る演出の種類の表（メニューの選択肢になる）
-attackStyles :: Array { id :: String, name :: String }
-attackStyles =
-  [ { id: "none", name: "なし" }
-  , { id: "text", name: "文字だけ" }
-  , { id: "orb", name: "光の玉" }
-  , { id: "comet", name: "流れ星" }
-  , { id: "beam", name: "ビーム" }
-  ]
+-- | 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
 
 -- | 同時に飛ばす数の上限（重くならないように）
 maxShots :: Int
 maxShots = 40
-
--- | 飛ぶ時間(ms)
-flyTime :: Number
-flyTime = 520.0
-
--- | 流れ星の尾の点の数
-trailLen :: Int
-trailLen = 16
-
--- | ビームの長さ(ms)：全体と、相手に届くまで
-beamMs :: { life :: Number, reach :: Number }
-beamMs = { life: 420.0, reach: 120.0 }
-
--- | 届いたあと、はじける輪が広がっている時間(ms)
-burstMs :: Number
-burstMs = 220.0
-
--- | 光の玉は段数ぶん飛ぶ：多くても max 個で、次の玉は gapMs 遅れて出る
-orbs :: { max :: Int, gapMs :: Number }
-orbs = { max: 6, gapMs: 70.0 }
-
--- | 弾が出る点と着く点の高さ（盤面の上からの割合）
-launchAt :: Number
-launchAt = 0.45
-
--- | 弧の曲がり方：距離に対する割合と、さらに上へ持ち上げる高さ(px)
-arc :: { bend :: Number, lift :: Number }
-arc = { bend: 0.25, lift: 40.0 }
-
--- | 光の玉の大きさ（尾の点の何倍か）
-headScale :: Number
-headScale = 1.8
 
 -- | 画面上の点
 type Point = { x :: Number, y :: Number }
@@ -605,7 +493,7 @@ removeParts s = traverse_ D.remove (s.parts.head <> s.parts.trail <> s.parts.rin
 
 -- | 弾の大きさ（送った段数で大きくなる）
 shotSize :: Int -> Number
-shotSize n = 7.0 + toNumber (min n maxAttackLines) * 2.2
+shotSize n = shotLook.base + toNumber (min n maxAttackLines) * shotLook.perLine
 
 -- | 部品を作る（出番まで見えないようにしておく）
 newParts :: D.Element -> String -> Number -> Effect Parts
@@ -617,7 +505,7 @@ newParts layer style size = do
       pure e
     sized r e = D.setStyle e "width" (cssPx (2.0 * r)) *> D.setStyle e "height" (cssPx (2.0 * r)) *> pure e
   -- 先に作ったものが下になるので、尾 → 玉 の順に作る
-  trail <- if style == "comet" then for (A.range 1 trailLen) \_ -> mk "dot" >>= sized size else pure []
+  trail <- if style == "comet" then for (A.range 1 trailLook.len) \_ -> mk "dot" >>= sized size else pure []
   head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * headScale))
   ring <- if style == "beam" then pure [] else A.singleton <$> mk "ring"
   beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
@@ -679,14 +567,15 @@ showShot s
         x = s.a.x + (s.b.x - s.a.x) * grow
         y = s.a.y + (s.b.y - s.a.y) * grow
       forWithIndex_ s.parts.beam \i e ->
-        if i == 0 then beamLine e s.a x y (size * 1.6) (0.45 * fade) else beamLine e s.a x y (size * 0.45) (0.95 * fade)
+        if i == 0 then beamLine e s.a x y (size * beamLines.outer.width) (beamLines.outer.alpha * fade)
+        else beamLine e s.a x y (size * beamLines.inner.width) (beamLines.inner.alpha * fade)
       pure s
   | s.t > s.life = do
       -- 届いたあと：小さくはじける輪
       let
         q = (s.t - s.life) / burstMs
-        bw = 3.0 * (1.0 - q) + 1.0
-        r = shotSize s.n * (1.0 + q * 2.5) + bw / 2.0
+        bw = burstRing.width * (1.0 - q) + burstRing.minWidth
+        r = shotSize s.n * (1.0 + q * burstRing.grow) + bw / 2.0
       traverse_ hidePart (s.parts.head <> s.parts.trail)
       for_ s.parts.ring \e -> do
         D.setStyle e "width" (cssPx (2.0 * r))
@@ -699,14 +588,14 @@ showShot s
       let
         size = shotSize s.n
         pt = bezier s.a s.mid s.b (easeOut (min 1.0 (s.t / s.life)))
-        trail = if s.style == "comet" then A.takeEnd trailLen (A.snoc s.trail pt) else []
+        trail = if s.style == "comet" then A.takeEnd trailLook.len (A.snoc s.trail pt) else []
         len = toNumber (A.length trail)
       -- 流れ星：通った跡が尾になる（新しい点ほど大きく濃い）
       forWithIndex_ s.parts.trail \i e -> case A.index trail i of
         Just q -> do
           let k = toNumber (i + 1) / len
           D.setStyle e "transform" (cssTranslate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
-          D.setStyle e "opacity" (show (k * 0.6))
+          D.setStyle e "opacity" (show (k * trailLook.alpha))
         Nothing -> hidePart e
       for_ s.parts.head \e -> do
         D.setStyle e "transform" (cssTranslate (pt.x - size * headScale) (pt.y - size * headScale))
@@ -739,7 +628,7 @@ cssTranslate x y = "translate(" <> cssPx x <> "," <> cssPx y <> ")"
 
 -- | 動きの緩急（はじめ速く、終わりゆっくり）
 easeOut :: Number -> Number
-easeOut p = 1.0 - pow (1.0 - p) 3.0
+easeOut p = 1.0 - pow (1.0 - p) easePow
 
 -- | 3点の曲線（弾の軌道）上の、割合 t の点
 bezier :: Point -> Point -> Point -> Number -> Point

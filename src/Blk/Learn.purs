@@ -31,6 +31,8 @@ import Blk.Net as N
 import Blk.Net (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
+import Blk.Data.AI (learnConfig)
+import Blk.Data.Ui (defaultFmt, formats, learnTips, maxWorkers)
 import Blk.Train as T
 
 foreign import data Worker :: Type
@@ -45,28 +47,13 @@ foreign import downloadBytes :: String -> Bytes -> Effect Unit
 foreign import copyText :: String -> Effect Boolean
 foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 
--- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
-maxWorkers :: Int
-maxWorkers = 4
-
 -- | 使える処理の数が分からないときの数
 fallbackCores :: Int
 fallbackCores = 2
 
--- | 画面から始める学習の条件：おじゃまの遅れ(ms)を手数に直すときの1手ぶんの時間と、ためしにランダムに置く割合
-learnConfig :: { moveMs :: Number, eps :: Number }
-learnConfig = { moveMs: 700.0, eps: 0.08 }
-
 -- | 学習中に重みを保存する間隔(ms)
 autoSaveMs :: Number
 autoSaveMs = 10000.0
-
--- | ファイルに書き出す形式（id は保存する値。最初の1つが初期値）
-formats :: Array { id :: String, name :: String }
-formats = [ { id: "json", name: "JSON" }, { id: "safetensors", name: "safetensors" }, { id: "base64", name: "base64" } ]
-
-defaultFmt :: String
-defaultFmt = "json"
 
 -- | v が formats にある形式ならそのまま、なければ初期値
 fmtOr :: String -> String
@@ -289,21 +276,7 @@ render = do
 lab :: St -> String -> String -> String
 lab _ k text =
   "<span class=\"llabel\">" <> text <> "</span>"
-    <> "<p class=\"ldesc\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) tips) <> "</p>"
-
--- | 詳しい説明（key と文）
-tips :: Array (Tuple String String)
-tips =
-  [ Tuple "players" $ "画面なしで高速に自己対戦して学びます。2〜" <> show maxPlayers <> "人は、同じ重みの人たちが最後の1人まで対戦します（おじゃまの決まりは本番と同じで、生き残っている相手の1人にランダムに送ります）。1人は、おじゃまなしで積み上げる練習です。盤面の大きさ・出てくるブロック・おじゃまは、今のメニューの値を使います。学習中は変えられません。"
-  , Tuple "par" $ "同時に自己対戦するワーカーの数です。多いほど速く学べますが、熱くなり電池も減ります（自動：使える処理の数−1、最大" <> show maxWorkers <> "）。学習中は変えられません。"
-  , Tuple "target" "どの重みから学習を始めるか。保存した重みを選ぶと、その重みから始めます。学習中は変えられません。"
-  , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は学習を始めるときに新しい保存枠を作ります（枠がいっぱいのときは使えません）。保存先以外の重みは変わりません。"
-  , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
-  , Tuple "online" "ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。"
-  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（学習中は変えられません）。"
-  , Tuple "save" "枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。「新しい枠」は新しく保存します。学習中は上書きできません。学習の前に保存しておくと、あとで元に戻せます。"
-  , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
-  ]
+    <> "<p class=\"ldesc\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) learnTips) <> "</p>"
 
 -- 「結果の保存先」の選択ボタン（学習中は変えられない）
 destChip :: St -> Int -> String -> String

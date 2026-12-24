@@ -1,46 +1,21 @@
--- | 入力だけを扱う：ボタン・盤面のタッチ・キーボードを「操作名」に変えて act に渡す
+-- | 入力だけを扱う：ボタン・盤面のタッチ・キーボードを「操作名」に変えて act に渡す。
+-- | くり返しの間隔・スワイプの距離・キーの表は Blk.Data.Ui にある
 module Blk.Input
   ( Controls
-  , repeats
-  , keys
   , bindControls
   ) where
 
 import Prelude
 
+import Blk.Data.Ui (holdRepeat, keys, pauseKeys, repeats, swipe)
 import Blk.Dom as D
 import Data.Array as A
 import Data.Foldable (for_, lookup)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Nullable (toMaybe)
 import Data.Number (abs)
-import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Ref as Ref
-
--- | ボタンの押しっぱなし：最初の待ち時間と、くり返しの間隔(ms)
-holdRepeat :: { delay :: Int, every :: Int }
-holdRepeat = { delay: 170, every: 55 }
-
--- | 盤面のスワイプ：1回動かすのに要る距離は1マス（最低 minStep px）。下へは、その down 倍、上へ（HOLD）は up 倍。
--- | flickMs 以内に下へ flickPx より大きくはらうと、一気に落とす
-swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
-swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
-
--- | 一時停止のキー
-pauseKeys :: Array String
-pauseKeys = [ "p", "Escape" ]
-
--- | 押しっぱなしで続けて動く操作（回転・落下・HOLD は押しっぱなしでは続かない）
-repeats :: Array String
-repeats = [ "left", "right", "down" ]
-
--- | キーボード（パソコンで確かめるとき用）
-keys :: Array (Tuple String String)
-keys =
-  [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
-  , Tuple "x" "rotate", Tuple "z" "rotateLeft", Tuple " " "drop", Tuple "c" "hold", Tuple "Shift" "hold"
-  ]
 
 -- | active：キーをゲームに使ってよいか（メニューが開いている間は使わない）
 type Controls =
