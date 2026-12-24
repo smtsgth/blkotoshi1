@@ -173,6 +173,7 @@ body:not(.watch) .pane.main { cursor: default; }
 .actions [hidden] { display: none; }
 .record { margin: 0; text-align: center; font-weight: 800; }
 .hint { margin: 0; font-size: 13px; color: var(--dim-d); text-align: center; }
+.card .hint.warn { color: var(--acc); font-weight: 800; }
 
 /* プレイヤー一覧 */
 .players { display: flex; flex-direction: column; gap: 6px; }

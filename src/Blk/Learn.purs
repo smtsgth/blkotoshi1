@@ -68,6 +68,7 @@ type St =
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
+  , fileErr :: String -- 読み込めなかったときの文。画面の上の msg は下の方を開いていると見えないので、読み込みのボタンの下にも出す
   , wasOnline :: Boolean, lastSave :: Number
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
@@ -85,7 +86,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: 2, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: "json", b64: "", saveTo: -1, dest: -2, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -287,7 +288,9 @@ slotsHtml cur s =
             <> "<div class=\"chips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">コピー</button>"
             <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">貼り付けを読み込む</button>"
         else "")
-    <> "</div></div>"
+    <> "</div>"
+    <> (if s.fileErr == "" then "" else "<p class=\"hint warn\" role=\"alert\">" <> s.fileErr <> "</p>")
+    <> "</div>"
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
   useChip on attr label =
@@ -440,6 +443,7 @@ restoreOnline = do
 -- | （online：遊びながら学習のオン・オフ、players：人数、bench：腕前の測定、initial：最初の重み、random：乱数から作り直し）
 action :: String -> TrainSettings -> Effect Unit
 action a ts = do
+  Ref.modify_ (_ { fileErr = "" }) st -- 次のボタンを押したら、読み込めなかった文は消す
   s <- Ref.read st
   case a of
     _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> unless s.running do
@@ -521,13 +525,17 @@ copyWeights = do
   ok <- copyText text
   Ref.modify_ (_ { b64 = text, msg = if ok then "base64 の文字をコピーしました（" <> show (Str.length text) <> "文字）" else "コピーできませんでした。下の欄の文字を選んでコピーしてください" }) st
 
+-- | 読み込めなかったことを、画面の上と読み込みのボタンの下に出す
+cannotRead :: String -> Effect Unit
+cannotRead text = Ref.modify_ (_ { msg = text, fileErr = text }) st
+
 -- | 欄に貼り付けた base64 の文字を読み込む
 pasteWeights :: Effect Unit
 pasteWeights = do
   typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
   case fromBase64Text typed of
     Just r -> putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
-    Nothing -> Ref.modify_ (_ { msg = "この文字は読めません（base64 の safetensors ではありません）" }) st
+    Nothing -> cannotRead "この文字は読めません（base64 の safetensors ではないか、途中で切れています）"
 
 -- | ファイルを選んで読み込む（選ぶのはあとになるので、読めたら・読めなければ、そのとき render する）
 importFile :: Effect Unit
@@ -538,7 +546,7 @@ importFile =
       putSlot name false r.w "ファイルから読み込みました"
       render
     Nothing -> do
-      Ref.modify_ (_ { msg = "このファイルは読めません（重みの形が合いません）" }) st
+      cannotRead "このファイルは読めません（重みの形が合わないか、途中で切れています）"
       render
 
 -- | 保存枠の重みを、今の重みにする

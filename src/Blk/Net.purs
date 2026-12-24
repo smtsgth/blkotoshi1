@@ -293,6 +293,7 @@ foreign import encodeSafetensors :: String -> Array Number -> Bytes
 foreign import safetensorsParts :: Bytes -> Nullable { header :: String, base :: Int }
 foreign import dtypeSize :: String -> Int
 foreign import readTensor :: Bytes -> Int -> String -> Int -> Int -> Array Number
+foreign import bytesLength :: Bytes -> Int
 foreign import bytesToText :: Bytes -> String
 foreign import toBase64 :: Bytes -> String
 foreign import fromBase64 :: String -> Nullable Bytes
@@ -405,7 +406,11 @@ fromSafetensorsBytes bytes = do
     shape <- D.field d "shape" >>= D.asArray >>= traverse (\x -> D.asNumber x <#> Int.round)
     offs <- D.field d "data_offsets" >>= D.asArray >>= traverse (\x -> D.asNumber x <#> Int.round)
     case offs of
-      [ a, b ] | shape == t.shape, dtypeSize dtype > 0, b - a == dtypeSize dtype * count t.shape -> Just (readTensor bytes base dtype a b)
+      -- データの範囲がファイルの中に収まっていることも確かめる（途中で切れたファイルを読むと、範囲の外で例外になる）
+      [ a, b ]
+        | shape == t.shape, dtypeSize dtype > 0
+        , a >= 0, a <= b, b <= bytesLength bytes - base, b - a == dtypeSize dtype * count t.shape ->
+            Just (readTensor bytes base dtype a b)
       _ -> Nothing
 
 -- | base64 の文字（中身は safetensors）から重みを読む
