@@ -21,7 +21,7 @@ import Data.Int (toNumber)
 import Data.Map as M
 import Data.Set as Set
 import Data.String as Str
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
@@ -216,18 +216,15 @@ choose env c nextK hold r = do
 decide :: Request -> Effect Result
 decide req = do
   let env = mkEnv req.cols req.rows
-  plan <- maybe' (bestMove env req.cfg req.bits req.queue req.hold) (choose env req.cfg nextOf req.hold)
+  plan <- maybe (pure Nothing) (choose env req.cfg nextOf req.hold) (bestMove env req.cfg req.bits req.queue req.hold)
   other <- case toMaybe req.alt of
-    Just alt -> maybe' (bestMove env req.cfg req.bits alt req.altHold) (choose env req.cfg (fromMaybe "" (A.index alt 1)) req.altHold)
+    Just alt -> maybe (pure Nothing) (choose env req.cfg (fromMaybe "" (A.index alt 1)) req.altHold) (bestMove env req.cfg req.bits alt req.altHold)
     Nothing -> pure Nothing
   pure case other of
     Just o | all (\p -> o.s > p.s) plan -> { plan: toNullable plan, hold: true }
     _ -> { plan: toNullable plan, hold: false }
   where
   nextOf = fromMaybe "" (A.index req.queue 1)
-  maybe' m f = case m of
-    Just v -> f v
-    Nothing -> pure Nothing
 
 -- ===== ワーカーの入口 =====
 

@@ -11,6 +11,7 @@ module Blk.Stats
   , Data
   , GameInfo
   , modes
+  , modeOf
   , modeLabel
   , recentMax
   , fmtTime
@@ -35,7 +36,7 @@ import Blk.Engine (pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap, sum)
 import Data.Int (floor, round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Number ((%))
 import Data.Number.Format (fixed, toStringWith)
@@ -45,12 +46,20 @@ import Foreign.Object as O
 -- | 一人用のモード。目標（行数・分）は targets から選ぶ（エンドレスは目標なし）
 type Mode = { id :: String, name :: String, menu :: String, unit :: String, targets :: Array Int, def :: Int, hint :: String }
 
+-- | エンドレス（目標なし）
+endless :: Mode
+endless = { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "詰まるまで続けて、得点を競います。" }
+
 modes :: Array Mode
 modes =
-  [ { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "詰まるまで続けて、得点を競います。" }
+  [ endless
   , { id: "sprint", name: "ライン", menu: "ライン消し", unit: "ライン", targets: [ 20, 40, 100 ], def: 40, hint: "決めた行数を消すまでのタイムを競います。" }
   , { id: "ultra", name: "分間", menu: "時間制限", unit: "分", targets: [ 1, 2, 3, 5 ], def: 2, hint: "決めた時間のうちに、どれだけ得点できるかを競います。" }
   ]
+
+-- | id の一人用モード（知らない id ならエンドレス）
+modeOf :: String -> Mode
+modeOf id = fromMaybe endless (A.find (\m -> m.id == id) modes)
 
 modeName :: String -> String
 modeName id = fromMaybe "" (_.name <$> A.find (\m -> m.id == id) modes)
@@ -247,10 +256,6 @@ recordSolo now { mode, target, rule, game, ms, done } d =
     , isNew
     , rec
     }
-  where
-  maybe dflt f = case _ of
-    Nothing -> dflt
-    Just x -> f x
 
 -- | 対戦の結果を記録する（人数ごと）
 recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule } -> Data -> Data

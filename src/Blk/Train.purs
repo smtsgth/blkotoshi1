@@ -18,7 +18,7 @@ import Prelude
 
 import Data.Array as A
 import Data.Foldable (foldM, foldl, sum)
-import Data.Int (floor, round, toNumber)
+import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -26,7 +26,7 @@ import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Engine (attackTable, pento, tetro)
+import Blk.Engine (attackFor, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
 
@@ -92,36 +92,6 @@ fill c s
       more <- newBag c
       fill c s { bag = s.bag <> more }
 
--- ===== 攻撃とおじゃま =====
-
--- | 消した行数と連続回数から、送る段数を出す（本番と同じ計算）
-attackOf :: Config -> Int -> Int -> Int
-attackOf c cleared combo =
-  if cleared <= 0 then 0
-  else fromMaybe 0 (A.index attackTable (min cleared 5)) + floor (c.comboRate * toNumber (combo - 1) + 1.0e-9)
-
--- 攻撃で、溜まったおじゃまを古い順に打ち消す。残りの攻撃を返す
-offsetBy :: Int -> Array Garb -> { left :: Int, incoming :: Array Garb }
-offsetBy a xs = case A.uncons xs of
-  Just { head, tail } | a > 0 ->
-    let k = min a head.n
-    in if head.n - k == 0 then offsetBy (a - k) tail else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
-  _ -> { left: a, incoming: xs }
-
--- | 溜まっているおじゃまの合計段数
-pendingOf :: Array Garb -> Int
-pendingOf = foldl (\t g -> t + g.n) 0
-
--- せり上がれるおじゃまを、古い順に8段まで取り出す
-takeReady :: Int -> Array Garb -> { n :: Int, rest :: Array Garb }
-takeReady delay xs = go 0 xs
-  where
-  go m ys = case A.uncons ys of
-    Just { head, tail } | m < 8 && head.age >= delay ->
-      let k = min (8 - m) head.n
-      in if head.n - k == 0 then go (m + k) tail else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
-    _ -> { n: m, rest: ys }
-
 -- ===== 1手 =====
 
 
@@ -137,7 +107,7 @@ move c env w s0 = do
     cur = fromMaybe "I" (A.index s.bag 0)
     nxt = fromMaybe "" (A.index s.bag 1)
     nxt2 = fromMaybe "" (A.index s.bag 2)
-    pend = pendingOf s.incoming
+    pend = totalGarbage s.incoming
     -- 置き方：そのまま置く（HOLD は変わらない）／HOLD して置く（HOLD が空なら次のブロックを置く）
     options =
       [ { kind: cur, next: nxt, hold: s.hold, used: 1 } ]
@@ -146,7 +116,7 @@ move c env w s0 = do
       ( \p ->
           let
             combo' = if p.cleared > 0 then s.combo + 1 else 0
-            atk = attackOf c p.cleared combo'
+            atk = attackFor c.comboRate p.cleared combo'
             pendAfter = max 0 (pend - atk)
             f = N.features env p.b pendAfter o.next o.hold
           in
@@ -167,8 +137,8 @@ move c env w s0 = do
     chosen <- if u < c.eps then (\i -> fromMaybe best (A.index cands i)) <$> randomInt 0 (A.length cands - 1) else pure best
     let
       combo' = if chosen.p.cleared > 0 then s.combo + 1 else 0
-      cancel = offsetBy chosen.atk s.incoming
-      ready = takeReady c.delay cancel.incoming
+      cancel = offsetGarbage chosen.atk s.incoming
+      ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
     -- 消せなかったときは、せり上がれるおじゃまがせり上がる
     rising <-
       if chosen.p.cleared == 0 && ready.n > 0 then do

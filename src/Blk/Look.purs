@@ -5,6 +5,7 @@ module Blk.Look
   , hexToSL
   , hslToHex
   , Theme
+  , sodaTheme
   , themes
   , Skin
   , Draw
@@ -108,11 +109,16 @@ type Theme =
   , pento :: O.Object String
   }
 
+-- | ソーダ（初めの色。表に無い id が保存されていたときもこれ）
+sodaTheme :: Theme
+sodaTheme =
+  mk "soda" "ソーダ" { bg: "#d6f1ff", panel: "#ffffff", board: "#f2faff", ink: "#16324f", dim: "#5b7590", acc: "#ff5d8f", btn: "#bfe6ff", garbage: "#b3c3d3" }
+    (O.fromHomogeneous { "I": "#1ec6f0", "O": "#ffc93c", "T": "#a66bff", "S": "#35d68a", "Z": "#ff5d73", "J": "#3d7bff", "L": "#ff9640" })
+
 -- | 色のテーマの表（メニューの選択肢になる）
 themes :: Array Theme
 themes =
-  [ mk "soda" "ソーダ" { bg: "#d6f1ff", panel: "#ffffff", board: "#f2faff", ink: "#16324f", dim: "#5b7590", acc: "#ff5d8f", btn: "#bfe6ff", garbage: "#b3c3d3" }
-      (O.fromHomogeneous { "I": "#1ec6f0", "O": "#ffc93c", "T": "#a66bff", "S": "#35d68a", "Z": "#ff5d73", "J": "#3d7bff", "L": "#ff9640" })
+  [ sodaTheme
   , mk "strawberry" "いちごミルク" { bg: "#ffdde8", panel: "#ffffff", board: "#fff5f8", ink: "#4a1d2e", dim: "#9a6578", acc: "#ff3d7f", btn: "#ffc4d7", garbage: "#dcbac6" }
       (O.fromHomogeneous { "I": "#ff8fb8", "O": "#ffcf5c", "T": "#cf78ff", "S": "#6fd690", "Z": "#ff5072", "J": "#8a9dff", "L": "#ffa057" })
   , mk "lemon" "レモン" { bg: "#fff1a8", panel: "#fffdf0", board: "#fffbe3", ink: "#3d3200", dim: "#857532", acc: "#ff7a00", btn: "#ffe377", garbage: "#d4ca9c" }
@@ -159,21 +165,23 @@ type Draw = D.Ctx -> Number -> Number -> Number -> String -> Effect Unit
 -- | ブロックの見た目：id・名前・1マスを描く関数
 type Skin = { id :: String, name :: String, draw :: Draw }
 
+-- | つやつや（初めの見た目。表に無い id のときもこれ）
+glossSkin :: Skin
+glossSkin = { id: "gloss", name: "つやつや", draw: gloss }
+
 -- | ブロックの見た目の表
 skins :: Array Skin
 skins =
-  [ { id: "gloss", name: "つやつや", draw: gloss }
+  [ glossSkin
   , { id: "flat", name: "フラット", draw: flat }
   , { id: "retro", name: "レトロ", draw: retro }
   , { id: "jelly", name: "ゼリー", draw: jelly }
   , { id: "glass", name: "ガラス", draw: glass }
   ]
 
--- | id から見た目を探す（なければ光沢）
+-- | id から見た目を探す（なければつやつや）
 skinById :: String -> Skin
-skinById id = fromMaybe gl (A.find (\k -> k.id == id) skins)
-  where
-  gl = { id: "gloss", name: "つやつや", draw: gloss }
+skinById id = fromMaybe glossSkin (A.find (\k -> k.id == id) skins)
 
 -- | 見た目：光沢
 gloss :: Draw

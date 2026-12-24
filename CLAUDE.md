@@ -34,12 +34,12 @@
 | `index.html` | ページの骨組み（対戦画面の上に操作説明バー `#helpBar`。メニューの「操作説明を対戦画面に出す」で有／無、保存は `blk-help`。キー表示は PC（hover:hover）のときだけ） |
 | `css/style.css` | 見た目 |
 | `js/main.js` / `js/aiworker.js` / `js/trainworker.js` | 入口（中身は PureScript）。`aiworker` は AI を別処理で考えさせ、`trainworker` はニューラルネットの学習を別処理で行う |
-| `src/Blk/Main.purs` | ゲームの進行（1手の処理・AI への指示・攻撃・順位・決着）と、起動（ボタンやキーの結びつけ、画面の高さ）。おじゃまの調整は `garbageRules` の表から作る |
-| `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト、拡大表示、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
-| `src/Blk/Menu.purs` | メニュー：テーマの反映、メニューの表示、AI の調整画面、音、おじゃまの設定（表示と値の保存。ボタンの結びつけは Main の起動で行う） |
+| `src/Blk/Main.purs` | ゲームの進行（1手の処理・毎フレーム・攻撃・順位・決着）と起動。起動は、保存した設定で `App` を作り、各画面の `bind〜` を順に呼ぶ（一時停止・HOLD のタップ・操作キーの結びつけは Main） |
+| `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト（並べ方の計算は `choosePlan`）、拡大表示とその操作、画面の高さ、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
+| `src/Blk/Menu.purs` | メニュー：テーマの反映、表示、ボタン（押したときの処理は `choices` の表）、AI の調整画面、学習・成績の画面、音、おじゃま・盤面の大きさ。画面ごとの `bind〜` を Main が呼ぶ |
 | `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
-| `src/Blk/Engine.purs` | ルール（ブロックの形・色・回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
+| `src/Blk/Engine.purs` | ルール（ブロックの形・色・回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
 | `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ（`AI.js` はその橋渡し） |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
 | `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |

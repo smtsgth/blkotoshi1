@@ -15,6 +15,12 @@ module Blk.Engine
   , clampSize
   , points
   , attackTable
+  , maxRise
+  , comboBonus
+  , attackFor
+  , offsetGarbage
+  , takeGarbage
+  , totalGarbage
   , lockDelay
   , maxResets
   , garbageMark
@@ -247,6 +253,10 @@ points = [ 0, 100, 300, 500, 800, 1200 ]
 attackTable :: Array Int
 attackTable = [ 0, 0, 1, 2, 4, 6 ]
 
+-- | 一度にせり上がる段数の上限
+maxRise :: Int
+maxRise = 8
+
 -- | 着地してから固定されるまでのミリ秒
 lockDelay :: Number
 lockDelay = 450.0
@@ -477,7 +487,7 @@ hardDrop g
 
 -- | まだせり上がっていないおじゃまの合計と、そのうちもうせり上がれる段数
 pending :: Game -> Int
-pending g = sum (map _.n g.incoming)
+pending g = totalGarbage g.incoming
 
 -- | せり上がれる時刻になったおじゃまの合計段数
 pendingReady :: Game -> Int
@@ -550,8 +560,8 @@ lock hard g0 = case place g0.board g0.piece of
         else g1
       evClear = if cleared > 0 then (if lvl > g1.level then [ LevelUp lvl ] else []) <> [ Cleared cleared ] else []
       -- 攻撃：消した行数の段数＋連続ボーナス。まず自分に溜まったおじゃまを古い順に打ち消し、残りを相手へ
-      atk0 = if cleared > 0 then at 0 attackTable (min cleared 5) + floor (g2.cfg.comboRate * toNumber (combo - 1) + 1.0e-9) else 0
-      cancel = offset atk0 g2.incoming
+      atk0 = attackFor g2.cfg.comboRate cleared combo
+      cancel = offsetGarbage atk0 g2.incoming
       g3 = g2 { incoming = cancel.incoming }
       evAtk = if cancel.left > 0 then [ Attack cancel.left ] else []
       -- 消せなかったときは、せり上がれるおじゃまをせり上げる
@@ -561,31 +571,12 @@ lock hard g0 = case place g0.board g0.piece of
     in
       { game: g5, events: [ Locked info ] <> evClear <> evAtk <> gb.events }
 
--- | 攻撃 a 段で、溜まったおじゃまを古い順に打ち消す。打ち消しきれずに残った攻撃（left）と、残ったおじゃま（incoming）を返す
-offset :: Int -> Array Garb -> { left :: Int, incoming :: Array Garb }
-offset a xs = case A.uncons xs of
-  Just { head, tail } | a > 0 ->
-    let
-      k = min a head.n
-    in
-      if head.n - k == 0 then offset (a - k) tail
-      else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
-  _ -> { left: a, incoming: xs }
-
--- | せり上がれる時刻になったおじゃまを、古い順に一度に8段まで、盤面の下から押し上げる。
+-- | せり上がれる時刻になったおじゃまを、古い順に一度に maxRise 段まで、盤面の下から押し上げる。
 -- | 各段は1か所だけ空き（位置は乱数）。押し上げて上の行が押し出されたら負け
 applyGarbage :: Game -> Step
 applyGarbage g =
   let
-    take = go 0 g.incoming
-    go m xs = case A.uncons xs of
-      Just { head, tail } | m < 8 && head.at <= g.clock ->
-        let
-          k = min (8 - m) head.n
-        in
-          if head.n - k == 0 then go (m + k) tail
-          else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
-      _ -> { n: m, rest: xs }
+    take = takeGarbage (\x -> x.at <= g.clock) g.incoming
     r = randInt g.cfg.cols g.seed
     row = fromMaybe (A.replicate g.cfg.cols garbageMark) (A.updateAt r.v "" (A.replicate g.cfg.cols garbageMark))
     n = take.n
@@ -629,6 +620,46 @@ holdPreview g =
   in
     if r.out == "" then { kind: at "" g.queue 0, rest: A.drop 1 g.queue, holds: r.holds }
     else { kind: r.out, rest: g.queue, holds: r.holds }
+
+-- ===== 攻撃とおじゃまの計算（本番と学習（Blk.Train）で同じものを使う） =====
+-- おじゃまは段数 n を持つレコードならよい（本番は時刻 at、学習は手数 age を合わせて持つ）
+
+-- | 連続消去のおじゃまのボーナス段数：切り捨て(倍率 ×（連続回数 − 1））
+comboBonus :: Number -> Int -> Int
+comboBonus rate combo = floor (rate * toNumber (combo - 1) + 1.0e-9)
+
+-- | 消した行数と連続回数から送る段数（消していなければ 0）
+attackFor :: Number -> Int -> Int -> Int
+attackFor rate cleared combo =
+  if cleared > 0 then at 0 attackTable (min cleared 5) + comboBonus rate combo else 0
+
+-- | 攻撃 a 段で、溜まったおじゃまを古い順に打ち消す。打ち消しきれずに残った攻撃（left）と、残ったおじゃま（incoming）を返す
+offsetGarbage :: forall r. Int -> Array { n :: Int | r } -> { left :: Int, incoming :: Array { n :: Int | r } }
+offsetGarbage a xs = case A.uncons xs of
+  Just { head, tail } | a > 0 ->
+    let
+      k = min a head.n
+    in
+      if head.n - k == 0 then offsetGarbage (a - k) tail
+      else { left: a - k, incoming: A.cons (head { n = head.n - k }) tail }
+  _ -> { left: a, incoming: xs }
+
+-- | せり上がれる（ready が true の）おじゃまを、古い順に maxRise 段まで取り出す。取り出した段数 n と、残り rest を返す
+takeGarbage :: forall r. ({ n :: Int | r } -> Boolean) -> Array { n :: Int | r } -> { n :: Int, rest :: Array { n :: Int | r } }
+takeGarbage ready = go 0
+  where
+  go m xs = case A.uncons xs of
+    Just { head, tail } | m < maxRise && ready head ->
+      let
+        k = min (maxRise - m) head.n
+      in
+        if head.n - k == 0 then go (m + k) tail
+        else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
+    _ -> { n: m, rest: xs }
+
+-- | 溜まっているおじゃまの合計段数
+totalGarbage :: forall r. Array { n :: Int | r } -> Int
+totalGarbage xs = sum (map _.n xs)
 
 -- | おじゃまを受け取る（遅れのぶん、せり上がれるのは後になる）
 receive :: Int -> Game -> Game

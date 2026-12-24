@@ -107,28 +107,8 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
           pure sp.img
       D.paste ctx img
   for_ game \g -> do
-    let p = g.piece
-    when (not g.over) do
-      col <- colorOf theme p.kind
-      sk <- skinFor skin p.kind
-      when ghost do
-        let gy = ghostY g
-        D.alpha ctx 0.22
-        for_ p.cells \c -> when (gy + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (gy + c.y) * cell) cell col
-        D.alpha ctx 1.0
-      for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
-    -- 受け取ったせり上がりの予告（左端の帯）
-    -- 濃い部分：もうせり上がる段数　薄い部分：遅れて待っている段数
-    let
-      all = min (pending g) rowsI
-      ready = min (pendingReady g) all
-    when (all > 0) do
-      let bw = max 3.0 (cell * 0.22)
-      D.fillStyle ctx theme.acc
-      D.alpha ctx 0.35
-      D.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
-      D.alpha ctx 1.0
-      D.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
+    unless g.over (drawPiece ctx theme skin cell ghost g)
+    drawPending ctx theme cell rowsI g
   for_ fx \f -> Fx.draw f ctx cell theme colsI rowsI
   D.restore ctx
   for_ game \g -> when g.over do
@@ -169,6 +149,34 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
         sk <- skinFor skin t
         col <- colorOf theme t
         cellImage c sk (toNumber x * cell) y0 cell col
+
+-- | 落ちているブロック（ghost なら、落ちる先も薄く出す）
+drawPiece :: D.Ctx -> Theme -> Skin -> Number -> Boolean -> Game -> Effect Unit
+drawPiece ctx theme skin cell ghost g = do
+  let p = g.piece
+  col <- colorOf theme p.kind
+  sk <- skinFor skin p.kind
+  when ghost do
+    let gy = ghostY g
+    D.alpha ctx 0.22
+    for_ p.cells \c -> when (gy + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (gy + c.y) * cell) cell col
+    D.alpha ctx 1.0
+  for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
+
+-- | 受け取ったせり上がりの予告（盤面の左端の帯）。濃い部分：もうせり上がる段数　薄い部分：遅れて待っている段数
+drawPending :: D.Ctx -> Theme -> Number -> Int -> Game -> Effect Unit
+drawPending ctx theme cell rows g = do
+  let
+    all = min (pending g) rows
+    ready = min (pendingReady g) all
+    h = toNumber rows * cell
+  when (all > 0) do
+    let bw = max 3.0 (cell * 0.22)
+    D.fillStyle ctx theme.acc
+    D.alpha ctx 0.35
+    D.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
+    D.alpha ctx 1.0
+    D.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
 
 -- | 1〜n（n が 0 以下なら空）
 upTo :: Int -> Array Int

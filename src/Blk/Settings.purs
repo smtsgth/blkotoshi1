@@ -10,9 +10,9 @@ import Blk.Dom as D
 import Blk.Stats (Rule)
 import Blk.Stats as S
 import Data.Array as A
-import Data.Foldable (all)
+import Data.Foldable (all, for_, traverse_)
 import Data.Int (floor, toNumber)
-import Data.Maybe (fromMaybe, isJust, Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Nullable (toMaybe)
 import Data.Number as N
 import Data.Number.Format (fixed, toStringWith)
@@ -94,7 +94,7 @@ loadAIs :: Effect (Array AIParams)
 loadAIs = do
   saved <- D.storeGet "ais"
   let arr = fromMaybe [] (saved >>= D.asArray)
-  pure $ map (one <<< idx arr) (upTo 0 (maxPlayers - 1))
+  pure $ map (one <<< A.index arr) (upTo 0 (maxPlayers - 1))
   where
   has raw k = isJust (D.field raw k)
   one Nothing = AC.makeConfig "normal"
@@ -116,9 +116,6 @@ loadAIs = do
         _ -> c { wPenta = maybe 0.0 (_.cfg.wPenta) match }
     in
       A.foldl fill cfg1 added
-  maybe d f = case _ of
-    Nothing -> d
-    Just x -> f x
 
 -- | 保存してあるメニューの設定を全部読む（なかった項目は初期値）
 loadSettings :: Effect Settings
@@ -157,17 +154,13 @@ loadSettings = do
     ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
   pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps: if miniFps0 == 60 then 60 else 30, help }
 
--- | id の一人用モード（知らない id ならエンドレス）
-modeOf :: String -> S.Mode
-modeOf id = fromMaybe { id: "endless", name: "エンドレス", menu: "エンドレス", unit: "", targets: [], def: 0, hint: "" } (A.find (\m -> m.id == id) S.modes)
-
 -- | モードの目標の初期値
 modeDef :: String -> Int
-modeDef = _.def <<< modeOf
+modeDef = _.def <<< S.modeOf
 
 -- | モードの目標の選択肢
 modeTargets :: String -> Array Int
-modeTargets = _.targets <<< modeOf
+modeTargets = _.targets <<< S.modeOf
 
 
 -- | いま選んでいる一人用モードの目標（エンドレスは 0）
@@ -199,10 +192,6 @@ px n = jsNum n <> "px"
 fixed2 :: Number -> String
 fixed2 = toStringWith (fixed 2)
 
--- | 配列の i 番目（なければ Nothing）
-idx :: forall a. Array a -> Int -> Maybe a
-idx = A.index
-
 -- | a〜b の整数の並び（b が小さければ空）
 upTo :: Int -> Int -> Array Int
 upTo a b = if b < a then [] else A.range a b
@@ -229,3 +218,15 @@ intOf s = floor (numOf s)
 -- | 要素自身から親へさかのぼって、セレクタに合う最初の要素を探す
 closestN :: D.Element -> String -> Effect (Maybe D.Element)
 closestN e sel = toMaybe <$> D.closest e sel
+
+-- | id の要素が押されたら action をする
+onClick :: String -> Effect Unit -> Effect Unit
+onClick id action = el id >>= \e -> D.on e "click" \_ -> action
+
+-- | id の要素の中で、data-<key> の付いたところ（ボタンなど）が押されたら、その値を渡して f をする
+onPick :: String -> String -> (String -> Effect Unit) -> Effect Unit
+onPick id key f = do
+  box <- el id
+  D.on box "click" \e -> do
+    hit <- closestN (D.target e) ("[data-" <> key <> "]")
+    for_ hit \b -> dataOf b key >>= traverse_ f

@@ -30,6 +30,7 @@ import Blk.Dom as D
 import Blk.Net as N
 import Blk.Net (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
+import Blk.Settings (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Train as T
 
 foreign import data Worker :: Type
@@ -47,10 +48,6 @@ foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 -- | 並列で学習するワーカーの数の上限（実際は、使える処理の数 − 1 で、1〜この数）
 maxWorkers :: Int
 maxWorkers = 4
-
--- | 自己対戦の人数の上限（本番の対戦と同じ4人まで）
-maxPlayers :: Int
-maxPlayers = 4
 
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
@@ -439,7 +436,6 @@ restoreOnline = do
 
 -- | 学習画面のボタン。a は data-learn の値で、「種類:値」（online:on、players:3、par:2、saveto:1、dest:-3、target:0 など）
 -- | か、決まった名前（start・stop・bench・initial・random・slot-save など）。
--- | 学習を始めるときは、結果の書き戻し先を決め、ワーカーに start を送る（遊びながらの学習は止める）。
 -- | 終わったら必ず render で画面を作り直す。
 -- | （online：遊びながら学習のオン・オフ、players：人数、bench：腕前の測定、initial：最初の重み、random：乱数から作り直し）
 action :: String -> TrainSettings -> Effect Unit
@@ -454,17 +450,7 @@ action a ts = do
       Ref.modify_ (_ { awake = on }) st
       D.storeSet "learnawake" on
       when s.running (setWake on)
-    "slot-save" -> do
-      typed <- toMaybe <$> D.byIdN "slotName" >>= maybe (pure "") D.getValue
-      now <- D.dateNow
-      cur <- N.current
-      let
-        lines = case s.bench of
-          Just b -> "・" <> fix1 b.avgLines <> "ライン"
-          Nothing -> ""
-        auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
-        name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
-      putSlot name (Str.trim typed == "") (N.copyOf cur) "今の重みを保存しました"
+    "slot-save" -> saveCurrent s
     "export:cur" -> do
       cur <- N.current
       now <- D.dateNow
@@ -477,37 +463,11 @@ action a ts = do
       let f = if v == "safetensors" || v == "base64" then v else "json"
       Ref.modify_ (_ { fmt = f }) st
       D.storeSet "learnfmt" f
-    "b64:copy" -> do
-      cur <- N.current
-      let text = toBase64 (toSafetensors "今の重み" cur)
-      ok <- copyText text
-      Ref.modify_ (_ { b64 = text, msg = if ok then "base64 の文字をコピーしました（" <> show (Str.length text) <> "文字）" else "コピーできませんでした。下の欄の文字を選んでコピーしてください" }) st
-    "b64:import" -> unless s.running do
-      typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
-      case fromBase64Text typed of
-        Just r -> putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
-        Nothing -> Ref.modify_ (_ { msg = "この文字は読めません（base64 の safetensors ではありません）" }) st
-    "import" -> unless s.running do
-      pickBytes \fname bytes -> case fromBytes bytes of
-        Just r -> do
-          let name = if Str.trim r.name /= "" then r.name else stripExt fname
-          putSlot name false r.w "ファイルから読み込みました"
-          render
-        Nothing -> do
-          Ref.modify_ (_ { msg = "このファイルは読めません（重みの形が合いません）" }) st
-          render
-    _ | Just i <- idxOf "slot-load:" a -> unless s.running do
-      for_ (A.index s.slots i) \sl -> do
-        ok <- N.replace sl.w
-        when ok do
-          Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = "この重みを使います（" <> sl.name <> "）" }) st
-          save
-    _ | Just i <- idxOf "slot-del:" a ->
-      if s.delAsk == Just i then do
-        let slots = fromMaybe s.slots (A.deleteAt i s.slots)
-        Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, saveTo = if s.saveTo == i then -1 else if s.saveTo > i then s.saveTo - 1 else s.saveTo, msg = "削除しました" }) st
-        saveSlots slots
-      else Ref.modify_ (_ { delAsk = Just i }) st
+    "b64:copy" -> copyWeights
+    "b64:import" -> unless s.running pasteWeights
+    "import" -> unless s.running importFile
+    _ | Just i <- idxOf "slot-load:" a -> unless s.running (for_ (A.index s.slots i) loadSlot)
+    _ | Just i <- idxOf "slot-del:" a -> deleteSlot s i
     _ | Just i <- idxOf "saveto:" a -> unless s.running do
       Ref.modify_ (_ { saveTo = i }) st
     _ | Just i <- idxOf "dest:" a -> unless s.running do
@@ -519,37 +479,9 @@ action a ts = do
       D.storeSet "learnpar" i
     _ | Just n <- idxOf "players:" a -> unless s.running do
       setPlayers (if n >= 1 && n <= maxPlayers then n else 2)
-    "start" -> unless s.running do
-      ws <- poolOf
-      if A.null ws then Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
-      else do
-        on <- Ref.read N.learnOn
-        cur <- targetWeights s
-        -- 結果の書き戻し先を決める（新しく保存なら、いまの学習元の重みで新しい枠を作る）
-        now <- D.dateNow
-        let
-          fresh = s.dest == -3
-          slots = if fresh then A.cons { name: "学習 " <> fmtDate now, t: now, w: N.copyOf cur } s.slots else s.slots
-          shift i = if fresh then i + 1 else i
-          outTo
-            | fresh = Just 0
-            | s.dest == -2 = map shift s.target
-            | s.dest == -1 = Nothing
-            | otherwise = Just s.dest
-        if fresh && A.length s.slots >= slotMax then Ref.modify_ (_ { msg = "保存枠がいっぱいです（" <> show slotMax <> "個）。不要な重みを削除してください" }) st
-        else do
-          Ref.write false N.learnOn
-          Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then -2 else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
-          setWake s.awake
-          for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-            postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
+    "start" -> unless s.running (startTraining s ts)
     "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
-    "bench" -> unless s.running do
-      ws <- poolOf
-      for_ (A.head ws) \w -> do
-        cur <- targetWeights s
-        postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
-        Ref.modify_ (_ { msg = "腕前を測っています…" }) st
+    "bench" -> unless s.running (runBench s ts)
     "initial" -> unless s.running do
       ok <- N.replace initial
       unless ok (N.fresh >>= void <<< N.replace)
@@ -566,3 +498,98 @@ action a ts = do
   setPlayers n = do
     Ref.modify_ (_ { players = n }) st
     D.storeSet "learnplayers" n
+
+-- | 「今の重みを保存」：名前は、打ってあればそれと日時、空なら日時と学習したゲーム数・腕前
+saveCurrent :: St -> Effect Unit
+saveCurrent s = do
+  typed <- toMaybe <$> D.byIdN "slotName" >>= maybe (pure "") D.getValue
+  now <- D.dateNow
+  cur <- N.current
+  let
+    lines = case s.bench of
+      Just b -> "・" <> fix1 b.avgLines <> "ライン"
+      Nothing -> ""
+    auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
+    name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
+  putSlot name (Str.trim typed == "") (N.copyOf cur) "今の重みを保存しました"
+
+-- | 今の重みを base64 の文字にして、欄に出してコピーする
+copyWeights :: Effect Unit
+copyWeights = do
+  cur <- N.current
+  let text = toBase64 (toSafetensors "今の重み" cur)
+  ok <- copyText text
+  Ref.modify_ (_ { b64 = text, msg = if ok then "base64 の文字をコピーしました（" <> show (Str.length text) <> "文字）" else "コピーできませんでした。下の欄の文字を選んでコピーしてください" }) st
+
+-- | 欄に貼り付けた base64 の文字を読み込む
+pasteWeights :: Effect Unit
+pasteWeights = do
+  typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
+  case fromBase64Text typed of
+    Just r -> putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
+    Nothing -> Ref.modify_ (_ { msg = "この文字は読めません（base64 の safetensors ではありません）" }) st
+
+-- | ファイルを選んで読み込む（選ぶのはあとになるので、読めたら・読めなければ、そのとき render する）
+importFile :: Effect Unit
+importFile =
+  pickBytes \fname bytes -> case fromBytes bytes of
+    Just r -> do
+      let name = if Str.trim r.name /= "" then r.name else stripExt fname
+      putSlot name false r.w "ファイルから読み込みました"
+      render
+    Nothing -> do
+      Ref.modify_ (_ { msg = "このファイルは読めません（重みの形が合いません）" }) st
+      render
+
+-- | 保存枠の重みを、今の重みにする
+loadSlot :: Slot -> Effect Unit
+loadSlot sl = do
+  ok <- N.replace sl.w
+  when ok do
+    Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = "この重みを使います（" <> sl.name <> "）" }) st
+    save
+
+-- | 保存枠の削除：押し間違えないよう、2回目で消す（選んでいた枠の番号は、ずれを直す）
+deleteSlot :: St -> Int -> Effect Unit
+deleteSlot s i =
+  if s.delAsk == Just i then do
+    let slots = fromMaybe s.slots (A.deleteAt i s.slots)
+    Ref.modify_ (_ { slots = slots, delAsk = Nothing, target = if s.target == Just i then Nothing else s.target, dest = if s.dest == i then -2 else if s.dest > i then s.dest - 1 else s.dest, saveTo = if s.saveTo == i then -1 else if s.saveTo > i then s.saveTo - 1 else s.saveTo, msg = "削除しました" }) st
+    saveSlots slots
+  else Ref.modify_ (_ { delAsk = Just i }) st
+
+-- | 画面なしの学習を始める：結果の書き戻し先を決め、ワーカーに start を送る（遊びながらの学習は止める）
+startTraining :: St -> TrainSettings -> Effect Unit
+startTraining s ts = do
+  ws <- poolOf
+  if A.null ws then Ref.modify_ (_ { msg = "このブラウザでは、画面なしの学習ができません" }) st
+  else do
+    on <- Ref.read N.learnOn
+    cur <- targetWeights s
+    -- 結果の書き戻し先を決める（新しく保存なら、いまの学習元の重みで新しい枠を作る）
+    now <- D.dateNow
+    let
+      fresh = s.dest == -3
+      slots = if fresh then A.cons { name: "学習 " <> fmtDate now, t: now, w: N.copyOf cur } s.slots else s.slots
+      shift i = if fresh then i + 1 else i
+      outTo
+        | fresh = Just 0
+        | s.dest == -2 = map shift s.target
+        | s.dest == -1 = Nothing
+        | otherwise = Just s.dest
+    if fresh && A.length s.slots >= slotMax then Ref.modify_ (_ { msg = "保存枠がいっぱいです（" <> show slotMax <> "個）。不要な重みを削除してください" }) st
+    else do
+      Ref.write false N.learnOn
+      Ref.modify_ (_ { slots = slots, target = map shift s.target, dest = if fresh then -2 else s.dest, outTo = outTo, running = true, wasOnline = on, games = 0, moves = 0, msg = "", reports = A.replicate (A.length ws) Nothing, stops = [] }) st
+      setWake s.awake
+      for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
+        postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
+
+-- | 腕前を測る（1つのワーカーに頼み、結果は onWorker の bench で受け取る）
+runBench :: St -> TrainSettings -> Effect Unit
+runBench s ts = do
+  ws <- poolOf
+  for_ (A.head ws) \w -> do
+    cur <- targetWeights s
+    postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
+    Ref.modify_ (_ { msg = "腕前を測っています…" }) st

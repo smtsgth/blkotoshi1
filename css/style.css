@@ -24,7 +24,7 @@ body {
 button { font: inherit; color: var(--ink); border: 0; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 
-/* 画面の高さ：--app-h は Main.purs（applyAppHeight）が見えている窓の高さ(px)を入れる。
+/* 画面の高さ：--app-h は Screen.purs（applyAppHeight）が見えている窓の高さ(px)を入れる。
    それまでの間と、スクリプトが動かないときは 100vh / 100dvh を使う */
 :root { --app-h: 100vh; }
 @supports (height: 100dvh) { :root { --app-h: 100dvh; } }
