@@ -43,7 +43,6 @@ export const getChecked = el => () => el.checked;
 export const setDisabled = el => b => () => { el.disabled = b; };
 export const isOpen = el => () => !!el.open;
 // アニメーションを最初からやり直すために、いまの見た目を計算させる
-export const reflow = el => () => { void el.offsetWidth; };
 // 中身が前と同じなら書き換えない（数字の欄は毎フレーム描き直すため）。書き換えたら true
 export const setHtmlCached = el => s => () => { if (el._html === s) return false; el._html = s; el.innerHTML = s; return true; };
 export const clearCache = el => () => { el._html = null; };
@@ -181,7 +180,6 @@ export const spriteImpl = (s, d) => {
   ctx.scale(img.width / s, img.height / s);
   return { img, ctx };
 };
-export const lineCapImpl = (c, s) => { c.lineCap = s; };
 // 画面に出さないキャンバス（盤面の止まっている部分を作り置きするため）。sizeCanvas と同じ画素の並びにする
 export const layerImpl = (w, h, d) => {
   const img = document.createElement('canvas');

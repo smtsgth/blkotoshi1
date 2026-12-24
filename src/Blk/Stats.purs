@@ -1,6 +1,6 @@
 -- | 成績：一人用モードの記録（モード・ルールごと）、対戦の勝敗（人数ごと）、通算、最近の結果。
 -- | モードの表（modes）と残す件数は Blk.Data.Game にある。
--- | 記録はふつうの値（Data）で、記録するたびに新しい値を返す。端末への保存は js/stats.js がする（「blk-stats」）。
+-- | 記録はふつうの値（Data）で、記録するたびに新しい値を返す。端末への保存（「blk-stats」）は Blk.Menu の saveStats がする。
 -- | 保存の形は前の版（JavaScript）と同じにしてあるので、前の記録もそのまま読める
 module Blk.Stats
   ( module Blk.Data.Game -- 一人用モードの表（Mode・modes）と recentMax
@@ -24,7 +24,6 @@ module Blk.Stats
   , soloBest
   , recordSolo
   , recordVs
-  , vsTotal
   , summary
   , html
   ) where
@@ -37,7 +36,7 @@ import Blk.Dom as D
 import Blk.Dom (fmtDate)
 import Blk.Engine (maxPlayers, pieceSetName)
 import Data.Array as A
-import Data.Foldable (foldMap, sum)
+import Data.Foldable (foldMap)
 import Data.Int (floor, round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
@@ -272,13 +271,6 @@ recordVs now { n, rank, tie, game, ms, rule } d =
       , total = addTotal game ms d.total
       , recent = addRecent now text (ruleName rule) d.recent
       }
-
-vsTotal :: Data -> { win :: Int, games :: Int }
-vsTotal d =
-  let
-    vs = O.values d.vs
-  in
-    { win: d.legacy.win + sum (map _.win vs), games: d.legacy.games + sum (map _.games vs) }
 
 -- ===== 表示 =====
 

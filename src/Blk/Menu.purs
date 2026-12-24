@@ -21,7 +21,7 @@ import Blk.AIControl as AC
 import Blk.Data.Game (comboRule, maxHold, maxNext)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( Settings, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
+  ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
   , swatchPieces, tipMs )
 import Blk.Dom as D
 import Blk.Effects as F
@@ -31,7 +31,9 @@ import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
-import Blk.Settings (GarbageRule, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick, ruleNow, targetOf, upTo)
+import Blk.Settings
+  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick
+  , pressed, ruleNow, segBtn, targetOf, upTo )
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -57,6 +59,10 @@ applyTheme app id = do
 seg :: forall a. Array a -> (a -> String) -> String
 seg xs f = A.foldMap f xs
 
+-- | 有・無の2つのボタン（data-<key> は "1"／"0"）
+yesNo :: String -> Boolean -> String
+yesNo key on = segBtn key "1" on Tx.common.yes <> segBtn key "0" (not on) Tx.common.no
+
 -- | メニューの中身を、今の設定・状態から作り直す。人数・モード・ブロックの種類・見た目・演出・音・プレイヤー欄など、
 -- | 選んでいる項目に aria-pressed="true" を付ける（ボタンは bindMenu が、この HTML の data-○○ 属性で見分ける）。
 -- | 盤面の大きさを変えてゲーム中のときは「次のゲームから」の注意書き（sizeNote）を出し、操作ボタンの表示も切り替える
@@ -80,16 +86,16 @@ renderRules app = do
   game <- inGame app
   sz <- Ref.read app.size
   el "countSeg" >>= flip D.setHtml (seg (A.range 1 E.maxPlayers) \n ->
-    "<button type=\"button\" data-count=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.count) <> "\">" <> Tx.common.people n <> "</button>")
+    segBtn "count" (show n) (n == s.count) (Tx.common.people n))
 
   -- 1人のときのモードと目標（modes の表から作る）
   el "modeField" >>= flip D.setHidden (s.count /= 1)
   el "modeSeg" >>= flip D.setHtml (seg S.modes \m ->
-    "<button type=\"button\" data-mode=\"" <> m.id <> "\" aria-pressed=\"" <> attrBool (m.id == s.mode) <> "\">" <> m.menu <> "</button>")
+    segBtn "mode" m.id (m.id == s.mode) m.menu)
   let mm = S.modeOf s.mode
   el "targetSeg" >>= flip D.setHidden (A.null mm.targets)
   el "targetSeg" >>= flip D.setHtml (seg mm.targets \t ->
-    "<button type=\"button\" data-target=\"" <> show t <> "\" aria-pressed=\"" <> attrBool (t == targetOf s s.mode) <> "\">" <> show t <> mm.unit <> "</button>")
+    segBtn "target" (show t) (t == targetOf s s.mode) (show t <> mm.unit))
   el "modeHint" >>= flip D.setText mm.hint
 
   el "colsIn" >>= flip D.setValue (show s.cols)
@@ -99,18 +105,18 @@ renderRules app = do
   el "sizeNote" >>= flip D.setHidden (not game || (s.cols == sz.cols && s.rows == sz.rows))
 
   el "pieceSeg" >>= flip D.setHtml (seg E.pieceSets \k ->
-    "<button type=\"button\" data-pieces=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.pieces) <> "\">" <> k.name <> "</button>")
+    segBtn "pieces" k.id (k.id == s.pieces) k.name)
   el "ratioBox" >>= flip D.setHidden (s.pieces /= "mix")
   el "ratioIn" >>= flip D.setValue (show s.pentoRatio)
   el "ratioOut" >>= flip D.setText (show s.pentoRatio <> "%")
   el "pcolSeg" >>= flip D.setHtml (seg [ true /\ Tx.menu.pentoOwn, false /\ Tx.menu.pentoSame ] \(v /\ name) ->
-    "<button type=\"button\" data-pcol=\"" <> attrBool v <> "\" aria-pressed=\"" <> attrBool (v == s.pentoColor) <> "\">" <> name <> "</button>")
+    segBtn "pcol" (attrBool v) (v == s.pentoColor) name)
   el "pcolField" >>= flip D.setHidden (s.pieces == "tetro")
 
   el "nextSeg" >>= flip D.setHtml (seg (upTo 0 maxNext) \n ->
-    "<button type=\"button\" data-next=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.next) <> "\">" <> show n <> "</button>")
+    segBtn "next" (show n) (n == s.next) (show n))
   el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
-    "<button type=\"button\" data-hold=\"" <> show n <> "\" aria-pressed=\"" <> attrBool (n == s.hold) <> "\">" <> (if n > 0 then show n else Tx.common.none) <> "</button>")
+    segBtn "hold" (show n) (n == s.hold) (if n > 0 then show n else Tx.common.none))
   hc <- holdCount app
   pads <- el "pads"
   D.toggleClass pads "withHold" (hc > 0)
@@ -124,11 +130,11 @@ renderPlayers app = do
     let
       human = isHumanSlot s i
       kind =
-        if i == 0 then "<div class=\"seg mini\"><button type=\"button\" data-p1=\"human\" aria-pressed=\"" <> attrBool human <> "\">" <> Tx.menu.human <> "</button><button type=\"button\" data-p1=\"ai\" aria-pressed=\"" <> attrBool (not human) <> "\">" <> Tx.menu.ai <> "</button></div>"
+        if i == 0 then "<div class=\"seg mini\">" <> segBtn "p1" "human" human Tx.menu.human <> segBtn "p1" "ai" (not human) Tx.menu.ai <> "</div>"
         else "<span class=\"fixed\">" <> Tx.menu.ai <> "</span>"
       right =
         if human then "<span class=\"you\">" <> Tx.menu.youPlay <> "</span>"
-        else "<button type=\"button\" class=\"tune\" data-tune=\"" <> show i <> "\"><span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small></button>"
+        else button (attr "class" "tune" <> attr "data-tune" (show i)) ("<span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small>")
     pure ("<div class=\"prow\"><b class=\"pn\">" <> Tx.common.player i <> "</b>" <> kind <> right <> "</div>")
   el "playerList" >>= flip D.setHtml (Str.joinWith "" rows)
 
@@ -138,32 +144,35 @@ renderLooks app = do
   s <- Ref.read app.set
   th <- Ref.read app.theme
   el "themeSeg" >>= flip D.setHtml (seg Look.themes \t ->
-    "\n    <button type=\"button\" class=\"swatch\" data-theme-id=\"" <> t.id <> "\" aria-pressed=\"" <> attrBool (t.id == s.theme) <> "\" style=\"--sw-bg:" <> t.bg <> ";--sw-acc:" <> t.acc <> "\">\n"
-      <> "      <span class=\"dots\">" <> seg swatchPieces (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
-      <> "      <span>" <> t.name <> "</span>\n    </button>")
+    "\n    " <> button (attr "class" "swatch" <> attr "data-theme-id" t.id <> pressed (t.id == s.theme) <> attr "style" ("--sw-bg:" <> t.bg <> ";--sw-acc:" <> t.acc))
+      ( "\n      <span class=\"dots\">" <> seg swatchPieces (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
+          <> "      <span>" <> t.name <> "</span>\n    " ))
 
   el "bgSeg" >>= flip D.setHtml (seg Look.backgrounds \k ->
-    "\n    <button type=\"button\" class=\"swatch bgsw\" data-bg=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.bg) <> "\" style=\"--sw-acc:" <> th.acc <> "\">\n"
-      <> "      <span class=\"bgprev\" data-bgprev=\"" <> k.id <> "\"></span><span>" <> k.name <> "</span>\n    </button>")
+    "\n    " <> button (attr "class" "swatch bgsw" <> attr "data-bg" k.id <> pressed (k.id == s.bg) <> attr "style" ("--sw-acc:" <> th.acc))
+      ("\n      <span class=\"bgprev\" data-bgprev=\"" <> k.id <> "\"></span><span>" <> k.name <> "</span>\n    "))
   D.queryAll "[data-bgprev]" >>= traverse_ \e -> do
     id <- fromMaybe "" <<< toMaybe <$> D.getData e "bgprev"
     void (Look.applyBackground id e bgPreviewScale)
 
-  el "skinSeg" >>= flip D.setHtml (seg Look.skins \k ->
-    "\n    <button type=\"button\" class=\"skin\" data-skin=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.skin) <> "\">\n"
-      <> "      <canvas data-sample=\"" <> k.id <> "\"></canvas><span>" <> k.name <> "</span>\n    </button>")
-  D.queryAll "[data-sample]" >>= traverse_ \cv -> do
-    id <- fromMaybe "" <<< toMaybe <$> D.getData cv "sample"
-    R.drawSample (D.toCanvas cv) (Look.skinById id) th
+  -- ブロックの見た目：ボタンを作ってから、中の canvas（data-<key>）に見本を描く
+  let
+    samples key draw1 = D.queryAll ("[data-" <> key <> "]") >>= traverse_ \cv -> do
+      id <- fromMaybe "" <<< toMaybe <$> D.getData cv key
+      draw1 (D.toCanvas cv) (Look.skinById id) th
+  el "skinSeg" >>= flip D.setHtml (seg Look.skins \k -> skinBtn "skin" "sample" k (k.id == s.skin))
+  samples "sample" R.drawSample
 
   -- 5マスの見た目（5マスが出るルールのときだけ表示）
-  el "skin5Seg" >>= flip D.setHtml (seg Look.skins \k ->
-    "\n    <button type=\"button\" class=\"skin\" data-skin5=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.skin5) <> "\">\n"
-      <> "      <canvas data-sample5=\"" <> k.id <> "\"></canvas><span>" <> k.name <> "</span>\n    </button>")
-  D.queryAll "[data-sample5]" >>= traverse_ \cv -> do
-    id <- fromMaybe "" <<< toMaybe <$> D.getData cv "sample5"
-    R.drawSample5 (D.toCanvas cv) (Look.skinById id) th
+  el "skin5Seg" >>= flip D.setHtml (seg Look.skins \k -> skinBtn "skin5" "sample5" k (k.id == s.skin5))
+  samples "sample5" R.drawSample5
   el "skin5Field" >>= flip D.setHidden (s.pieces == "tetro")
+
+-- | ブロックの見た目のボタン（中の canvas に、data-<sample> を付けて、あとで見本を描く）
+skinBtn :: String -> String -> Look.Skin -> Boolean -> String
+skinBtn key sample k on =
+  "\n    " <> button (attr "class" "skin" <> attr ("data-" <> key) k.id <> pressed on)
+    ("\n      <canvas data-" <> sample <> "=\"" <> k.id <> "\"></canvas><span>" <> k.name <> "</span>\n    ")
 
 -- | 切り替え：ゆれの強さ、操作説明、小さい盤面のfps、計測表示、おじゃまを送る演出、盤面の演出
 renderSwitches :: App -> Effect Unit
@@ -171,19 +180,17 @@ renderSwitches app = do
   s <- Ref.read app.set
   o <- Ref.read app.fxo
   el "atkShakeSeg" >>= flip D.setHtml (seg F.attackShake \k ->
-    "<button type=\"button\" data-atk-shake=\"" <> jsNum k.v <> "\" aria-pressed=\"" <> attrBool (k.v == o.atkShake) <> "\">" <> k.name <> "</button>")
+    segBtn "atk-shake" (jsNum k.v) (k.v == o.atkShake) k.name)
 
   pf <- Perf.shown
-  el "helpSeg" >>= flip D.setHtml ("<button type=\"button\" data-help=\"1\" aria-pressed=\"" <> attrBool s.help <> "\">" <> Tx.common.yes <> "</button><button type=\"button\" data-help=\"0\" aria-pressed=\"" <> attrBool (not s.help) <> "\">" <> Tx.common.no <> "</button>")
-  el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> Tx.menu.fps f <> "</button>") miniFpsChoices)
-  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">" <> Tx.common.yes <> "</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">" <> Tx.common.no <> "</button></div>")
+  el "helpSeg" >>= flip D.setHtml (yesNo "help" s.help)
+  el "miniFpsSeg" >>= flip D.setHtml (seg miniFpsChoices \f -> segBtn "minifps" (show f) (f == s.miniFps) (Tx.menu.fps f))
+  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\">" <> yesNo "perf" pf <> "</div>")
 
-  el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k ->
-    "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")
+  el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k -> chipBtn "atk" k.id (k.id == s.attackFx) k.name)
 
-  el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x ->
-    "<button type=\"button\" class=\"chip\" data-fx=\"" <> x.key <> "\" aria-pressed=\"" <> attrBool (F.getOpt x.key o) <> "\">" <> x.label <> "</button>")
-    <> "<button type=\"button\" class=\"chip all\" data-fx=\"*\">" <> (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn) <> "</button>")
+  el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
+    <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
@@ -370,9 +377,8 @@ renderPresets app = do
   e <- Ref.read app.editing
   c <- aiCfg app e
   let cur = AC.presetOf c
-  el "presetSeg" >>= flip D.setHtml (seg AC.presets (\p ->
-    "<button type=\"button\" data-preset=\"" <> p.id <> "\" aria-pressed=\"" <> attrBool (Just p.id == cur) <> "\">" <> p.name <> "</button>")
-    <> "<button type=\"button\" disabled aria-pressed=\"" <> attrBool (isNothing cur) <> "\">" <> Tx.common.custom <> "</button>")
+  el "presetSeg" >>= flip D.setHtml (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) p.name)
+    <> button (disabledIf true <> pressed (isNothing cur)) Tx.common.custom)
 
 -- | AI 調整画面を、AIControl.params の表から作る（表に1行足すだけでスライダーやスイッチが増える）。
 -- | 見出し（group）が変わるところに小見出しを入れる
@@ -539,21 +545,26 @@ bindStats app = do
 saveSound :: App -> Effect Unit
 saveSound app = Ref.read app.snd >>= D.storeSet "sound"
 
+-- | 音のスライダー（音量とやわらかさ）：入力欄の id、数字の欄の id、音の設定の読み書き
+volumes :: Array { id :: String, out :: String, get :: SoundSet -> Number, set :: Number -> SoundSet -> SoundSet }
+volumes =
+  [ { id: "bgmVol", out: "bgmOut", get: _.bgm, set: \v s -> s { bgm = v } }
+  , { id: "sfxVol", out: "sfxOut", get: _.sfx, set: \v s -> s { sfx = v } }
+  , { id: "softVol", out: "softOut", get: _.soft, set: \v s -> s { soft = v } }
+  ]
+
 -- | 音の設定（BGM・効果音の音色・音量・やわらかさ）を画面に反映する
 renderSound :: App -> Effect Unit
 renderSound app = do
   s <- Ref.read app.snd
   el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: Tx.common.off } ]) \k ->
-    "<button type=\"button\" class=\"chip\" data-track=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.track) <> "\">" <> k.name <> "</button>")
+    chipBtn "track" k.id (k.id == s.track) k.name)
   el "instSeg" >>= flip D.setHtml (seg Snd.instruments \k ->
-    "<button type=\"button\" class=\"chip\" data-inst=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.inst) <> "\">" <> k.name <> "</button>")
-  let pct x = show (floor (x * 100.0 + 0.5))
-  el "bgmVol" >>= flip D.setValue (pct s.bgm)
-  el "sfxVol" >>= flip D.setValue (pct s.sfx)
-  el "softVol" >>= flip D.setValue (pct s.soft)
-  el "softOut" >>= \e -> el "softVol" >>= D.getValue >>= D.setText e
-  el "bgmOut" >>= \e -> el "bgmVol" >>= D.getValue >>= D.setText e
-  el "sfxOut" >>= \e -> el "sfxVol" >>= D.getValue >>= D.setText e
+    chipBtn "inst" k.id (k.id == s.inst) k.name)
+  for_ volumes \r -> do
+    input <- el r.id
+    D.setValue input (show (floor (r.get s * 100.0 + 0.5)))
+    D.getValue input >>= \v -> el r.out >>= flip D.setText v
 
 -- | 音を使えるようにしてから鳴らす（ボタンを押したその場で音が出るように）
 withSound :: App -> Effect Unit -> Effect Unit
@@ -572,7 +583,7 @@ bindSound app = do
     pure ok
   el "sfxSummary" >>= flip D.setText (Tx.menu.sfxTitle (A.length Snd.sfxList))
   sfxGrid <- el "sfxGrid"
-  D.setHtml sfxGrid (seg Snd.sfxList \x -> "<button type=\"button\" class=\"chip\" data-sfx=\"" <> x.id <> "\">" <> x.name <> "</button>")
+  D.setHtml sfxGrid (seg Snd.sfxList \x -> button (attr "class" "chip" <> attr "data-sfx" x.id) x.name)
   onPick "sfxGrid" "sfx" \id -> withSound app (Snd.play app.sound id true 0)
   onPick "bgmSeg" "track" \id -> do
     Ref.modify_ (_ { track = id }) app.snd
@@ -584,13 +595,12 @@ bindSound app = do
     saveSound app
     renderSound app
     withSound app (for_ previewSounds.inst \x -> Snd.play app.sound x true 0) -- 試しに鳴らす
-  for_ [ "bgmVol" /\ "bgm", "sfxVol" /\ "sfx", "softVol" /\ "soft" ] \(id /\ k) -> do
-    input <- el id
+  for_ volumes \r -> do
+    input <- el r.id
     D.on input "input" \_ -> do
       raw <- D.getValue input
-      let v = numOf raw / 100.0
-      Ref.modify_ (\s -> if k == "bgm" then s { bgm = v } else if k == "sfx" then s { sfx = v } else s { soft = v }) app.snd
-      el (k <> "Out") >>= flip D.setText raw
+      Ref.modify_ (r.set (numOf raw / 100.0)) app.snd
+      el r.out >>= flip D.setText raw
       Snd.applyVolume app.sound
       saveSound app
   -- やわらかさ・効果音の音量を決めたら、試しに鳴らす
@@ -610,16 +620,15 @@ bindSound app = do
 -- | スライダーと −／＋ボタンの HTML（表から作る）
 garbageHtml :: GarbageRule -> String
 garbageHtml r =
-  "<div class=\"vol\"><span><button type=\"button\" class=\"vlabel\" data-tip=\"" <> r.key <> "\">" <> r.label <> "</button><output id=\"" <> r.id <> "Out\"></output>"
-    <> "<button type=\"button\" class=\"rst\" data-reset=\"" <> r.key <> "\">" <> Tx.menu.reset <> "</button></span>"
+  "<div class=\"vol\"><span>" <> button (attr "class" "vlabel" <> attr "data-tip" r.key) r.label <> "<output id=\"" <> r.id <> "Out\"></output>"
+    <> button (attr "class" "rst" <> attr "data-reset" r.key) Tx.menu.reset <> "</span>"
     <> "<div class=\"tip\" id=\"" <> r.id <> "Tip\" hidden>" <> r.desc <> "</div>"
     <> "<div class=\"sl\">" <> btn (-r.fine) Tx.menu.minus Tx.menu.decrease
     <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
     <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
     <> btn r.fine Tx.menu.plus Tx.menu.increase <> "</div></div>"
   where
-  btn d sym word = "<button type=\"button\" data-adj=\"" <> r.key <> "\" data-d=\"" <> jsNum d
-    <> "\" aria-label=\"" <> r.fineName <> word <> "\">" <> sym <> "</button>"
+  btn d sym word = button (attr "data-adj" r.key <> attr "data-d" (jsNum d) <> attr "aria-label" (r.fineName <> word)) sym
 
 -- | おじゃま設定のスライダーと数字を、今の設定の値に合わせる。連続の倍率の説明には、今の値での例（2連続 +○…）を出す
 renderGarbage :: App -> Effect Unit

@@ -148,10 +148,6 @@ pick d xs = do
 upTo :: Int -> Array Int
 upTo n = if n <= 0 then [] else A.range 1 n
 
--- | 0〜1 の乱数
-rnd :: Effect Number
-rnd = random
-
 -- | ブロックを置いたとき
 onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
@@ -177,27 +173,27 @@ onLock fx info = do
         forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
           for_ (upTo tier.dots) \_ -> do
             t <- if rainbow then pick "I" tetro else pure kind
-            a <- rnd
-            b <- rnd
-            c <- rnd
+            a <- random
+            b <- random
+            c <- random
             push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
       for_ (upTo tier.stars) \_ -> do
-        a <- rnd
-        b <- rnd
-        c <- rnd
-        d <- rnd
-        e <- rnd
+        a <- random
+        b <- random
+        c <- random
+        d <- random
+        e <- random
         push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
       for_ (upTo tier.confetti) \_ -> do
         t <- pick "I" tetro
-        a <- rnd
-        b <- rnd
-        c <- rnd
-        d <- rnd
-        e <- rnd
-        f <- rnd
-        g <- rnd
-        h <- rnd
+        a <- random
+        b <- random
+        c <- random
+        d <- random
+        e <- random
+        f <- random
+        g <- random
+        h <- random
         push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -confettiMove.drop - b * confettiMove.dropVar, vx: (c - 0.5) * confettiMove.vx, vy: confettiMove.vy + d * confettiMove.vyVar, rot: e * confettiMove.rot, vr: (f - 0.5) * confettiMove.spin, phase: g * confettiMove.phase }))
     -- 消した行数と連続回数は、盤面の外（横）に出す
     when o.text do
@@ -282,8 +278,8 @@ offset fx cell = do
   if not o.shake || s.shakeT <= 0.0 then pure { x: 0.0, y: 0.0 }
   else do
     let m = s.shakeMag * cell * min 1.0 (s.shakeT / shakeMs.base)
-    a <- rnd
-    b <- rnd
+    a <- random
+    b <- random
     pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
 
 -- | 描く

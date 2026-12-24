@@ -65,7 +65,6 @@ foreign import stateImpl :: EffectFn1 Ctx String
 foreign import nowImpl :: EffectFn1 Ctx Number
 foreign import resumeImpl :: EffectFn1 Ctx Unit
 foreign import suspendImpl :: EffectFn1 Ctx Unit
-foreign import sampleRate :: Ctx -> Number
 foreign import destination :: Ctx -> Node
 foreign import compressorImpl :: EffectFn1 Ctx Node
 foreign import gainImpl :: EffectFn1 Ctx Node
@@ -183,7 +182,7 @@ type Bus = { node :: Node, sfx :: Boolean }
 
 -- | 音の配線の全体：本線・残響・効果音とBGMそれぞれの通り道と残響への送り・ノイズの素
 type Graph =
-  { ac :: Ctx, out :: Node, verb :: Node, sfxBus :: Bus, sfxSend :: Node, bgmBus :: Bus, bgmSend :: Node, noiseBuf :: Buffer }
+  { ac :: Ctx, out :: Node, verb :: Node, sfxBus :: Bus, sfxSend :: Node, bgmBus :: Bus, noiseBuf :: Buffer }
 
 -- ===== 音の部品 =====
 
@@ -352,7 +351,7 @@ unlock s = do
           sb <- bus ac out verb reverbSend.sfx
           bb <- bus ac out verb reverbSend.bgm
           noiseBuf <- newNoise ac
-          let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, bgmSend: bb.send, noiseBuf }
+          let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, noiseBuf }
           Ref.write (Just g) s.graph
           applyVolume s
           pure (Just g)

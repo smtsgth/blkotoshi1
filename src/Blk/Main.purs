@@ -34,7 +34,7 @@ import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -187,9 +187,8 @@ frameCount = unsafePerformEffect (Ref.new 0)
 -- |  ⑤脱落した人に順位をつける（rankOut） ⑥盤面を描く（変わったところだけ） ⑦終わりか、次のフレームを予約するか（nextFrame）
 loop :: App -> Number -> Effect Unit
 loop app now = do
-  running <- Ref.read app.running
-  paused <- Ref.read app.paused
-  when (running && not paused) do
+  live <- playing app
+  when live do
     t0f <- D.perfNow
     last <- Ref.read app.last
     let dt = min maxFrameMs (now - last)
@@ -270,9 +269,8 @@ nextFrame app ps = do
       if (n == 1 && meOver) || (n > 1 && A.length left <= 1) || (n > 1 && maybe false (\q -> q.p.human && isJust q.r) me) then finish app false
       else D.raf (loop app)
 
--- | 自動せり上がり。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ rows 段を送る。
--- | rows は rushRampMs ごとに1段ずつ増える。rushStart が 0 のときは何もしない。最初の1回だけ「おじゃまタイム！」を出す
--- | 長引いた対戦の決着用：一定時間後、全員の下から定期的にせり上がる。段数はだんだん増える
+-- | 自動せり上がり（長引いた対戦の決着用）。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ
+-- | rows 段を送る。rows は rushRampMs ごとに1段ずつ増える。最初の1回だけ「おじゃまタイム！」を出す。rushStart が 0 なら何もしない
 rush :: App -> Number -> Effect Unit
 rush app dt = do
   set <- Ref.read app.set
@@ -382,16 +380,17 @@ showResultStats app p solo res = do
   let
     mode = maybe "vs" _.mode m
     isNew = maybe false _.isNew res
+    info = gameInfo g
     row k v hot = "<div class=\"srow" <> (if hot then " hot" else "") <> "\"><span>" <> k <> "</span><b>" <> v <> "</b></div>"
     rows =
       (if solo && mode == "sprint" then [ row Tx.common.time (S.fmtTime pt 2) isNew ] else [])
-        <> [ row Tx.common.score (S.num g.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num g.lines) false ]
+        <> [ row Tx.common.score (S.num info.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num info.lines) false ]
         <> (if not solo || mode == "endless" then [ row Tx.result.elapsed (S.fmtTime pt 1) false ] else [])
-        <> [ row Tx.common.placed (S.num g.placed <> "<small>" <> Tx.result.perSecond (fixed2 (toNumber g.placed / max 1.0 (pt / 1000.0))) <> "</small>") false
-           , row Tx.common.quads (Tx.common.times (show (fromMaybe 0 (A.index g.clearCounts E.tetrisLines)))) false
+        <> [ row Tx.common.placed (S.num info.placed <> "<small>" <> Tx.result.perSecond (fixed2 (toNumber info.placed / max 1.0 (pt / 1000.0))) <> "</small>") false
+           , row Tx.common.quads (Tx.common.times (show info.quads)) false
            ]
-        <> (if g.cfg.pieces /= "tetro" then [ row Tx.common.pentas (Tx.common.times (show (fromMaybe 0 (A.index g.clearCounts E.pentaLines)))) false ] else [])
-        <> [ row Tx.common.maxCombo (Tx.common.chain g.maxCombo) false ]
+        <> (if g.cfg.pieces /= "tetro" then [ row Tx.common.pentas (Tx.common.times (show info.pentas)) false ] else [])
+        <> [ row Tx.common.maxCombo (Tx.common.chain info.maxCombo) false ]
         <> case res of
           Just r -> [ row Tx.common.best (maybe Tx.common.dash (\b -> if mode == "sprint" then S.fmtTime b 2 else Tx.common.points (S.num (floor (b + 0.5)))) r.best) false ]
           Nothing -> []
@@ -416,9 +415,8 @@ showRanking app = do
 -- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、メニューを出す
 pause :: App -> Effect Unit
 pause app = do
-  running <- Ref.read app.running
-  paused <- Ref.read app.paused
-  when (running && not paused) do
+  live <- playing app
+  when live do
     Ref.write true app.paused
     sfx app "pause"
     showOverlay app "pause" Tx.menu.pauseTitle Tx.menu.pauseNote
@@ -438,12 +436,11 @@ resume app = do
 -- | 人の操作。slot は HOLD の枠（E.anySlot なら空いている枠か先頭）
 act :: App -> String -> Int -> Effect Unit
 act app a slot = do
-  running <- Ref.read app.running
-  paused <- Ref.read app.paused
+  live <- playing app
   ps <- Ref.read app.players
   for_ (A.head ps) \me -> do
     g <- Ref.read me.game
-    when (running && not paused && me.human && not g.over) do
+    when (live && me.human && not g.over) do
       case a of
         "left" -> tryStep me (E.move (-1)) >>= flip when (sfx app "move")
         "right" -> tryStep me (E.move 1) >>= flip when (sfx app "move")

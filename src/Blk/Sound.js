@@ -7,7 +7,6 @@ export const stateImpl = ac => ac.state;
 export const nowImpl = ac => ac.currentTime;
 export const resumeImpl = ac => { ac.resume(); };
 export const suspendImpl = ac => { ac.suspend(); };
-export const sampleRate = ac => ac.sampleRate;
 export const destination = ac => ac.destination;
 export const compressorImpl = ac => ac.createDynamicsCompressor();
 export const gainImpl = ac => ac.createGain();

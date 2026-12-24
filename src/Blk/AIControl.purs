@@ -8,6 +8,7 @@ module Blk.AIControl
   , makeConfig
   , presetOf
   , presetName
+  , sameParam
   , Handle
   , Ctl
   , CtlState

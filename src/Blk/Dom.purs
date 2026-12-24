@@ -6,7 +6,7 @@ import Prelude
 
 import Blk.Data.Look (fontFamily)
 import Data.Maybe (Maybe(..), isJust)
-import Data.Nullable (Nullable, toMaybe, toNullable)
+import Data.Nullable (Nullable, toMaybe)
 import Data.Number (isFinite)
 import Foreign (Foreign, isArray, isNull, typeOf, unsafeFromForeign)
 import Foreign.Object as O
@@ -69,7 +69,6 @@ foreign import setValue :: Element -> String -> Effect Unit
 foreign import getChecked :: Element -> Effect Boolean
 foreign import setDisabled :: Element -> Boolean -> Effect Unit
 foreign import isOpen :: Element -> Effect Boolean
-foreign import reflow :: Element -> Effect Unit
 foreign import setHtmlCached :: Element -> String -> Effect Boolean
 foreign import clearCache :: Element -> Effect Unit
 foreign import toCanvas :: Element -> Canvas
@@ -167,9 +166,6 @@ mergeTyped def saved = case saved >>= asObject of
     _ -> d
   sameType v d = typeOf v == typeOf d && (typeOf v /= "number" || isJust (asNumber v))
 
--- | 保存してあった値をそのまま渡す（受け取る側が、足りない項目を補う前提）
-fromJson :: forall a. Maybe Json -> Nullable a
-fromJson = unsafeCoerce <<< toNullable
 
 foreign import fmtDate :: Number -> String
 
@@ -383,11 +379,6 @@ sprite = runEffectFn2 spriteImpl
 roundedFont :: Number -> String
 roundedFont px = "800 " <> show px <> "px " <> fontFamily
 
-foreign import lineCapImpl :: EffectFn2 Ctx String Unit
-
--- | 線の端の形にする
-lineCap :: Ctx -> String -> Effect Unit
-lineCap = runEffectFn2 lineCapImpl
 
 
 foreign import layerImpl :: EffectFn3 Number Number Number { img :: Image, ctx :: Ctx }

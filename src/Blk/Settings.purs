@@ -4,7 +4,7 @@ module Blk.Settings where
 
 import Prelude
 
-import Blk.AIControl (AIParams, ParamKind(..))
+import Blk.AIControl (AIParams)
 import Blk.AIControl as AC
 import Blk.Data.Game (GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule)
 import Blk.Data.Text as Tx
@@ -85,10 +85,7 @@ loadAIs = do
         _ -> cfg0
       -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
       added = A.filter (not <<< has raw) [ "wTetris", "wPenta" ]
-      same p a b = case p.kind of
-        Slider s -> s.get a == s.get b
-        Toggle t -> t.get a == t.get b
-      match = A.find (\pr -> all (\p -> A.elem p.key added || same p pr.cfg cfg1) AC.params) AC.presets
+      match = A.find (\pr -> all (\p -> A.elem p.key added || AC.sameParam pr.cfg cfg1 p) AC.params) AC.presets
       fill c k = case k of
         "wTetris" -> c { wTetris = maybe 0.0 (_.cfg.wTetris) match }
         _ -> c { wPenta = maybe 0.0 (_.cfg.wPenta) match }
@@ -179,6 +176,31 @@ upTo a b = if b < a then [] else A.range a b
 attrBool :: Boolean -> String
 attrBool b = if b then "true" else "false"
 
+-- ===== ボタンの HTML（メニューと学習の画面） =====
+
+-- | <button type="button">。attrs は attr などで作った属性を並べたもの、inner は中身
+button :: String -> String -> String
+button attrs inner = "<button type=\"button\"" <> attrs <> ">" <> inner <> "</button>"
+
+-- | 属性1つ（前に空白を付けて、値を引用符で囲む）
+attr :: String -> String -> String
+attr name v = " " <> name <> "=\"" <> v <> "\""
+
+-- | 選ぶボタンの、選んでいるかどうか
+pressed :: Boolean -> String
+pressed on = attr "aria-pressed" (attrBool on)
+
+-- | d のときは押せなくする
+disabledIf :: Boolean -> String
+disabledIf d = if d then " disabled" else ""
+
+-- | 選ぶボタン：data-<key> に値 v を持たせ、選んでいれば aria-pressed="true"
+segBtn :: String -> String -> Boolean -> String -> String
+segBtn key v on label = button (attr ("data-" <> key) v <> pressed on) label
+
+-- | 同じく、丸い形（class="chip"）のもの
+chipBtn :: String -> String -> Boolean -> String -> String
+chipBtn key v on label = button (attr "class" "chip" <> attr ("data-" <> key) v <> pressed on) label
 
 -- | ボタンの data-○○ を読む（無ければ Nothing）
 dataOf :: D.Element -> String -> Effect (Maybe String)

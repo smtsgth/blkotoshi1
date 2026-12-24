@@ -47,7 +47,7 @@
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
 | `src/Blk/Train.purs`（＋`Train.js`） | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。`Train.js` はワーカーの橋渡し（`tools/` の Node からも読むので、`MessageChannel` は使うときに作る） |
 | `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
-| `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
+| `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）など） |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作。`AIControl.js` はワーカーの橋渡し |
 | `src/Blk/Stats.purs` | 成績の記録・表示（保存は `blk-stats`。モードの表は `Data/Game`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |

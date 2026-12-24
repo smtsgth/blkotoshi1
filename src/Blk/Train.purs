@@ -17,7 +17,7 @@ module Blk.Train
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (foldM, foldl, sum)
+import Data.Foldable (foldM, foldl, for_, sum)
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Tuple (Tuple(..))
@@ -82,13 +82,11 @@ fill c s
 
 -- ===== 1手 =====
 
-
--- | 1手：置き場所を選んで、前の盤面の価値を学習する。戻り値は（自分、相手に送る段数、学習した誤差の大きさ）
 -- | 1手：①今のブロック（と、HOLD できるなら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
--- | 置ける場所がなければ負け：前の盤面の目標を deathValue にして学習する
-move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int, err :: Number }
+-- | 置ける場所がなければ負け：前の盤面の目標を deathValue にして学習する。戻り値は自分の次の状態と、相手に送る段数
+move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
 move c env w s0 = do
   s <- fill c s0
   let
@@ -114,12 +112,12 @@ move c env w s0 = do
     cands = A.concatMap candsOf options
   if A.null cands then do
     -- 置ける場所がない：前の盤面は負けにつながった
-    e <- learnPrev s N.deathValue
-    pure { me: s { alive = false }, send: 0, err: e }
+    learnPrev s N.deathValue
+    pure { me: s { alive = false }, send: 0 }
   else do
     let
       best = foldl (\b x -> if x.q > b.q then x else b) (fromMaybe (unsafeHead cands) (A.head cands)) cands
-    e <- learnPrev s best.q
+    learnPrev s best.q
     -- ときどきランダムに置く（いろいろな盤面を経験するため）
     u <- random
     chosen <- if u < c.eps then (\i -> fromMaybe best (A.index cands i)) <$> randomInt 0 (A.length cands - 1) else pure best
@@ -140,20 +138,17 @@ move c env w s0 = do
     case rising of
       Tuple _ Nothing -> do
         -- せり上がりで積み上がりきった
-        e2 <- learnPrev base N.deathValue
-        pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left, err: e + e2 }
-      Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left, err: e }
+        learnPrev base N.deathValue
+        pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left }
+      Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left }
   where
   unsafeHead xs = case A.head xs of
     Just x -> x
     Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0, o: { kind: "I", next: "", hold: "", used: 1 } }
-  learnPrev s target = case s.prev of
-    Just pf -> abs' <$> N.learn w pf target c.lr
-    Nothing -> pure 0.0
-  abs' x = if x < 0.0 then -x else x
+  learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
-type GameStat = { moves :: Int, lines :: Int, winner :: Int, err :: Number }
+type GameStat = { moves :: Int, lines :: Int, winner :: Int }
 
 -- | 1ゲーム遊んで学習する。winner：勝った人の番号（1〜）、0は引き分け（手数の上限）か1人用
 -- | 全員が同じ重みで、順番に1手ずつ打つ。おじゃまは生き残っている相手の1人にランダムに送る
@@ -163,19 +158,19 @@ playGame c0 w = do
   let
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players
-    stat sides winner err n = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner, err: err / toNumber (max 1 n) }
+    stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、決まった手数ごとにおじゃまを降らせる（n：いまの手の前までの手数）
     rain sides = case A.index sides 0 of
       Just me | c.selfGarbage > 0 && (me.moves `mod` c.selfGarbage) == 0 && me.moves > 0 ->
         fromMaybe sides (A.updateAt 0 (me { incoming = A.snoc me.incoming { n: c.selfGarbageLines, age: 0 } }) sides)
       _ -> sides
     -- i 番目の人の手。n：これまでの手数
-    turn sides i err n
-      | n >= c.maxPieces * np = pure (stat sides 0 err n)
+    turn sides i n
+      | n >= c.maxPieces * np = pure (stat sides 0)
       | otherwise = case A.index sides i of
-          Nothing -> turn sides 0 err n
+          Nothing -> turn sides 0 n
           Just me
-            | not me.alive -> turn sides ((i + 1) `mod` np) err n
+            | not me.alive -> turn sides ((i + 1) `mod` np) n
             | otherwise -> do
                 r <- move c env w me
                 let
@@ -187,13 +182,12 @@ playGame c0 w = do
                     Just t -> fromMaybe sides1 (A.modifyAt t (\x -> x { incoming = A.snoc x.incoming { n: r.send, age: 0 } }) sides1)
                     Nothing -> sides1
                   alive = A.filter _.alive sides2
-                  err' = err + r.err
                 if np == 1 then
-                  if r.me.alive then turn (rain sides2) i err' (n + 1) else pure (stat sides2 0 err' (n + 1))
+                  if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
                 else if A.length alive <= 1 then
-                  pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))) err' (n + 1))
-                else turn sides2 ((i + 1) `mod` np) err' (n + 1)
-  turn (A.replicate np (newSide env)) 0 0.0 0
+                  pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
+                else turn sides2 ((i + 1) `mod` np) (n + 1)
+  turn (A.replicate np (newSide env)) 0 0
 
 -- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
 resolve :: Config -> Effect Config
@@ -254,7 +248,7 @@ foreign import now :: Effect Number
 -- | 学習ワーカーの状態
 type St =
   { running :: Boolean, w :: Weights, cfg :: Config, games :: Int, moves :: Int
-  , avgMoves :: Number, avgLines :: Number, wins1 :: Number, errAvg :: Number
+  , avgMoves :: Number, avgLines :: Number, wins1 :: Number
   , lastPost :: Number, lastBench :: Number, gen :: Int, periodic :: Boolean, k :: Int }
 
 -- | 1回に続けて遊ぶ時間（ms）。この間は止める命令に答えられない
@@ -273,12 +267,12 @@ epsFor c games = max epsMin (c.eps * pow epsDecay (toNumber games))
 workerMain :: Effect Unit
 workerMain = do
   st <- Ref.new
-    { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: 0.5, errAvg: 0.0
+    { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: 0.5
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
   onCommand \m -> case m.cmd of
     "start" -> do
       t <- now
-      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = 0.5, errAvg = 0.0, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
+      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = 0.5, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       postBench s.cfg s.w
       trainLoop st s.gen
@@ -309,7 +303,7 @@ trainLoop st gen = do
     t <- now
     when (t - s.lastPost >= progressEvery) do
       Ref.modify_ (_ { lastPost = t }) st
-      postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, err: s.errAvg, win1: s.wins1 }
+      postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
     t2 <- now
     when (s.periodic && t2 - s.lastBench >= benchEvery) do
       Ref.modify_ (_ { lastBench = t2 }) st
@@ -326,7 +320,6 @@ trainLoop st gen = do
           , avgMoves = if x.games == 0 then toNumber r.moves else ema x.avgMoves (toNumber r.moves)
           , avgLines = if x.games == 0 then toNumber r.lines else ema x.avgLines (toNumber r.lines)
           , wins1 = ema x.wins1 (if r.winner == 1 then 1.0 else if r.winner == 2 then 0.0 else 0.5)
-          , errAvg = ema x.errAvg r.err
           }
       )
       st

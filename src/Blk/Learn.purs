@@ -16,9 +16,9 @@ import Prelude
 
 import Control.Alt ((<|>))
 import Data.Array as A
-import Data.Foldable (fold, for_, sum, traverse_)
+import Data.Foldable (fold, for_, lookup, sum, traverse_)
 import Data.Traversable (traverse)
-import Data.Tuple (Tuple(..), fst, snd)
+import Data.Tuple (Tuple(..))
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -35,6 +35,7 @@ import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の�
 import Blk.Data.AI (learnConfig)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (defaultFmt, formats, maxWorkers, slotMax, slotNameMax)
+import Blk.Settings (attr, button, disabledIf, pressed)
 import Blk.Train as T
 
 foreign import data Worker :: Type
@@ -104,7 +105,7 @@ type St =
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
-  , bench :: Maybe Bench, benchTime :: Maybe Number, msg :: String
+  , bench :: Maybe Bench, msg :: String
   , fileErr :: String -- 読み込めなかったときの文。画面の上の msg は下の方を開いていると見えないので、読み込みのボタンの下にも出す
   , wasOnline :: Boolean, lastSave :: Number
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
@@ -124,7 +125,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -167,14 +168,12 @@ save = do
   D.storeSet "netgames" s.total
   when (isJust s.target || isJust s.outTo) (saveSlots s.slots)
 
--- 学習する重み：選んだ保存済みの重み、なければ今の重み
 -- | 学習の元にする重み（「今の重み」か、選んだ保存枠の重み）
 targetWeights :: St -> Effect (Array Number)
 targetWeights s = case s.target >>= A.index s.slots of
   Just sl -> pure sl.w
   Nothing -> N.current
 
--- 学習で変わった重みを戻す先：学習を始めるときに決めた保存先（outTo）。なければ今の重み
 -- | 学習した重みの書き戻し先（outTo の保存枠、なければ今の重み）に入れる
 putWeights :: Array Number -> Effect Unit
 putWeights w = do
@@ -199,8 +198,7 @@ fix1 x = show (toNumber (round (x * 10.0)) / 10.0)
 pct :: Number -> String
 pct x = show (round (x * 100.0)) <> "%"
 
--- 学習中の様子（ゲーム数・手数・平均）の文
--- 学習中の様子と腕前の文
+-- | 学習中の様子（ゲーム数・手数・平均）の文。止まっているときは、知らせか「止まっています」
 statusText :: St -> String
 statusText s =
   if s.running then
@@ -210,6 +208,7 @@ statusText s =
   else if s.msg /= "" then esc s.msg
   else Tx.learn.stopped
 
+-- | 腕前の文
 benchText :: St -> String
 benchText s = case s.bench of
   Just b -> Tx.learn.bench (fix1 b.avgLines) (fix1 b.avgMoves) (pct b.survived)
@@ -230,41 +229,27 @@ render = do
   curW <- N.current
   box <- toMaybe <$> D.byIdN "learnBody"
   for_ box \e -> do
-    let
-      pressed b = if b then "true" else "false"
-      btn attrs label = "<button type=\"button\" " <> attrs <> ">" <> label <> "</button>"
     D.setHtml e $
       "<p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
         <> "<p class=\"record sub\" id=\"learnBench\">" <> benchText s <> "</p>"
         <> "<div class=\"actions\">"
-        <> (if s.running then btn "class=\"main\" data-learn=\"stop\"" Tx.learn.stop else btn "class=\"main\" data-learn=\"start\"" Tx.learn.start)
+        <> (if s.running then learnBtn "stop" (attr "class" "main") Tx.learn.stop else learnBtn "start" (attr "class" "main") Tx.learn.start)
         <> "</div>"
-        <> "<div class=\"field\">" <> lab s "players" Tx.learn.players <> "<div class=\"seg\">"
-        <> A.fold (map (\n -> btn ("data-learn=\"players:" <> show n <> "\" aria-pressed=\"" <> pressed (s.players == n) <> "\"" <> (if s.running then " disabled" else "")) (Tx.common.people n)) (A.range 1 maxPlayers))
-        <> "</div></div>"
-        <> "<div class=\"field\">" <> lab s "par" Tx.learn.par <> "<div class=\"seg\">"
-        <> A.fold (map (\n -> btn ("data-learn=\"par:" <> show n <> "\" aria-pressed=\"" <> pressed (s.par == n) <> "\"" <> (if s.running then " disabled" else "")) (if n == 0 then Tx.learn.auto else show n)) (A.range 0 maxWorkers))
-        <> "</div></div>"
-        <> "<div class=\"field\">" <> lab s "target" Tx.learn.target <> "<div class=\"chips\">"
-        <> targetChip s targetCurrent Tx.learn.current
-        <> A.fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots)
-        <> "</div></div>"
-        <> "<div class=\"field\">" <> lab s "dest" Tx.learn.dest <> "<div class=\"chips\">"
-        <> destChip s destSame Tx.learn.same
-        <> destChip s destCurrent Tx.learn.current
-        <> A.fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots)
-        <> destChip s destNew Tx.learn.newSlot
-        <> "</div></div>"
-        <> "<div class=\"field\">" <> lab s "awake" Tx.learn.awake <> "<div class=\"seg\">"
-        <> btn ("data-learn=\"awake:on\" aria-pressed=\"" <> pressed s.awake <> "\"") Tx.common.on <> btn ("data-learn=\"awake:off\" aria-pressed=\"" <> pressed (not s.awake) <> "\"") Tx.common.off
-        <> "</div></div>"
-        <> "<div class=\"field\">" <> lab s "online" Tx.learn.online <> "<div class=\"seg\">"
-        <> btn ("data-learn=\"online:on\" aria-pressed=\"" <> pressed on <> "\"") Tx.common.on <> btn ("data-learn=\"online:off\" aria-pressed=\"" <> pressed (not on) <> "\"") Tx.common.off
-        <> "</div></div>"
+        <> field "players" Tx.learn.players "seg"
+          (A.foldMap (\n -> learnBtn ("players:" <> show n) (pressed (s.players == n) <> disabledIf s.running) (Tx.common.people n)) (A.range 1 maxPlayers))
+        <> field "par" Tx.learn.par "seg"
+          (A.foldMap (\n -> learnBtn ("par:" <> show n) (pressed (s.par == n) <> disabledIf s.running) (if n == 0 then Tx.learn.auto else show n)) (A.range 0 maxWorkers))
+        <> field "target" Tx.learn.target "chips"
+          (targetChip s targetCurrent Tx.learn.current <> fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots))
+        <> field "dest" Tx.learn.dest "chips"
+          ( destChip s destSame Tx.learn.same <> destChip s destCurrent Tx.learn.current
+              <> fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots) <> destChip s destNew Tx.learn.newSlot )
+        <> field "awake" Tx.learn.awake "seg" (onOff "awake" s.awake)
+        <> field "online" Tx.learn.online "seg" (onOff "online" on)
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
-        <> btn "class=\"chip all\" data-learn=\"bench\"" Tx.learn.measure
-        <> btn "class=\"chip all\" data-learn=\"random\"" Tx.learn.randomize
+        <> learnBtn "bench" (attr "class" "chip all") Tx.learn.measure
+        <> learnBtn "random" (attr "class" "chip all") Tx.learn.randomize
         <> "</div><p class=\"hint\">" <> Tx.learn.total s.total <> "</p>"
     -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
     toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
@@ -285,63 +270,68 @@ esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;
   where
   rep a b = Str.replaceAll (Str.Pattern a) (Str.Replacement b)
 
--- | 項目の名前と、その説明（すべて開いて出す）
-lab :: St -> String -> String -> String
-lab _ k text =
-  "<span class=\"llabel\">" <> text <> "</span>"
-    <> "<p class=\"ldesc\">" <> fromMaybe "" (A.findMap (\t -> if fst t == k then Just (snd t) else Nothing) Tx.learnTips) <> "</p>"
+-- | 学習の画面のボタン。a は data-learn の値（action が受け取る）、more はほかの属性
+learnBtn :: String -> String -> String -> String
+learnBtn a more label = button (attr "data-learn" a <> more) label
 
--- 「結果の保存先」の選択ボタン（学習中は変えられない）
+-- | オン・オフの2つのボタン（data-learn は「kind:on」「kind:off」）
+onOff :: String -> Boolean -> String
+onOff kind on = learnBtn (kind <> ":on") (pressed on) Tx.common.on <> learnBtn (kind <> ":off") (pressed (not on)) Tx.common.off
+
+-- | 項目の名前と、その説明（すべて開いて出す）。key は learnTips の id
+lab :: String -> String -> String
+lab key title = "<span class=\"llabel\">" <> title <> "</span><p class=\"ldesc\">" <> fromMaybe "" (lookup key Tx.learnTips) <> "</p>"
+
+-- | 項目の名前と説明の下に、ボタンを並べた欄（box は並べ方の class：seg か chips）
+field :: String -> String -> String -> String -> String
+field key title box inner = "<div class=\"field\">" <> lab key title <> "<div class=\"" <> box <> "\">" <> inner <> "</div></div>"
+
+-- | 保存枠を選ぶボタン（学習中は押せない。名前は入力された文字なので esc する）
+slotChip :: St -> String -> Boolean -> String -> String
+slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabledIf s.running) (esc name)
+
+-- | 「結果の保存先」の選択ボタン
 destChip :: St -> Int -> String -> String
-destChip s i name =
-  "<button type=\"button\" class=\"chip\" data-learn=\"dest:" <> show i <> "\" aria-pressed=\"" <> (if s.dest == i then "true" else "false") <> "\""
-    <> (if s.running then " disabled" else "") <> ">" <> esc name <> "</button>"
+destChip s i name = slotChip s ("dest:" <> show i) (s.dest == i) name
 
--- 「学習する重み」の選択ボタン
+-- | 「学習する重み」の選択ボタン（i が負なら「今の重み」）
 targetChip :: St -> Int -> String -> String
-targetChip s i name =
-  "<button type=\"button\" class=\"chip\" data-learn=\"target:" <> show i <> "\" aria-pressed=\"" <> (if (if i < 0 then isNothing s.target else s.target == Just i) then "true" else "false") <> "\""
-    <> (if s.running then " disabled" else "") <> ">" <> esc name <> "</button>"
+targetChip s i name = slotChip s ("target:" <> show i) (if i < 0 then isNothing s.target else s.target == Just i) name
 
--- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
 -- | 「使う重み」「重みの保存」「ファイル」の部分の HTML（保存枠の一覧つき）
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
-  "<div class=\"field\">" <> lab s "use" Tx.learn.use <> "<div class=\"chips\">"
-    <> useChip (cur == initial) "data-learn=\"initial\"" Tx.learn.initial
-    <> fold (A.mapWithIndex (\i sl -> useChip (sl.w == cur) ("data-learn=\"slot-load:" <> show i <> "\"") sl.name) s.slots)
-    <> "</div></div>"
-    <> "<div class=\"field\">" <> lab s "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
+  field "use" Tx.learn.use "chips"
+    (slotChip s "initial" (cur == initial) Tx.learn.initial <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) sl.name) s.slots))
+    <> "<div class=\"field\">" <> lab "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"" <> Tx.learn.namePlaceholder <> "\" aria-label=\"" <> Tx.learn.nameLabel <> "\">"
     <> "<div class=\"chips\">"
     <> saveChip saveToNew Tx.learn.emptySlot
     <> fold (A.mapWithIndex (\i sl -> saveChip i sl.name) s.slots)
     <> "</div>"
-    <> "<div class=\"actions\"><button type=\"button\" class=\"main\" data-learn=\"slot-save\">" <> Tx.learn.saveCurrent <> "</button></div></div>"
-    <> "<div class=\"field\">" <> lab s "file" Tx.learn.file <> "<div class=\"seg\">"
-    <> A.foldMap (\f -> "<button type=\"button\" data-learn=\"fmt:" <> f.id <> "\" aria-pressed=\"" <> (if s.fmt == f.id then "true" else "false") <> "\">" <> f.name <> "</button>") formats
+    <> "<div class=\"actions\">" <> learnBtn "slot-save" (attr "class" "main") Tx.learn.saveCurrent <> "</div></div>"
+    <> "<div class=\"field\">" <> lab "file" Tx.learn.file <> "<div class=\"seg\">"
+    <> A.foldMap (\f -> learnBtn ("fmt:" <> f.id) (pressed (s.fmt == f.id)) f.name) formats
     <> "</div><div class=\"chips\">"
-    <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">" <> Tx.learn.writeFile <> "</button>"
-    <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">" <> Tx.learn.readFile <> "</button>"
+    <> learnBtn "export:cur" (attr "class" "chip all") Tx.learn.writeFile
+    <> learnBtn "import" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.readFile
     <> (if s.fmt == "base64" then
           "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"" <> Tx.learn.b64Placeholder <> "\" aria-label=\"" <> Tx.learn.b64Label <> "\"></textarea>"
-            <> "<div class=\"chips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">" <> Tx.learn.copy <> "</button>"
-            <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">" <> Tx.learn.paste <> "</button>"
+            <> "<div class=\"chips\">" <> learnBtn "b64:copy" (attr "class" "chip all") Tx.learn.copy
+            <> learnBtn "b64:import" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.paste
         else "")
     <> "</div>"
     <> (if s.fileErr == "" then "" else "<p class=\"hint warn\" role=\"alert\">" <> s.fileErr <> "</p>")
     <> "</div>"
     <> (if A.null s.slots then "<p class=\"hint\">" <> Tx.learn.noSlots <> "</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
-  useChip on attr label =
-    "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> esc label <> "</button>"
   saveChip i label =
-    "<button type=\"button\" class=\"chip\" data-learn=\"saveto:" <> show i <> "\" aria-pressed=\"" <> (if s.saveTo == i then "true" else "false") <> "\"" <> (if s.running && i >= 0 then " disabled" else "") <> ">" <> esc label <> "</button>"
+    learnBtn ("saveto:" <> show i) (attr "class" "chip" <> pressed (s.saveTo == i) <> disabledIf (s.running && i >= 0)) (esc label)
   row i sl =
     "<li><span class=\"sn\">" <> esc sl.name <> "</span>"
-      <> "<button type=\"button\" class=\"chip\" data-learn=\"export:" <> show i <> "\">" <> Tx.learn.writeSlot <> "</button>"
-      <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">" <> Tx.learn.reallyDelete <> "</button>"
-          else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">" <> Tx.learn.delete <> "</button>")
+      <> learnBtn ("export:" <> show i) (attr "class" "chip") Tx.learn.writeSlot
+      <> (if s.delAsk == Just i then learnBtn ("slot-del:" <> show i) (attr "class" "chip" <> pressed true) Tx.learn.reallyDelete
+          else learnBtn ("slot-del:" <> show i) (attr "class" "chip") Tx.learn.delete)
       <> "</li>"
 
 -- | 重みを保存枠に入れる（保存先が枠なら上書き、そうでなければ新しい枠）。keepName：上書きのとき名前を変えない
@@ -358,13 +348,11 @@ putSlot name keepName w msg = do
   Ref.modify_ (_ { slots = slots, delAsk = Nothing, saveTo = if isJust overwrite then s.saveTo else saveToNew, msg = if isJust overwrite then Tx.learn.overwritten else msg }) st
   saveSlots slots
 
--- ファイル名に使う日時（例 20261219-1230）
--- 書き出すファイル名に付ける日時
+-- | 書き出すファイル名に付ける日時（fmtDate の「月/日 時:分」を詰めたもの。例 1224-1530）
 fileStamp :: Number -> String
 fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replaceAll (Str.Pattern ":") (Str.Replacement "") (Str.replaceAll (Str.Pattern " ") (Str.Replacement "-") (fmtDate t)))
 
--- ファイル名から拡張子を除く
--- 読み込んだファイル名の拡張子を外す（保存枠の名前にする）
+-- | 読み込んだファイル名の拡張子を外す（保存枠の名前にする）
 stripExt :: String -> String
 stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern extensions.json) f <|> Str.stripSuffix (Str.Pattern extensions.base64) f <|> Str.stripSuffix (Str.Pattern extensions.safetensors) f)
 
@@ -424,8 +412,7 @@ onWorker i m = do
       Ref.modify_ (_ { stops = stops }) st
       when (A.length stops >= A.length s.workers) (finish stops)
     "bench" -> do
-      now <- D.perfNow
-      Ref.modify_ (\s -> s { bench = Just { avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, benchTime = Just now, msg = if s.running then s.msg else "" }) st
+      Ref.modify_ (\s -> s { bench = Just { avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, msg = if s.running then s.msg else "" }) st
       render
     _ -> pure unit
 

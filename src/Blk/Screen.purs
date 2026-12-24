@@ -12,6 +12,7 @@ import Data.Int (ceil, floor, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (toMaybe, toNullable)
 import Data.Number as N
+import Data.Ord (abs)
 import Data.String as Str
 import Data.Traversable (for, traverse)
 import Data.Tuple.Nested ((/\))
@@ -123,6 +124,10 @@ isHumanSlot s i = i == 0 && s.p1 == "human"
 -- | ゲーム中か（一時停止中を含む）
 inGame :: App -> Effect Boolean
 inGame app = (||) <$> Ref.read app.running <*> Ref.read app.paused
+
+-- | ゲームが進んでいるか（一時停止中は進んでいない）
+playing :: App -> Effect Boolean
+playing app = (&&) <$> Ref.read app.running <*> (not <$> Ref.read app.paused)
 
 -- | 画面に出す盤面の数（ゲーム中はそのゲームの人数、メニューのときは選んでいる人数）
 shownCount :: App -> Effect Int
@@ -659,25 +664,30 @@ setTag app i who sub big lvEl = do
   measuring <- Ref.read app.measuring
   fitText measuring who (if human then nm else nm <> Tx.common.dot <> label) (fontFor whoFont big mini) whoFont.min
   g <- for (A.index ps i) \p -> Ref.read p.game
-  rank <- maybe (pure Nothing) (\p -> Ref.read p.rank) (A.index ps i)
+  rank <- rankAt ps i
   pt <- Ref.read app.playTime
   m <- viewMode app
   -- 中身は数字と決まった文字だけ（入力された文字は入らない）。始まる前は 0 を出して、名前欄の高さを変えない
   -- 一人用のモードでは、ライン：タイムと残りの行数、時間：得点と残り時間
   let
+    -- 1行：項目の名前と値（before は名前の前に置く順位）
+    line before name v = "<div class=\"r\">" <> before <> "<span>" <> name <> "</span><b>" <> v <> "</b></div>"
     rk = maybe "" (\r -> "<b class=\"rank\">" <> Tx.common.rank r <> "</b>") rank
-    score = "<div class=\"r\">" <> rk <> "<span>" <> Tx.common.score <> "</span><b>" <> S.num (maybe 0 _.score g) <> "</b></div>"
-    lines = "<div class=\"r\"><span>" <> Tx.common.lines <> "</span><b>" <> S.num (maybe 0 _.lines g) <> "</b></div>"
+    score = line rk Tx.common.score (S.num (maybe 0 _.score g))
+    lines = S.num (maybe 0 _.lines g)
     time = if isJust g then pt else 0.0
     html = case m.mode of
-      "sprint" -> "<div class=\"r\"><span>" <> Tx.common.time <> "</span><b>" <> S.fmtTime time 1 <> "</b></div>"
-        <> "<div class=\"r\"><span>" <> Tx.common.lines <> "</span><b>" <> S.num (maybe 0 _.lines g) <> "<small>/" <> show m.target <> "</small></b></div>"
-      "ultra" -> score <> "<div class=\"r\"><span>" <> Tx.board.timeLeft <> "</span><b>" <> S.fmtTime (S.ultraLimit m.target - time) 1 <> "</b></div>"
-      _ -> score <> lines
+      "sprint" -> line "" Tx.common.time (S.fmtTime time 1) <> line "" Tx.common.lines (lines <> "<small>/" <> show m.target <> "</small>")
+      "ultra" -> score <> line "" Tx.board.timeLeft (S.fmtTime (S.ultraLimit m.target - time) 1)
+      _ -> score <> line "" Tx.common.lines lines
   fitHTML measuring sub html (fontFor subFont big mini) subFont.min
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
   let lv = Tx.board.level <> "<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> Tx.board.perRow (fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0)) <> "</small>"
   void (D.setHtmlCached lvEl lv)
+
+-- | i 番目の順位（まだ決まっていなければ Nothing）
+rankAt :: Array Player -> Int -> Effect (Maybe Int)
+rankAt ps i = maybe (pure Nothing) (\p -> Ref.read p.rank) (A.index ps i)
 
 -- | 盤面の画面上の位置（拡大表示中は、見えている拡大した盤面）
 boardRect :: App -> Int -> Effect D.Rect
@@ -775,7 +785,7 @@ paint app skipMini = do
   zv <- Ref.read app.zoomViews
   zprev <- Ref.read app.zpainted
   znow <- forWithIndex zv \i v -> case A.index ps i of
-    Just p | maybe false (\z -> absI (i - z) <= 1) zi -> do
+    Just p | maybe false (\z -> abs (i - z) <= 1) zi -> do
       g <- Ref.read p.game
       busy <- F.busy p.fx
       tag <- tagKey app i (Just g)
@@ -788,8 +798,6 @@ paint app skipMini = do
       pure (Just { g: Just g, busy, tag })
     _ -> pure Nothing
   Ref.write znow app.zpainted
-  where
-  absI x = if x < 0 then -x else x
 
 -- | 盤面の絵が同じか（置かれたブロック・落ちているブロック・おじゃまの帯・終わったか）
 sameBoard :: Maybe Game -> Maybe Game -> Boolean
@@ -809,7 +817,7 @@ sameSide _ _ = false
 tagKey :: App -> Int -> Maybe Game -> Effect String
 tagKey app i g = do
   ps <- Ref.read app.players
-  rank <- maybe (pure Nothing) (\p -> Ref.read p.rank) (A.index ps i)
+  rank <- rankAt ps i
   pt <- Ref.read app.playTime
   m <- viewMode app
   let
@@ -820,7 +828,6 @@ tagKey app i g = do
       _ -> ""
   pure $ maybe "-" (\x -> show x.score <> "|" <> show x.lines <> "|" <> show x.level) g
     <> "|" <> maybe "" show rank <> "|" <> shown
-
 
 -- | 前のゲームのプレイヤーを片づける（AI のワーカーも止める。止めないと残り続ける）
 clearPlayers :: App -> Effect Unit
