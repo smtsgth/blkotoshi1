@@ -97,17 +97,18 @@ swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 
 -- | 一時停止のキー
 pauseKeys :: Array String
-pauseKeys = [ "p", "Escape" ]
+pauseKeys = [ "p", "P", "Escape" ]
 
--- | 画面のボタンを押しっぱなしにすると続けて動く操作（回転・一気に落とす・HOLD は続かない）
+-- | 画面のボタンやキーを押しっぱなしにすると続けて動く操作（回転・一気に落とす・HOLD は1回だけ）
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
--- | キーボードのキーと操作（パソコンで確かめるとき用）
+-- | キーボードのキーと操作（パソコンで確かめるとき用）。大文字は CapsLock のとき
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
   , Tuple "x" "rotate", Tuple "z" "rotateLeft", Tuple " " "drop", Tuple "c" "hold", Tuple "Shift" "hold"
+  , Tuple "X" "rotate", Tuple "Z" "rotateLeft", Tuple "C" "hold"
   ]
 
 -- ===== メニューの動き =====

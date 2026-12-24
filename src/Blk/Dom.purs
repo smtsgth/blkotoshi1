@@ -83,6 +83,14 @@ foreign import target :: Event -> Element
 foreign import clientX :: Event -> Number
 foreign import clientY :: Event -> Number
 foreign import key :: Event -> String
+-- | 押しっぱなしで OS が送るくり返しか
+foreign import keyRepeat :: Event -> Boolean
+-- | 指（マウス）ごとの番号、種類（"mouse"・"touch"・"pen"）、押しているボタン（0 は押していない）
+foreign import pointerId :: Event -> Int
+foreign import pointerType :: Event -> String
+foreign import buttons :: Event -> Int
+-- | 値を書き換えたことを、"input" を聞いているところに知らせる
+foreign import fireInput :: Element -> Effect Unit
 foreign import preventDefault :: Event -> Effect Unit
 foreign import stopImmediate :: Event -> Effect Unit
 foreign import docHidden :: Effect Boolean

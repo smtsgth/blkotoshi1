@@ -8,6 +8,7 @@ module Blk.Learn
   , action
   , save
   , finished
+  , keepTyped
   , TrainSettings
   ) where
 
@@ -15,7 +16,7 @@ import Prelude
 
 import Control.Alt ((<|>))
 import Data.Array as A
-import Data.Foldable (fold, for_, sum)
+import Data.Foldable (fold, for_, sum, traverse_)
 import Data.Traversable (traverse)
 import Data.Tuple (Tuple(..), fst, snd)
 import Data.Int (fromString, round, toNumber)
@@ -117,7 +118,8 @@ type St =
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   , fmt :: String -- ファイルに書き出す形式（formats の id。保存は blk-learnfmt）
-  , b64 :: String -- 画面に出している base64 の文字（safetensors の中身）
+  , b64 :: String -- base64 の欄の文字（書き出した safetensors の中身か、貼り付けた文字）
+  , slotName :: String -- 名前の欄に打っている文字
   , saveTo :: Int -- 「今の重みを保存」の保存先（saveToNew：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（destSame：学習する重みと同じ、destCurrent：今の重み、destNew：新しく保存、i：保存した i 番目）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
@@ -129,7 +131,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
-    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
+    , total: 0, bench: Nothing, benchTime: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
 init :: Effect Unit
@@ -212,7 +214,7 @@ statusText s =
     "学習中…" <> (if A.length s.workers > 1 then "（" <> show (A.length s.workers) <> "並列）" else "") <> "　このゲーム数 " <> show s.games <> "／手数 " <> show s.moves <> "<br>"
       <> "1ゲームの平均 " <> fix1 s.avgMoves <> "手・" <> fix1 s.avgLines <> "ライン"
       <> (if s.players > 1 then "　P1の勝率 " <> pct s.win1 else "")
-  else if s.msg /= "" then s.msg
+  else if s.msg /= "" then esc s.msg
   else "止まっています"
 
 benchText :: St -> String
@@ -271,6 +273,24 @@ render = do
         <> btn "class=\"chip all\" data-learn=\"bench\"" "腕前を測る"
         <> btn "class=\"chip all\" data-learn=\"random\"" "乱数から作り直す"
         <> "</div><p class=\"hint\">学習したゲーム：" <> show s.total <> "</p>"
+    -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
+    toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
+    toMaybe <$> D.byIdN "b64Box" >>= traverse_ (flip D.setValue s.b64)
+
+-- | 打っている途中の名前と base64 の欄の文字を覚える（欄の文字が変わるたびに呼ぶ）
+keepTyped :: Effect Unit
+keepTyped = do
+  name <- typed "slotName"
+  b64 <- typed "b64Box"
+  Ref.modify_ (\s -> s { slotName = fromMaybe s.slotName name, b64 = fromMaybe s.b64 b64 }) st
+  where
+  typed id = toMaybe <$> D.byIdN id >>= traverse D.getValue
+
+-- | HTML に入れる文字（保存した重みの名前など）の記号を、タグと見なされない形にする
+esc :: String -> String
+esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;"
+  where
+  rep a b = Str.replaceAll (Str.Pattern a) (Str.Replacement b)
 
 -- | 項目の名前と、その説明（すべて開いて出す）
 lab :: St -> String -> String -> String
@@ -282,13 +302,13 @@ lab _ k text =
 destChip :: St -> Int -> String -> String
 destChip s i name =
   "<button type=\"button\" class=\"chip\" data-learn=\"dest:" <> show i <> "\" aria-pressed=\"" <> (if s.dest == i then "true" else "false") <> "\""
-    <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
+    <> (if s.running then " disabled" else "") <> ">" <> esc name <> "</button>"
 
 -- 「学習する重み」の選択ボタン
 targetChip :: St -> Int -> String -> String
 targetChip s i name =
   "<button type=\"button\" class=\"chip\" data-learn=\"target:" <> show i <> "\" aria-pressed=\"" <> (if (if i < 0 then isNothing s.target else s.target == Just i) then "true" else "false") <> "\""
-    <> (if s.running then " disabled" else "") <> ">" <> name <> "</button>"
+    <> (if s.running then " disabled" else "") <> ">" <> esc name <> "</button>"
 
 -- 保存してある重みの一覧（読み込む・削除）と、保存ボタン
 -- | 「使う重み」「重みの保存」「ファイル」の部分の HTML（保存枠の一覧つき）
@@ -311,7 +331,7 @@ slotsHtml cur s =
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"export:cur\">書き出す</button>"
     <> "<button type=\"button\" class=\"chip all\" data-learn=\"import\"" <> (if s.running then " disabled" else "") <> ">読み込む</button>"
     <> (if s.fmt == "base64" then
-          "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"ここに base64 の文字を貼り付けて読み込みます\" aria-label=\"base64 の文字\">" <> s.b64 <> "</textarea>"
+          "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"ここに base64 の文字を貼り付けて読み込みます\" aria-label=\"base64 の文字\"></textarea>"
             <> "<div class=\"chips\"><button type=\"button\" class=\"chip all\" data-learn=\"b64:copy\">コピー</button>"
             <> "<button type=\"button\" class=\"chip all\" data-learn=\"b64:import\"" <> (if s.running then " disabled" else "") <> ">貼り付けを読み込む</button>"
         else "")
@@ -321,11 +341,11 @@ slotsHtml cur s =
     <> (if A.null s.slots then "<p class=\"hint\">保存した重みはまだありません。</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
   useChip on attr label =
-    "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> label <> "</button>"
+    "<button type=\"button\" class=\"chip\" " <> attr <> " aria-pressed=\"" <> (if on then "true" else "false") <> "\"" <> (if s.running then " disabled" else "") <> ">" <> esc label <> "</button>"
   saveChip i label =
-    "<button type=\"button\" class=\"chip\" data-learn=\"saveto:" <> show i <> "\" aria-pressed=\"" <> (if s.saveTo == i then "true" else "false") <> "\"" <> (if s.running && i >= 0 then " disabled" else "") <> ">" <> label <> "</button>"
+    "<button type=\"button\" class=\"chip\" data-learn=\"saveto:" <> show i <> "\" aria-pressed=\"" <> (if s.saveTo == i then "true" else "false") <> "\"" <> (if s.running && i >= 0 then " disabled" else "") <> ">" <> esc label <> "</button>"
   row i sl =
-    "<li><span class=\"sn\">" <> sl.name <> "</span>"
+    "<li><span class=\"sn\">" <> esc sl.name <> "</span>"
       <> "<button type=\"button\" class=\"chip\" data-learn=\"export:" <> show i <> "\">書き出し</button>"
       <> (if s.delAsk == Just i then "<button type=\"button\" class=\"chip\" aria-pressed=\"true\" data-learn=\"slot-del:" <> show i <> "\">本当に削除</button>"
           else "<button type=\"button\" class=\"chip\" data-learn=\"slot-del:" <> show i <> "\">削除</button>")
@@ -549,6 +569,7 @@ saveCurrent s = do
     auto = fmtDate now <> "（" <> show s.total <> "ゲーム" <> lines <> "）"
     name = if Str.trim typed == "" then auto else Str.trim typed <> "　" <> fmtDate now
   putSlot name (Str.trim typed == "") (N.copyOf cur) "今の重みを保存しました"
+  Ref.modify_ (_ { slotName = "" }) st
 
 -- | 今の重みを base64 の文字にして、欄に出してコピーする
 copyWeights :: Effect Unit
@@ -567,7 +588,9 @@ pasteWeights :: Effect Unit
 pasteWeights = do
   typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
   case fromBase64Text typed of
-    Just r -> putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
+    Just r -> do
+      putSlot (if Str.trim r.name /= "" then r.name else "貼り付けた重み") false r.w "貼り付けた文字から読み込みました"
+      Ref.modify_ (_ { b64 = "" }) st
     Nothing -> cannotRead "この文字は読めません（base64 の safetensors ではないか、途中で切れています）"
 
 -- | ファイルを選んで読み込む（選ぶのはあとになるので、読めたら・読めなければ、そのとき render する）

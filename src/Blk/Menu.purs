@@ -29,7 +29,7 @@ import Blk.Learn as Learn
 import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
+import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
 import Blk.Settings (GarbageRule, attrBool, closestN, dataOf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -186,6 +186,7 @@ renderSwitches app = do
 
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
+  closeZoom app -- 拡大表示はメニューより手前に出るので、閉じる（一時停止や結果が隠れていた）
   el "ovTitle" >>= flip D.setText title
   el "ovText" >>= flip D.setText text
   el "ovText" >>= flip D.setHidden (text == "")
@@ -240,6 +241,7 @@ choices =
 
 bindMenu :: App -> Effect Unit
 bindMenu app = do
+  bindSliderScroll
   menuView <- el "menuView"
   D.on menuView "click" \e -> do
     mb <- closestN (D.target e) "button"
@@ -250,6 +252,21 @@ bindMenu app = do
           Nothing -> from (i + 1)
       in
         from 0
+
+-- | スライダーに指を置いて画面をスクロールすると、触れた所の値に変わってしまう。
+-- | ブラウザがスクロールに切り替えたとき（pointercancel）は、触れる前の値に戻す
+bindSliderScroll :: Effect Unit
+bindSliderScroll = do
+  held <- Ref.new Nothing
+  D.onDocCaptureUntil "pointerdown" \e -> do
+    let t = D.target e
+    slider <- D.matches t "input[type=range]"
+    when slider (D.getValue t >>= \v -> Ref.write (Just { t, v }) held) -- 値が変わる前に覚える
+    pure false -- 外さずに聞き続ける
+  D.onDoc "pointercancel" \e ->
+    Ref.read held >>= traverse_ \h -> when (D.same h.t (D.target e)) do
+      D.setValue h.t h.v
+      D.fireInput h.t -- 戻した値を、それぞれの設定にも反映する
 
 -- | 設定を書き換えて保存し（key は保存のキー、v は保存する値）、メニューを描き直す
 keep :: forall a. App -> String -> (Settings -> Settings) -> a -> Effect Unit
@@ -459,6 +476,7 @@ bindLearn :: App -> Effect Unit
 bindLearn app = do
   onClick "learnOpen" (Learn.render *> openLearn)
   onClick "learnBack" (closeLearn app)
+  el "learnView" >>= \v -> D.on v "input" \_ -> Learn.keepTyped
   onPick "learnView" "learn" \v -> do
     s <- Ref.read app.set
     sz <- Ref.read app.size
@@ -643,18 +661,24 @@ bindGarbage app = do
   for_ garbageRules \r -> D.queryAll ("[data-adj=\"" <> r.key <> "\"]") >>= traverse_ \b -> do
     t1 <- Ref.new Nothing
     t2 <- Ref.new Nothing
+    before <- Ref.new 0.0 -- 押す前の値
     let
       stopRep = do
         Ref.read t1 >>= traverse_ D.clearTimeout_
         Ref.read t2 >>= traverse_ D.clearInterval_
     D.on b "pointerdown" \e -> do
       D.preventDefault e
+      stopRep -- 前の指のくり返しを止めてから始める（指2本で押すと、値が変わり続けた）
+      Ref.read app.set >>= \s -> Ref.write (r.get s) before
       d <- maybe 0.0 numOf <$> dataOf b "d"
       let go = adjust app r d *> showTip r
       go
       t <- D.setTimeout_ adjustRepeat.delay (D.setInterval_ adjustRepeat.every go >>= \i -> Ref.write (Just i) t2)
       Ref.write (Just t) t1
-    for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stopRep
+    for_ [ "pointerup", "pointerleave" ] \ev -> D.on b ev \_ -> stopRep
+    -- 指を置いたまま画面をスクロールした：押す前の値に戻す
+    D.on b "pointercancel" \_ -> stopRep *> (Ref.read before >>= setGarbage app r)
+    D.on b "contextmenu" D.preventDefault
   renderGarbage app
 
 -- ===== 盤面の大きさ・5マスの割合 =====

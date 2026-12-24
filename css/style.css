@@ -110,7 +110,7 @@ body:not(.watch) .pane.main { cursor: default; }
 .zoom .tag .sub { width: 100%; }
 .zoom .tag .sub .r { justify-content: center; }
 .zoom canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
-.zoom .side { box-shadow: none; border-radius: 0; }
+.zoom .side { box-shadow: none; border-radius: 0; touch-action: auto; } /* HOLD・NEXT の所からもスワイプでめくれるように */
 .znav { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; }
 .znav button { min-width: 52px; min-height: 48px; border-radius: 14px; background: var(--panel); font-size: 26px; font-weight: 800; box-shadow: 0 3px 0 rgba(0,0,0,.1); }
 .znav button:disabled { opacity: .35; cursor: default; }
