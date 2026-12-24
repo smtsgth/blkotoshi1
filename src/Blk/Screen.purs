@@ -4,24 +4,6 @@ module Blk.Screen where
 
 import Prelude
 
-import Blk.AIControl (AIParams, Ctl)
-import Blk.AIControl as AC
-import Blk.AttackFx as AF
-import Blk.Canvas as C
-import Blk.Dom as D
-import Blk.Effects (Fx, FxOpts)
-import Blk.Effects as F
-import Blk.Engine (Game, Size)
-import Blk.Engine as E
-import Blk.Settings (Settings, el, fixed2, idx, jsNum, px, targetOf, upTo)
-import Blk.Perf as Perf
-import Blk.Look as Look
-import Blk.Render as R
-import Blk.Look as Sk
-import Blk.Sound as Snd
-import Blk.Stats (Rule)
-import Blk.Stats as S
-import Blk.Look (Theme)
 import Data.Array as A
 import Data.Foldable (for_)
 import Data.FoldableWithIndex (forWithIndex_)
@@ -36,6 +18,22 @@ import Data.Tuple.Nested ((/\))
 import Effect (Effect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
+import Blk.AIControl (AIParams, Ctl)
+import Blk.AIControl as AC
+import Blk.Dom as D
+import Blk.Effects (Fx, FxOpts)
+import Blk.Effects as F
+import Blk.Engine (Game, Size)
+import Blk.Engine as E
+import Blk.Settings (Settings, el, fixed2, idx, jsNum, px, targetOf, upTo)
+import Blk.Perf as Perf
+import Blk.Look as Look
+import Blk.Render as R
+import Blk.Look as Sk
+import Blk.Sound as Snd
+import Blk.Stats (Rule)
+import Blk.Stats as S
+import Blk.Look (Theme)
 
 -- ===== 調整できる値 =====
 
@@ -69,9 +67,9 @@ type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Re
 
 -- | 盤面ごとのキャンバス
 -- | layer：盤面の止まっている部分の作り置き（R.drawBoard が使う）
-type View = { cv :: D.Element, side :: D.Element, ctx :: Maybe C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
+type View = { cv :: D.Element, side :: D.Element, ctx :: Maybe D.Ctx, sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
 
-type ZView = { ctx :: C.Ctx, sctx :: Maybe C.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
+type ZView = { ctx :: D.Ctx, sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
 
 -- | 前に描いたときの様子。変わっていなければ描き直さない（描くのがいちばん重いため）
 type Painted = { g :: Maybe Game, busy :: Boolean, tag :: String }
@@ -88,7 +86,7 @@ type App =
   , stats :: Ref S.Data -- 成績
   , theme :: Ref Theme -- 今の色のテーマ
   , sound :: Snd.Sound -- 音を鳴らす部品
-  , attack :: AF.AttackFx -- おじゃまを送る演出
+  , attack :: F.AttackFx -- おじゃまを送る演出
   , players :: Ref (Array Player) -- 今のゲームのプレイヤー（ゲーム中以外は空）
   , views :: Ref (Array View) -- 盤面ごとのキャンバス（人数ぶん）
   , zoomIdx :: Ref (Maybe Int) -- 拡大表示している盤面の番号（出していなければ Nothing）
@@ -382,15 +380,15 @@ layout app = do
         D.setStyle mainEl "gridRow" ""
         for_ others \p -> D.setStyle p "gridColumn" ""
 
-  dpr <- C.pixelRatio
+  dpr <- D.pixelRatio
   views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) -> do
     let
       -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
       cell = max 2.0 (N.floor (fromMaybe 2.0 (idx res.cells i) * dpr) / dpr)
       u = if hasSide then cell * f / 4.6 else 0.0
-    ctx <- C.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
+    ctx <- D.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
     D.setHidden v.side (not hasSide)
-    sctx <- if hasSide then Just <$> C.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
+    sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
     -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
     for_ (join (idx panes i)) \p ->
       D.setStyle p "width" (if wide then "" else px (cols * cell + (if hasSide then sg + R.sideWidth u else 0.0)))
@@ -456,10 +454,10 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
     zv <- for ps \p -> do
       let u = cell * f / 4.6
       cv <- el ("zcv" <> show p.i)
-      ctx <- C.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
+      ctx <- D.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
       side <- el ("zside" <> show p.i)
       D.setHidden side (not hasSide)
-      sctx <- if hasSide then Just <$> C.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
+      sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + 2.0) else pure Nothing
       co <- D.byIdN ("zco" <> show p.i)
       placeCallout app (toMaybe co) cell u hasSide
       layer <- Ref.new Nothing

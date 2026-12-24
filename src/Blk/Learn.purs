@@ -20,15 +20,15 @@ import Data.Traversable (traverse)
 import Data.Tuple (Tuple(..), fst, snd)
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
-import Blk.Stats (fmtDate)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (Nullable, toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
+import Blk.Dom (fmtDate)
 import Blk.Dom as D
 import Blk.Net as N
-import Blk.NetFile (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
+import Blk.Net (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
 import Blk.Train as T
 

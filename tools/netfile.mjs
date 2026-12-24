@@ -1,7 +1,7 @@
-// 重みのファイルを読み書きする（形式は src/Blk/NetFile.purs と同じ。数の並びだけの JSON も読める）
+// 重みのファイルを読み書きする（形式は src/Blk/Net.purs の「重みのファイル」と同じ。数の並びだけの JSON も読める）
 //   loadWeights(パス) … 重み（数の配列）を返す
 //   saveWeights(パス, 重み, 名前) … パスが .net.json で終わるなら層ごとの行列の形式（blk-net）、.safetensors ならその形式（float32）、それ以外は数の並び
-//   safetensors のテンソルは fc1.weight [48,67]・fc1.bias・fc2.weight [24,48]・fc2.bias・fc3.weight [1,24]・fc3.bias（src/Blk/NetFile.purs と同じ）
+//   safetensors のテンソルは fc1.weight [48,67]・fc1.bias・fc2.weight [24,48]・fc2.bias・fc3.weight [1,24]・fc3.bias（src/Blk/Net.purs と同じ）
 import fs from 'node:fs';
 const nIn = 17 + 2 * 25, nH1 = 48, nH2 = 24; const curShape = { i: nIn, a: nH1, b: nH2 }; const legacyShapes = [{ i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 }]; // 昔の形（入力67・17・13個で、隠れ層は24と12。13個のときは649個）の重みは、足した入力を0、足した隠れのユニットを出力側0にして読む（upgradeWeights）
 const rows = (w, n, k, o) => Array.from({ length: n }, (_, j) => w.slice(o + j * k, o + (j + 1) * k));

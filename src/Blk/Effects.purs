@@ -1,5 +1,6 @@
 -- | 盤面の演出。盤面1つごとに Fx を1つ持つ。位置や大きさはマス単位で持ち、描くときに拡大する。
 -- | opts は設定への参照（Ref）なので、途中でオン・オフしてもすぐ反映される
+-- | 後半は、おじゃまを送ったときに盤面から盤面へ飛ぶ演出（AttackFx。キャンバスではなく #fxLayer の div を動かす）
 module Blk.Effects
   ( FxOpts
   , Fx
@@ -27,25 +28,37 @@ module Blk.Effects
   , offset
   , draw
   , clearTextCache
+  , AttackFx
+  , Shot
+  , Parts
+  , Point
+  , attackStyles
+  , newAttackFx
+  , clearShots
+  , sendShot
+  , updateShots
+  , drawShots
   ) where
 
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (for_, maximum, minimum)
+import Data.Foldable (for_, maximum, minimum, sequence_, traverse_)
 import Data.Int (ceil, floor, toNumber)
 import Data.FoldableWithIndex (forWithIndex_)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Number (abs, cos, pi, sin)
+import Data.Number (abs, cos, pi, sin, atan2, pow, sqrt)
 import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
-import Blk.Canvas as C
-import Blk.Engine (LockInfo)
+import Data.Traversable (for)
+import Blk.Dom as D
+import Blk.Engine (LockInfo, Pt, tetro)
 import Blk.Look (Theme, colorOf)
-import Blk.Shapes (Pt, tetro)
+
+-- ===== 盤面の演出 =====
 
 -- | 演出の設定（メニューのオン・オフ）。atkShake はおじゃまのときの揺れの強さ
 type FxOpts = { flash :: Boolean, particles :: Boolean, shake :: Boolean, text :: Boolean, vibe :: Boolean, atkShake :: Number }
@@ -304,7 +317,7 @@ offset fx cell = do
     pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
 
 -- | 描く
-draw :: Fx -> C.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
+draw :: Fx -> D.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
 draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
   for_ s.items \it -> drawItem it (it.t / it.life)
@@ -314,83 +327,83 @@ draw fx c cell theme colsI rowsI = do
   drawItem it p = case it.k of
     RowFlash ys tier -> do
       -- 消えた行が光る。2行以上は中央から上下に広がる
-      C.alpha c (0.85 * (1.0 - p))
-      C.fillStyle c (if tier.acc then theme.acc else "#fff")
+      D.alpha c (0.85 * (1.0 - p))
+      D.fillStyle c (if tier.acc then theme.acc else "#fff")
       let h = if tier.beam then cell * (0.25 + 0.75 * min 1.0 (p * 5.0)) else cell
-      for_ ys \y -> C.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
+      for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
       when tier.acc do
         -- 中心は白く
-        C.fillStyle c "#fff"
-        for_ ys \y -> C.fillRect c 0.0 (toNumber y * cell + cell * 0.38) (cols * cell) (cell * 0.24)
-      C.alpha c 1.0
+        D.fillStyle c "#fff"
+        for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * 0.38) (cols * cell) (cell * 0.24)
+      D.alpha c 1.0
     Sweep top bottom -> do
       -- 光の帯が左から右へ横切る
       let
         x = (p * 1.3 - 0.15) * cols * cell
         w = cell * 2.2
-      g <- C.linearGradient c (x - w) 0.0 (x + w) 0.0
-      C.addStop g 0.0 "rgba(255,255,255,0)"
-      C.addStop g 0.5 "rgba(255,255,255,.9)"
-      C.addStop g 1.0 "rgba(255,255,255,0)"
-      C.fillGradient c g
-      C.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
+      g <- D.linearGradient c (x - w) 0.0 (x + w) 0.0
+      D.addStop g 0.0 "rgba(255,255,255,0)"
+      D.addStop g 0.5 "rgba(255,255,255,.9)"
+      D.addStop g 1.0 "rgba(255,255,255,0)"
+      D.fillGradient c g
+      D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
     Ring y big -> do
       -- 消えた行の中心から広がる衝撃波
       let r = (0.6 + p * cols * (if big then 1.1 else 0.7)) * cell
-      C.alpha c (1.0 - p)
-      C.strokeStyle c theme.acc
-      C.lineWidth c (max 1.0 (cell * (if big then 0.5 else 0.3) * (1.0 - p)))
-      C.beginPath c
-      C.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
-      C.stroke c
-      C.alpha c 1.0
+      D.alpha c (1.0 - p)
+      D.strokeStyle c theme.acc
+      D.lineWidth c (max 1.0 (cell * (if big then 0.5 else 0.3) * (1.0 - p)))
+      D.beginPath c
+      D.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
+      D.stroke c
+      D.alpha c 1.0
     Glow -> do
       -- 盤面全体がふわっと光り、縁が輝く
-      C.alpha c (0.28 * (1.0 - p))
-      C.fillStyle c theme.acc
-      C.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
-      C.alpha c (1.0 - p)
+      D.alpha c (0.28 * (1.0 - p))
+      D.fillStyle c theme.acc
+      D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
+      D.alpha c (1.0 - p)
       let lw = cell * 0.5 * (1.0 - p)
-      C.lineWidth c lw
-      C.strokeStyle c theme.acc
-      C.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
-      C.alpha c 1.0
+      D.lineWidth c lw
+      D.strokeStyle c theme.acc
+      D.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
+      D.alpha c 1.0
     Star d -> do
       -- 4つ角のきらめき
       let
         sz = d.size * cell * sin (pi * p)
         cx = d.x * cell
         cy = d.y * cell
-      C.fillStyle c "#fff"
-      C.alpha c 0.95
-      C.beginPath c
-      C.moveTo c cx (cy - sz)
-      C.quadTo c cx cy (cx + sz) cy
-      C.quadTo c cx cy cx (cy + sz)
-      C.quadTo c cx cy (cx - sz) cy
-      C.quadTo c cx cy cx (cy - sz)
-      C.fill c
-      C.alpha c 1.0
+      D.fillStyle c "#fff"
+      D.alpha c 0.95
+      D.beginPath c
+      D.moveTo c cx (cy - sz)
+      D.quadTo c cx cy (cx + sz) cy
+      D.quadTo c cx cy cx (cy + sz)
+      D.quadTo c cx cy (cx - sz) cy
+      D.quadTo c cx cy cx (cy - sz)
+      D.fill c
+      D.alpha c 1.0
     Conf d -> do
       -- 紙吹雪
-      C.save c
-      C.alpha c (if p > 0.8 then (1.0 - p) / 0.2 else 1.0)
-      C.translate c (d.x * cell) (d.y * cell)
-      C.rotate c d.rot
-      C.fillStyle c (fromMaybe "#fff" (O.lookup d.kind theme.blocks))
+      D.save c
+      D.alpha c (if p > 0.8 then (1.0 - p) / 0.2 else 1.0)
+      D.translate c (d.x * cell) (d.y * cell)
+      D.rotate c d.rot
+      D.fillStyle c (fromMaybe "#fff" (O.lookup d.kind theme.blocks))
       let k = abs (cos (d.rot * 1.7))
-      C.fillRect c (-cell * 0.18) (-cell * 0.09 * k - 0.5) (cell * 0.36) (cell * 0.18 * k + 1.0)
-      C.restore c
+      D.fillRect c (-cell * 0.18) (-cell * 0.09 * k - 0.5) (cell * 0.36) (cell * 0.18 * k + 1.0)
+      D.restore c
     Land cells -> do
-      C.fillStyle c ("rgba(255,255,255," <> show (0.55 * (1.0 - p)) <> ")")
-      for_ cells \pt -> when (pt.y >= 0) $ C.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
+      D.fillStyle c ("rgba(255,255,255," <> show (0.55 * (1.0 - p)) <> ")")
+      for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
     Dot d -> do
       let sz = cell * 0.28 * (1.0 - p * 0.6)
-      C.alpha c (1.0 - p * p)
+      D.alpha c (1.0 - p * p)
       col <- colorOf theme d.kind
-      C.fillStyle c col
-      C.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
-      C.alpha c 1.0
+      D.fillStyle c col
+      D.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
+      D.alpha c 1.0
     Text d -> do
       let
         px = max 12.0 (cell * 1.15 * d.size)
@@ -405,26 +418,26 @@ draw fx c cell theme colsI rowsI = do
         cx = cols * cell / 2.0
       -- 縁取りした文字を描くのは重いので、作り置きの絵を写す
       spr <- textSprite d.text px (if d.acc then theme.acc else theme.ink)
-      C.save c
-      C.translate c cx y
-      C.scale c k k
-      C.alpha c (if p < 0.7 then 1.0 else (1.0 - p) / 0.3)
-      C.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
-      C.restore c
-      C.alpha c 1.0
+      D.save c
+      D.translate c cx y
+      D.scale c k k
+      D.alpha c (if p < 0.7 then 1.0 else (1.0 - p) / 0.3)
+      D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
+      D.restore c
+      D.alpha c 1.0
 
 -- ===== 文字の絵の作り置き =====
 -- 縁取りした文字は描くのが重い（とくに Firefox）ので、同じ文字・大きさ・色は1回だけ描いて、あとは写す
 
 -- | 作り置きした文字の絵と、その大きさ
-type TextSprite = { img :: C.Image, w :: Number, h :: Number }
+type TextSprite = { img :: D.Image, w :: Number, h :: Number }
 
 -- | 作り置きした文字の絵の入れ物（鍵＝文字・大きさ・色・画素倍率）
 textSprites :: Ref.Ref (O.Object TextSprite)
 textSprites = unsafePerformEffect (Ref.new O.empty)
 
 -- | 文字の幅を測るための小さなキャンバス（最初に使うときに作る）
-measurer :: Ref.Ref (Maybe C.Ctx)
+measurer :: Ref.Ref (Maybe D.Ctx)
 measurer = unsafePerformEffect (Ref.new Nothing)
 
 -- | 文字の読み込みが終わったときなどに捨てる（前の字体で作った絵を使わないように）
@@ -434,7 +447,7 @@ clearTextCache = Ref.write O.empty textSprites
 -- | 文字の絵を返す（あれば使い回し、なければ縁取りして描いて作り置き）
 textSprite :: String -> Number -> String -> Effect TextSprite
 textSprite text px color = do
-  d <- C.pixelRatio
+  d <- D.pixelRatio
   let key = text <> "|" <> show px <> "|" <> color <> "|" <> show d
   cache <- Ref.read textSprites
   case O.lookup key cache of
@@ -443,26 +456,232 @@ textSprite text px color = do
       m <- Ref.read measurer >>= case _ of
         Just ctx -> pure ctx
         Nothing -> do
-          l <- C.layer 1.0 1.0
+          l <- D.layer 1.0 1.0
           Ref.write (Just l.ctx) measurer
           pure l.ctx
-      C.font m (C.roundedFont px)
-      tw <- C.measure m text
+      D.font m (D.roundedFont px)
+      tw <- D.measure m text
       let
         lw = px * 0.22
         w = toNumber (ceil (tw + lw + 4.0))
         h = toNumber (ceil (px * 1.6 + lw))
-      sp <- C.layer w h
+      sp <- D.layer w h
       let c = sp.ctx
-      C.font c (C.roundedFont px)
-      C.textAlign c "center"
-      C.textBaseline c "middle"
-      C.lineJoin c "round"
-      C.lineWidth c lw
-      C.strokeStyle c "#fff"
-      C.strokeText c text (w / 2.0) (h / 2.0)
-      C.fillStyle c color
-      C.fillText c text (w / 2.0) (h / 2.0)
+      D.font c (D.roundedFont px)
+      D.textAlign c "center"
+      D.textBaseline c "middle"
+      D.lineJoin c "round"
+      D.lineWidth c lw
+      D.strokeStyle c "#fff"
+      D.strokeText c text (w / 2.0) (h / 2.0)
+      D.fillStyle c color
+      D.fillText c text (w / 2.0) (h / 2.0)
       let s = { img: sp.img, w, h }
       Ref.write (O.insert key s (if O.size cache > 60 then O.empty else cache)) textSprites
       pure s
+
+-- ===== おじゃまを送る演出 =====
+
+-- | おじゃまを送ったときの演出。送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
+-- | 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
+-- | 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
+-- | 種類を足すときは attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
+
+-- | おじゃまを送る演出の種類の表（メニューの選択肢になる）
+attackStyles :: Array { id :: String, name :: String }
+attackStyles =
+  [ { id: "none", name: "なし" }
+  , { id: "text", name: "文字だけ" }
+  , { id: "orb", name: "光の玉" }
+  , { id: "comet", name: "流れ星" }
+  , { id: "beam", name: "ビーム" }
+  ]
+
+-- | 同時に飛ばす数の上限（重くならないように）
+maxShots :: Int
+maxShots = 40
+
+-- | 飛ぶ時間(ms)
+flyTime :: Number
+flyTime = 520.0
+
+-- | 流れ星の尾の点の数
+trailLen :: Int
+trailLen = 16
+
+-- | 画面上の点
+type Point = { x :: Number, y :: Number }
+
+-- | 1つの弾の部品：head 光の玉、trail 流れ星の尾、ring 届いたときの輪、beam 光線（外側と芯）
+type Parts = { head :: Array D.Element, trail :: Array D.Element, ring :: Array D.Element, beam :: Array D.Element }
+
+-- | 飛んでいる弾1つ：種類・出発点 a・到着点 b・途中の点 mid・おじゃまの段数 n・経過と寿命・届いたときの処理・尾・部品
+type Shot =
+  { style :: String, a :: Point, b :: Point, mid :: Point, n :: Int, t :: Number, life :: Number
+  , hit :: Maybe (Effect Unit), trail :: Array Point, parts :: Parts
+  }
+
+-- | 演出の入れ物：描く先の層（#fxLayer）と、いま飛んでいる弾の一覧
+type AttackFx = { layer :: D.Element, shots :: Ref.Ref (Array Shot) }
+
+-- | 演出の入れ物を作る
+newAttackFx :: D.Element -> Effect AttackFx
+newAttackFx layer = do
+  shots <- Ref.new []
+  pure { layer, shots }
+
+-- | 全部消す
+clearShots :: AttackFx -> Effect Unit
+clearShots fx = do
+  Ref.read fx.shots >>= traverse_ removeParts
+  Ref.write [] fx.shots
+
+-- | 弾の部品（画面の要素）を取り除く
+removeParts :: Shot -> Effect Unit
+removeParts s = traverse_ D.remove (s.parts.head <> s.parts.trail <> s.parts.ring <> s.parts.beam)
+
+-- | 弾の大きさ（送った段数で大きくなる）
+shotSize :: Int -> Number
+shotSize n = 7.0 + toNumber (min n 8) * 2.2
+
+-- | 部品を作る（出番まで見えないようにしておく）
+newParts :: D.Element -> String -> Number -> Effect Parts
+newParts layer style size = do
+  let
+    mk cls = do
+      e <- D.appendDiv layer cls
+      D.setStyle e "opacity" "0"
+      pure e
+    sized r e = D.setStyle e "width" (cssPx (2.0 * r)) *> D.setStyle e "height" (cssPx (2.0 * r)) *> pure e
+  -- 先に作ったものが下になるので、尾 → 玉 の順に作る
+  trail <- if style == "comet" then for (A.range 1 trailLen) \_ -> mk "dot" >>= sized size else pure []
+  head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * 1.8))
+  ring <- if style == "beam" then pure [] else A.singleton <$> mk "ring"
+  beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
+  pure { head, trail, ring, beam }
+
+-- | 送る。onHit は届いたときに呼ばれる
+sendShot :: AttackFx -> String -> D.Rect -> D.Rect -> Int -> Effect Unit -> Effect Unit
+sendShot fx style from to n onHit = do
+  shots <- Ref.read fx.shots
+  if style == "none" || style == "text" || A.length shots >= maxShots then when (style /= "none") onHit
+  else do
+    let
+      a = { x: from.left + from.width / 2.0, y: from.top + from.height * 0.45 }
+      b = { x: to.left + to.width / 2.0, y: to.top + to.height * 0.45 }
+      -- 弧を描いて飛ぶよう、途中の点を横にずらす
+      mid = { x: (a.x + b.x) / 2.0 + (b.y - a.y) * 0.25, y: (a.y + b.y) / 2.0 - abs (b.x - a.x) * 0.25 - 40.0 }
+      count = if style == "orb" then min n 6 else 1
+    new <- for (A.range 0 (count - 1)) \k -> do
+      ps <- newParts fx.layer style (shotSize n)
+      pure
+        { style, a, b, mid, n, t: -(toNumber k) * 70.0, life: if style == "beam" then 420.0 else flyTime
+        , hit: if k == count - 1 then Just onHit else Nothing, trail: [], parts: ps
+        }
+    Ref.write (shots <> new) fx.shots
+
+-- | 時間を進める（届いたら onHit を呼ぶ。終わった弾の部品は片づける）
+updateShots :: AttackFx -> Number -> Effect Unit
+updateShots fx dt = do
+  shots <- Ref.read fx.shots
+  let
+    moved = map (\s -> s { t = s.t + dt }) shots
+    arrived s = case s.hit of
+      Just _ -> s.t >= (if s.style == "beam" then 120.0 else s.life)
+      Nothing -> false
+    hits = A.mapMaybe (\s -> if arrived s then s.hit else Nothing) moved
+    next = map (\s -> if arrived s then s { hit = Nothing } else s) moved
+    done s = s.t >= s.life + 220.0
+  traverse_ removeParts (A.filter done next)
+  Ref.write (A.filter (not <<< done) next) fx.shots
+  sequence_ hits
+
+-- | 部品を今の位置・濃さにする
+drawShots :: AttackFx -> Effect Unit
+drawShots fx = do
+  shots <- Ref.read fx.shots
+  updated <- for shots \s -> if s.t < 0.0 then pure s else showShot s
+  -- 流れ星の尾を覚えておく（動かしている間に増えた弾は残す）
+  Ref.modify_ (\now -> updated <> A.drop (A.length updated) now) fx.shots
+
+-- | 弾の今の経過時間（t）に合わせて、部品の位置・透明度を更新する（種類ごとに動きが違う。t を進めるのは別の処理）
+showShot :: Shot -> Effect Shot
+showShot s
+  | s.style == "beam" = do
+      -- まっすぐな光線：一瞬で伸び、太さが増してから消える
+      let
+        size = shotSize s.n
+        grow = min 1.0 (s.t / 120.0)
+        fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - 120.0) / (s.life - 120.0))
+        x = s.a.x + (s.b.x - s.a.x) * grow
+        y = s.a.y + (s.b.y - s.a.y) * grow
+      forWithIndex_ s.parts.beam \i e ->
+        if i == 0 then beamLine e s.a x y (size * 1.6) (0.45 * fade) else beamLine e s.a x y (size * 0.45) (0.95 * fade)
+      pure s
+  | s.t > s.life = do
+      -- 届いたあと：小さくはじける輪
+      let
+        q = (s.t - s.life) / 220.0
+        bw = 3.0 * (1.0 - q) + 1.0
+        r = shotSize s.n * (1.0 + q * 2.5) + bw / 2.0
+      traverse_ hidePart (s.parts.head <> s.parts.trail)
+      for_ s.parts.ring \e -> do
+        D.setStyle e "width" (cssPx (2.0 * r))
+        D.setStyle e "height" (cssPx (2.0 * r))
+        D.setStyle e "borderWidth" (cssPx bw)
+        D.setStyle e "transform" (cssTranslate (s.b.x - r) (s.b.y - r))
+        D.setStyle e "opacity" (show (1.0 - q))
+      pure s
+  | otherwise = do
+      let
+        size = shotSize s.n
+        pt = bezier s.a s.mid s.b (easeOut (min 1.0 (s.t / s.life)))
+        trail = if s.style == "comet" then A.takeEnd trailLen (A.snoc s.trail pt) else []
+        len = toNumber (A.length trail)
+      -- 流れ星：通った跡が尾になる（新しい点ほど大きく濃い）
+      forWithIndex_ s.parts.trail \i e -> case A.index trail i of
+        Just q -> do
+          let k = toNumber (i + 1) / len
+          D.setStyle e "transform" (cssTranslate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
+          D.setStyle e "opacity" (show (k * 0.6))
+        Nothing -> hidePart e
+      for_ s.parts.head \e -> do
+        D.setStyle e "transform" (cssTranslate (pt.x - size * 1.8) (pt.y - size * 1.8))
+        D.setStyle e "opacity" "1"
+      pure s { trail = trail }
+
+-- | a から (x, y) への線（端は丸い）。太さ w、濃さ alpha
+beamLine :: D.Element -> Point -> Number -> Number -> Number -> Number -> Effect Unit
+beamLine e a x y w alpha = do
+  let
+    dx = x - a.x
+    dy = y - a.y
+  D.setStyle e "width" (cssPx (sqrt (dx * dx + dy * dy) + w))
+  D.setStyle e "height" (cssPx w)
+  D.setStyle e "transformOrigin" (cssPx (w / 2.0) <> " " <> cssPx (w / 2.0))
+  D.setStyle e "transform" (cssTranslate (a.x - w / 2.0) (a.y - w / 2.0) <> " rotate(" <> show (atan2 dy dx) <> "rad)")
+  D.setStyle e "opacity" (show alpha)
+
+-- | 要素を見えなくする
+hidePart :: D.Element -> Effect Unit
+hidePart e = D.setStyle e "opacity" "0"
+
+-- | 数を CSS の cssPx にする
+cssPx :: Number -> String
+cssPx n = show n <> "px"
+
+-- | CSS の cssTranslate の文字を作る
+cssTranslate :: Number -> Number -> String
+cssTranslate x y = "translate(" <> cssPx x <> "," <> cssPx y <> ")"
+
+-- | 動きの緩急（はじめ速く、終わりゆっくり）
+easeOut :: Number -> Number
+easeOut p = 1.0 - pow (1.0 - p) 3.0
+
+-- | 3点の曲線（弾の軌道）上の、割合 t の点
+bezier :: Point -> Point -> Point -> Number -> Point
+bezier a m b t =
+  let
+    u = 1.0 - t
+  in
+    { x: u * u * a.x + 2.0 * u * t * m.x + t * t * b.x, y: u * u * a.y + 2.0 * u * t * m.y + t * t * b.y }

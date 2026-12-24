@@ -3,24 +3,6 @@ module Blk.Main (main) where
 
 import Prelude
 
-import Blk.AIControl (ParamKind(..))
-import Blk.AIControl as AC
-import Blk.AttackFx as AF
-import Blk.Look as BG
-import Blk.Canvas as C
-import Blk.Dom as D
-import Blk.Effects as F
-import Blk.Engine (Event(..), Game, Step)
-import Blk.Engine as E
-import Blk.Input as Input
-import Blk.Settings (closestN, dataOf, el, fixed2, garbageRules, getB, getI, getN, idx, intOf, jsNum, loadAIs, loadSettings, numOf, ruleNow, targetOf, upTo)
-import Blk.Learn as Learn
-import Blk.Perf as Perf
-import Blk.Look as Look
-import Blk.Render as R
-import Blk.Sound as Snd
-import Blk.Stats as S
-import Blk.Look as T
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.Int (floor, toNumber)
@@ -36,6 +18,22 @@ import Effect.Random (random)
 import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
+import Blk.AIControl (ParamKind(..))
+import Blk.AIControl as AC
+import Blk.Look as BG
+import Blk.Dom as D
+import Blk.Effects as F
+import Blk.Engine (Event(..), Game, Step)
+import Blk.Engine as E
+import Blk.Input as Input
+import Blk.Settings (closestN, dataOf, el, fixed2, garbageRules, getB, getI, getN, idx, intOf, jsNum, loadAIs, loadSettings, numOf, ruleNow, targetOf, upTo)
+import Blk.Learn as Learn
+import Blk.Perf as Perf
+import Blk.Look as Look
+import Blk.Render as R
+import Blk.Sound as Snd
+import Blk.Stats as S
+import Blk.Look as T
 import Blk.Menu (adjust, applyTheme, changeSize, closeAI, closeLearn, openLearn, fmtParam, garbageHtml, hideOverlay, modifyAI, openAI, renderAI, renderGarbage, renderMenu, renderPresets, renderRecord, renderSound, saveAIs, saveSound, seg, setGarbage, showOverlay, unsafeHead)
 import Blk.Screen (App, applyHelp, Player, aiBudget, aiCfg, aiLabel, applySkin5, boardRect, buzz, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, goZoom, heard, holdCount, inGame, isHumanSlot, layout, maybe', nameOf, openZoom, paint, resetCallouts, setSize, sfx, showZoomPos, traverse_, vibrate)
 
@@ -99,7 +97,7 @@ attack app p lines = do
       when o.text (nameOf app t.i >>= F.sent p.fx lines)
       from <- boardRect app p.i
       to <- boardRect app t.i
-      AF.send app.attack s.attackFx from to lines (F.hit t.fx lines)
+      F.sendShot app.attack s.attackFx from to lines (F.hit t.fx lines)
 
 -- | AI が盤面を動かすときの窓口（人の操作と違って音は鳴らさない）
 handleOf :: App -> Player -> AC.Handle
@@ -149,7 +147,7 @@ start app = do
   Ref.write 0.0 app.elapsed
   Ref.write 0.0 app.rushT
   closeZoom app
-  AF.clear app.attack
+  F.clearShots app.attack
   resetCallouts
   sfx app "start"
   hideOverlay app
@@ -178,8 +176,8 @@ loop app now = do
     let dt = min 100.0 (now - last)
     Ref.write now app.last
     Ref.modify_ (_ + dt) app.playTime
-    AF.update app.attack dt
-    AF.draw app.attack
+    F.updateShots app.attack dt
+    F.drawShots app.attack
     -- AI は普段はワーカーで同時に考える。ワーカーが使えない環境では画面側で考え、
     -- 1フレームで考えすぎないよう、長く待っている AI から順に考える（必ず1人は考える）
     t0 <- D.perfNow
@@ -466,7 +464,7 @@ fitAppHeight app = do
 main :: Effect Unit
 main = do
   ua <- D.userAgent
-  when (Str.contains (Str.Pattern "Firefox/") ua) (C.setMaxRatio firefoxMaxRatio *> Perf.setBitmap true)
+  when (Str.contains (Str.Pattern "Firefox/") ua) (D.setMaxRatio firefoxMaxRatio *> Perf.setBitmap true)
   Perf.init -- ?perf で計測表示、?dpr=数 で倍率の上限
   Learn.init -- ニューラルネットの重み（保存してあるもの）を読む
   getB "perf" false >>= \on -> unless (not on) (Perf.setShown true)
@@ -484,7 +482,7 @@ main = do
   theme <- Ref.new (unsafeHead T.themes)
   sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft, inst: s.inst })
   attackEl <- el "fxLayer"
-  attackFx <- AF.newAttackFx attackEl
+  attackFx <- F.newAttackFx attackEl
   players <- Ref.new []
   views <- Ref.new []
   zoomIdx <- Ref.new Nothing

@@ -23,7 +23,6 @@ import Data.String as Str
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
-import Blk.Canvas as C
 import Blk.Dom as D
 
 -- | この間隔(ms)をこえたフレームを「遅れ」と数える（60fps の2フレームぶん）
@@ -101,7 +100,7 @@ init = do
   let
     parts = params
     value k = A.findMap (\p -> Str.stripPrefix (Str.Pattern (k <> "=")) p) parts
-  for_ (value "dpr" >>= N.fromString) \r -> when (r > 0.0) (C.setMaxRatio r)
+  for_ (value "dpr" >>= N.fromString) \r -> when (r > 0.0) (D.setMaxRatio r)
   when (flag "flat") (D.body >>= \b -> D.toggleClass b "flat" true)
   when (A.any (\p -> p == "perf" || Str.take 5 p == "perf=") parts) (setShown true)
 
@@ -114,8 +113,8 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
   now <- D.perfNow
   a <- Ref.read acc
   when (now - a.since >= 1000.0 && a.frames > 0) do
-    d <- C.devicePixelRatio
-    r <- C.pixelRatio
+    d <- D.devicePixelRatio
+    r <- D.pixelRatio
     let
       n = toNumber a.frames
       sec = (now - a.since) / 1000.0

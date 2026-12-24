@@ -88,7 +88,7 @@ body:not(.watch) .pane.main { cursor: default; }
 
 /* おじゃまを送ったときの演出を重ねる層 */
 .fxlayer { position: fixed; inset: 0; z-index: 25; pointer-events: none; overflow: hidden; contain: strict; }
-/* おじゃまを送る演出の部品（AttackFx.purs が位置と濃さを毎フレーム変える） */
+/* おじゃまを送る演出の部品（Effects.purs が位置と濃さを毎フレーム変える） */
 .fxlayer > div { position: absolute; left: 0; top: 0; border-radius: 50%; opacity: 0; }
 .fxlayer .orb { background: radial-gradient(closest-side, #fff, var(--acc) 35%, rgba(255,255,255,0)); will-change: transform; }
 .fxlayer .dot { background: var(--acc); }

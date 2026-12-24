@@ -3,21 +3,6 @@ module Blk.Menu where
 
 import Prelude
 
-import Blk.AIControl (AIParams, ParamKind(..))
-import Blk.AIControl as AC
-import Blk.AttackFx as AF
-import Blk.Look as BG
-import Blk.Dom as D
-import Blk.Effects as F
-import Blk.Engine as E
-import Blk.Settings (GarbageRule, attrBool, el, fixed2, garbageRules, jsNum, modeOf, ruleNow, targetOf, upTo)
-import Blk.Perf as Perf
-import Blk.Render as R
-import Blk.Look as Sk
-import Blk.Audio (instruments)
-import Blk.Sound as Snd
-import Blk.Stats as S
-import Blk.Look as T
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.Int (floor, toNumber)
@@ -30,6 +15,20 @@ import Data.Tuple.Nested ((/\))
 import Effect (Effect)
 import Effect.Ref as Ref
 import Foreign.Object as O
+import Blk.AIControl (AIParams, ParamKind(..))
+import Blk.AIControl as AC
+import Blk.Look as BG
+import Blk.Dom as D
+import Blk.Effects as F
+import Blk.Engine as E
+import Blk.Settings (GarbageRule, attrBool, el, fixed2, garbageRules, jsNum, modeOf, ruleNow, targetOf, upTo)
+import Blk.Perf as Perf
+import Blk.Render as R
+import Blk.Look as Sk
+import Blk.Sound (instruments)
+import Blk.Sound as Snd
+import Blk.Stats as S
+import Blk.Look as T
 import Blk.Screen (App, aiCfg, aiLabel, clearPlayers, draw, holdCount, inGame, isHumanSlot, layout, maybe', setSize, traverse_)
 
 -- ===== テーマ =====
@@ -156,7 +155,7 @@ renderMenu app = do
   el "miniFpsSeg" >>= flip D.setHtml (A.foldMap (\f -> "<button type=\"button\" data-minifps=\"" <> show f <> "\" aria-pressed=\"" <> attrBool (f == s.miniFps) <> "\">" <> show f <> "fps</button>") [ 30, 60 ])
   el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\"><button type=\"button\" data-perf=\"1\" aria-pressed=\"" <> attrBool pf <> "\">有</button><button type=\"button\" data-perf=\"0\" aria-pressed=\"" <> attrBool (not pf) <> "\">無</button></div>")
 
-  el "atkSeg" >>= flip D.setHtml (seg AF.styles \k ->
+  el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k ->
     "<button type=\"button\" class=\"chip\" data-atk=\"" <> k.id <> "\" aria-pressed=\"" <> attrBool (k.id == s.attackFx) <> "\">" <> k.name <> "</button>")
 
   el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x ->

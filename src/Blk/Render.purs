@@ -28,46 +28,45 @@ import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
-import Blk.Canvas as C
+import Blk.Dom as D
 import Blk.Dom (same)
 import Blk.Effects as Fx
-import Blk.Engine (Game, ghostY, pending, pendingReady)
+import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
 import Blk.Look (Skin, Theme, colorOf, skinFor)
 import Blk.Perf as Perf
-import Blk.Shapes (cellsOf)
 
 -- ===== ブロック1マスの絵 =====
 -- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）
-sprites :: Ref.Ref (O.Object C.Image)
+sprites :: Ref.Ref (O.Object D.Image)
 sprites = unsafePerformEffect (Ref.new O.empty)
 
 -- | 1マスの絵を、見た目（skin）に従って (x, y) に大きさ s で描く
-cellImage :: C.Ctx -> Skin -> Number -> Number -> Number -> String -> Effect Unit
+cellImage :: D.Ctx -> Skin -> Number -> Number -> Number -> String -> Effect Unit
 cellImage ctx skin x y s color = do
-  d <- C.pixelRatio
+  d <- D.pixelRatio
   let key = skin.id <> "|" <> color <> "|" <> show s <> "|" <> show d
   cache <- Ref.read sprites
   img <- case O.lookup key cache of
     Just img -> pure img
     Nothing -> do
-      sp <- C.sprite s d
+      sp <- D.sprite s d
       skin.draw sp.ctx 0.0 0.0 s color
       -- 増えすぎたら作り直す
       Ref.write (O.insert key sp.img (if O.size cache > 600 then O.empty else cache)) sprites
       -- できあがったら ImageBitmap に差し替える
       bm <- Perf.bitmapOn
-      when bm $ C.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
+      when bm $ D.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
       pure sp.img
-  C.drawImage ctx img x y s s
+  D.drawImage ctx img x y s s
 
 -- | 盤面の止まっている部分（背景・方眼・置かれたブロック）の作り置き。
 -- | 置かれたブロックが変わったとき（置いた・消した・せり上がった）だけ描き直し、ふだんは1枚の絵として写す
 -- | img：写す絵（cv そのもの、または ?bitmap のときは cv から作った ImageBitmap）、cv と ctx：描き直す先
-type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: C.Image, cv :: C.Image, ctx :: C.Ctx }
+type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: D.Image, cv :: D.Image, ctx :: D.Ctx }
 
 -- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか。
 -- | layer：止まっている部分の作り置き（色や見た目を変えたら、呼ぶ側が Nothing にして作り直させる）
-drawBoard :: C.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Ref.Ref (Maybe Layer) -> Effect Unit
+drawBoard :: D.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Ref.Ref (Maybe Layer) -> Effect Unit
 drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   let
     game = toMaybe gameN
@@ -77,13 +76,13 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
     w = cols * cell
     h = rows * cell
   -- 1 ずつ大きく塗る：画素の倍率が端数のとき、端の画素まで塗りきる（盤面のキャンバスは不透明なので、塗り残すと黒が混ざる）
-  C.fillStyle ctx theme.board
-  C.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
-  C.save ctx
+  D.fillStyle ctx theme.board
+  D.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
+  D.save ctx
   o <- case fx of
     Just f -> Fx.offset f cell
     Nothing -> pure { x: 0.0, y: 0.0 }
-  C.translate ctx o.x o.y
+  D.translate ctx o.x o.y
   case game of
     Nothing -> base ctx []
     Just g -> do
@@ -93,20 +92,20 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
         _ -> do
           sp <- case cur of
             Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
-            _ -> C.layer w h
+            _ -> D.layer w h
           -- 前の作り置きがあれば、変わった行だけ描き直す（置いただけなら数行）。なければ全部描く
           -- （画素の倍率が端数のときは、行のつなぎ目に細い筋が出るので、全部描く）
-          dpr <- C.pixelRatio
+          dpr <- D.pixelRatio
           case cur of
             Just l | l.w == w && l.h == h && A.length l.board == A.length g.board && toNumber (floor dpr) == dpr ->
               forWithIndex_ g.board \y row -> when (A.index l.board y /= Just row) (baseRow sp.ctx g.board y)
             _ -> base sp.ctx g.board
           Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
           bm <- Perf.bitmapOn
-          when bm $ C.toBitmap sp.img \b ->
+          when bm $ D.toBitmap sp.img \b ->
             Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
           pure sp.img
-      C.paste ctx img
+      D.paste ctx img
   for_ game \g -> do
     let p = g.piece
     when (not g.over) do
@@ -114,9 +113,9 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
       sk <- skinFor skin p.kind
       when ghost do
         let gy = ghostY g
-        C.alpha ctx 0.22
+        D.alpha ctx 0.22
         for_ p.cells \c -> when (gy + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (gy + c.y) * cell) cell col
-        C.alpha ctx 1.0
+        D.alpha ctx 1.0
       for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
     -- 受け取ったせり上がりの予告（左端の帯）
     -- 濃い部分：もうせり上がる段数　薄い部分：遅れて待っている段数
@@ -125,30 +124,30 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
       ready = min (pendingReady g) all
     when (all > 0) do
       let bw = max 3.0 (cell * 0.22)
-      C.fillStyle ctx theme.acc
-      C.alpha ctx 0.35
-      C.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
-      C.alpha ctx 1.0
-      C.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
+      D.fillStyle ctx theme.acc
+      D.alpha ctx 0.35
+      D.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
+      D.alpha ctx 1.0
+      D.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
   for_ fx \f -> Fx.draw f ctx cell theme colsI rowsI
-  C.restore ctx
+  D.restore ctx
   for_ game \g -> when g.over do
-    C.fillStyle ctx "rgba(255,255,255,.6)"
-    C.fillRect ctx 0.0 0.0 w h
+    D.fillStyle ctx "rgba(255,255,255,.6)"
+    D.fillRect ctx 0.0 0.0 w h
   where
   cols' = toNumber colsI
   w' = cols' * cell
   h' = toNumber rowsI * cell
   -- 背景・方眼・置かれたブロック
   base c board = do
-    C.fillStyle c theme.board
-    C.fillRect c 0.0 0.0 (w' + 1.0) (h' + 1.0)
-    C.strokeStyle c (theme.ink <> "12")
-    C.lineWidth c 1.0
-    C.beginPath c
-    for_ (upTo (colsI - 1)) \x -> C.moveTo c (toNumber x * cell + 0.5) 0.0 *> C.lineTo c (toNumber x * cell + 0.5) h'
-    for_ (upTo (rowsI - 1)) \y -> C.moveTo c 0.0 (toNumber y * cell + 0.5) *> C.lineTo c w' (toNumber y * cell + 0.5)
-    C.stroke c
+    D.fillStyle c theme.board
+    D.fillRect c 0.0 0.0 (w' + 1.0) (h' + 1.0)
+    D.strokeStyle c (theme.ink <> "12")
+    D.lineWidth c 1.0
+    D.beginPath c
+    for_ (upTo (colsI - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h'
+    for_ (upTo (rowsI - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w' (toNumber y * cell + 0.5)
+    D.stroke c
     forWithIndex_ board \y row -> forWithIndex_ row \x t ->
       when (t /= "") do
         sk <- skinFor skin t
@@ -157,14 +156,14 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   -- 1行だけ描き直す（背景・方眼・その行のブロック）。変わった行だけ直すとき用
   baseRow c board y = do
     let y0 = toNumber y * cell
-    C.fillStyle c theme.board
-    C.fillRect c 0.0 y0 (w' + 1.0) (cell + (if y == rowsI - 1 then 1.0 else 0.0))
-    C.strokeStyle c (theme.ink <> "12")
-    C.lineWidth c 1.0
-    C.beginPath c
-    for_ (upTo (colsI - 1)) \x -> C.moveTo c (toNumber x * cell + 0.5) y0 *> C.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
-    when (y >= 1) (C.moveTo c 0.0 (y0 + 0.5) *> C.lineTo c w' (y0 + 0.5))
-    C.stroke c
+    D.fillStyle c theme.board
+    D.fillRect c 0.0 y0 (w' + 1.0) (cell + (if y == rowsI - 1 then 1.0 else 0.0))
+    D.strokeStyle c (theme.ink <> "12")
+    D.lineWidth c 1.0
+    D.beginPath c
+    for_ (upTo (colsI - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
+    when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w' (y0 + 0.5))
+    D.stroke c
     forWithIndex_ (fromMaybe [] (A.index board y)) \x t ->
       when (t /= "") do
         sk <- skinFor skin t
@@ -211,12 +210,12 @@ holdSlotAt y u hold =
     if hold > 0 && y / u >= labelH && i < hold then i else -1
 
 -- | 小さな枠（盤面の色の角丸）を描き、その中にブロック t を小さく描く（HOLD・NEXT 用。t が空なら枠だけ。a：透明度）
-drawMini :: C.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Number -> Effect Unit
+drawMini :: D.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Number -> Effect Unit
 drawMini ctx t x y u theme skin a = do
-  C.fillStyle ctx theme.board
-  C.beginPath ctx
-  C.roundRect ctx x y (boxW * u) ((boxH - 0.3) * u) (min 3.0 (u * 0.2))
-  C.fill ctx
+  D.fillStyle ctx theme.board
+  D.beginPath ctx
+  D.roundRect ctx x y (boxW * u) ((boxH - 0.3) * u) (min 3.0 (u * 0.2))
+  D.fill ctx
   when (t /= "") do
     let
       cells = cellsOf t
@@ -231,24 +230,24 @@ drawMini ctx t x y u theme skin a = do
       oy = y + ((boxH - 0.3) * u - h * k) / 2.0
     sk <- skinFor skin t
     col <- colorOf theme t
-    C.alpha ctx a
+    D.alpha ctx a
     for_ cells \c -> cellImage ctx sk (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k col
-    C.alpha ctx 1.0
+    D.alpha ctx 1.0
 
 -- | HOLD と NEXT の帯。full：見出しも描く（false なら枠の中だけ描き直す。見出しはゲーム中変わらないうえ、
 -- | 文字の設定（font）が重いので、配置や見た目が変わったときだけ描く）
-drawSide :: C.Ctx -> Nullable Game -> Number -> Theme -> Skin -> Int -> Int -> Boolean -> Effect Unit
+drawSide :: D.Ctx -> Nullable Game -> Number -> Theme -> Skin -> Int -> Int -> Boolean -> Effect Unit
 drawSide ctx gameN u theme skin next hold full = do
   let
     game = toMaybe gameN
     w = boxW * u
-  when full (C.clearRect ctx 0.0 0.0 (w + 1.0) (sideUnits next hold * u + 2.0))
+  when full (D.clearRect ctx 0.0 0.0 (w + 1.0) (sideUnits next hold * u + 2.0))
   -- 見出しは枠の幅に入る大きさに（細い帯でも「HOLD」「NEXT」が切れないように）
   let
     widest fs = do
-      C.font ctx (C.roundedFont fs)
-      a <- C.measure ctx "HOLD"
-      b <- C.measure ctx "NEXT"
+      D.font ctx (D.roundedFont fs)
+      a <- D.measure ctx "HOLD"
+      b <- D.measure ctx "NEXT"
       pure (max a b)
     fit fs = do
       m <- widest fs
@@ -262,27 +261,27 @@ drawSide ctx gameN u theme skin next hold full = do
       Ref.write (O.insert (show u) x (if O.size cache > 40 then O.empty else cache)) labelFits
       pure x
   when full do
-    C.font ctx (C.roundedFont lf.fs)
-    C.textBaseline ctx "middle"
-    C.textAlign ctx "left"
+    D.font ctx (D.roundedFont lf.fs)
+    D.textBaseline ctx "middle"
+    D.textAlign ctx "left"
   let showLabel = full && lf.m <= w - 2.0 -- 入りきらないほど小さい盤面では見出しを出さない
   yRef <- Ref.new 0.0
   let
     label text = do
       y <- Ref.read yRef
       when showLabel do
-        C.fillStyle ctx theme.dim
-        C.fillText ctx text 2.0 (y + labelH * u * 0.5)
+        D.fillStyle ctx theme.dim
+        D.fillText ctx text 2.0 (y + labelH * u * 0.5)
       Ref.write (y + labelH * u) yRef
     slot t a = do
       y <- Ref.read yRef
       -- 描き直すときは枠のところだけ消す。画素の境目まで広げ、上の見出しの字にはかからないようにする
       unless full do
-        d <- C.pixelRatio
+        d <- D.pixelRatio
         let
           y0 = toNumber (floor (y * d)) / d
           y1 = y + (boxH - 0.3) * u
-        C.clearRect ctx 0.0 y0 (w + 1.0) (y1 - y0 + 1.0 / d)
+        D.clearRect ctx 0.0 y0 (w + 1.0) (y1 - y0 + 1.0 / d)
       drawMini ctx t 0.0 y u theme skin a
       Ref.write (y + boxH * u) yRef
   when (hold > 0) do
@@ -301,17 +300,17 @@ drawSide ctx gameN u theme skin next hold full = do
 
 -- ===== メニューの見本 =====
 -- T と O などを並べて描く（4マスの見た目）
-drawSample :: C.Canvas -> Skin -> Theme -> Effect Unit
+drawSample :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample cv skin theme = do
-  ctx <- C.sizeCanvas cv 60.0 24.0
+  ctx <- D.sizeCanvas cv 60.0 24.0
   for_ sample \p -> skin.draw ctx (p.x * 12.0) (p.y * 12.0) 12.0 (fromMaybe "#888" (O.lookup p.t theme.blocks))
   where
   sample = map (\(a /\ b /\ t) -> { x: a, y: b, t }) [ 0.0 /\ 0.0 /\ "T", 1.0 /\ 0.0 /\ "T", 2.0 /\ 0.0 /\ "T", 1.0 /\ 1.0 /\ "T", 3.0 /\ 0.0 /\ "O", 4.0 /\ 0.0 /\ "O", 3.0 /\ 1.0 /\ "O", 4.0 /\ 1.0 /\ "O", 0.0 /\ 1.0 /\ "S", 2.0 /\ 1.0 /\ "Z" ]
 
 -- F と I5 を5マスの色で描く（5マスの見た目）
-drawSample5 :: C.Canvas -> Skin -> Theme -> Effect Unit
+drawSample5 :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample5 cv skin theme = do
-  ctx <- C.sizeCanvas cv 60.0 48.0
+  ctx <- D.sizeCanvas cv 60.0 48.0
   for_ sample \p -> do
     col <- colorOf theme p.t
     skin.draw ctx (p.x * 12.0) (p.y * 12.0) 12.0 col

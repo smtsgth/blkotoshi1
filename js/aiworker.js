@@ -1,3 +1,3 @@
-// AI のワーカーの入口（中身は src/Blk/Worker.purs）
-import { main } from '../output/Blk.Worker/index.js';
-main();
+// AI のワーカーの入口（中身は src/Blk/AI.purs の workerMain）
+import { workerMain } from '../output/Blk.AI/index.js';
+workerMain();

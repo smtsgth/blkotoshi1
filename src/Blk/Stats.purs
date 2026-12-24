@@ -14,7 +14,6 @@ module Blk.Stats
   , modeLabel
   , recentMax
   , fmtTime
-  , fmtDate
   , num
   , ruleKey
   , ruleName
@@ -31,6 +30,7 @@ module Blk.Stats
 import Prelude
 
 import Blk.Dom as D
+import Blk.Dom (fmtDate)
 import Blk.Engine (pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap, sum)
@@ -96,7 +96,6 @@ fmtLong ms =
   in
     if h > 0 then show h <> "時間" <> show m <> "分" else show m <> "分"
 
-foreign import fmtDate :: Number -> String
 
 -- ===== ルール =====
 

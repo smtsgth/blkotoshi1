@@ -36,7 +36,7 @@ import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Blk.Shapes (Pt, cellsOf, kicks, rotateCells, spawnAt, types)
+import Blk.Engine (Pt, cellsOf, kicks, rotateCells, spawnAt, types)
 
 -- ===== ビット盤面 =====
 -- 盤面は「行の配列」で、1行は整数1つ。x 列目のマスが埋まっていれば、下から x 番目のビットが 1。

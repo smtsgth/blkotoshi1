@@ -1,6 +1,7 @@
 -- | CPUの思考：置ける場所を全部試して、盤面の「良さ」が最も高い場所を選ぶ。
 -- | 速く計算するため、盤面を「1行＝ビットの数」の並びに置き換えて調べる。
 -- | 先読みはビームサーチ：各手で評価の高い候補を width 個だけ残して、depth 手先まで進める
+-- | 重い先読みでも画面が止まらないように、ワーカー（js/aiworker.js → workerMain）でも動く。問い合わせの形は AIControl の postAsk / onAnswer と対になる
 module Blk.AI
   ( AICfg
   , Request
@@ -8,6 +9,7 @@ module Blk.AI
   , Result
   , soon
   , decide
+  , workerMain
   ) where
 
 import Prelude
@@ -226,3 +228,12 @@ decide req = do
   maybe' m f = case m of
     Just v -> f v
     Nothing -> pure Nothing
+
+-- ===== ワーカーの入口 =====
+
+foreign import onAsk :: (Int -> Request -> Effect Unit) -> Effect Unit
+foreign import answer :: Int -> Result -> Effect Unit
+
+-- | ワーカーの入口：問い合わせ（盤面）を受けて AI に考えさせ、答えを返す
+workerMain :: Effect Unit
+workerMain = onAsk \id req -> decide req >>= answer id

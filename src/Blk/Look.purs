@@ -22,9 +22,6 @@ module Blk.Look
 
 import Prelude
 
-import Blk.Canvas as C
-import Blk.Dom as D
-import Blk.Shapes (colorKey, pento)
 import Data.Array as A
 import Data.Foldable (sum)
 import Data.FoldableWithIndex (forWithIndex_)
@@ -44,6 +41,8 @@ import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Foreign.Object as O
+import Blk.Dom as D
+import Blk.Engine (colorKey, pento)
 
 -- | "#rrggbb" を数にする
 parseHex :: String -> Int
@@ -155,7 +154,7 @@ offset = case _ of
   _ -> 0.0
 
 -- | (ctx, x, y, 1マスの大きさ, 色) で1マスを描く
-type Draw = C.Ctx -> Number -> Number -> Number -> String -> Effect Unit
+type Draw = D.Ctx -> Number -> Number -> Number -> String -> Effect Unit
 
 -- | ブロックの見た目：id・名前・1マスを描く関数
 type Skin = { id :: String, name :: String, draw :: Draw }
@@ -179,69 +178,69 @@ skinById id = fromMaybe gl (A.find (\k -> k.id == id) skins)
 -- | 見た目：光沢
 gloss :: Draw
 gloss c x y s col = do
-  C.fillStyle c col *> C.fillRect c x y s s
-  C.fillStyle c (shade col 0.4) *> C.fillRect c x y s (s * 0.14)
-  C.fillStyle c (shade col (-0.18)) *> C.fillRect c x (y + s * 0.82) s (s * 0.18)
-  C.fillStyle c "rgba(255,255,255,.55)" *> C.fillRect c (x + s * 0.18) (y + s * 0.24) (s * 0.36) (s * 0.12)
-  C.strokeStyle c (shade col (-0.22))
-  C.lineWidth c 1.0
-  C.strokeRect c (x + 0.5) (y + 0.5) (s - 1.0) (s - 1.0)
+  D.fillStyle c col *> D.fillRect c x y s s
+  D.fillStyle c (shade col 0.4) *> D.fillRect c x y s (s * 0.14)
+  D.fillStyle c (shade col (-0.18)) *> D.fillRect c x (y + s * 0.82) s (s * 0.18)
+  D.fillStyle c "rgba(255,255,255,.55)" *> D.fillRect c (x + s * 0.18) (y + s * 0.24) (s * 0.36) (s * 0.12)
+  D.strokeStyle c (shade col (-0.22))
+  D.lineWidth c 1.0
+  D.strokeRect c (x + 0.5) (y + 0.5) (s - 1.0) (s - 1.0)
 
 -- | 見た目：ベタ塗り（少し濃いふち取りつき）
 flat :: Draw
 flat c x y s col = do
-  C.fillStyle c col *> C.fillRect c x y s s
+  D.fillStyle c col *> D.fillRect c x y s s
   let w = max 1.0 (s * 0.06)
-  C.strokeStyle c (shade col (-0.15))
-  C.lineWidth c w
-  C.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
+  D.strokeStyle c (shade col (-0.15))
+  D.lineWidth c w
+  D.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
 
 -- | 見た目：レトロ（左上が明るく右下が暗い、立体的な枠）
 retro :: Draw
 retro c x y s col = do
   let b = max 1.0 (s * 0.17)
   -- 左上の明るい面
-  C.fillStyle c (shade col 0.5)
+  D.fillStyle c (shade col 0.5)
   poly [ x, y, x + s, y, x + s - b, y + b, x + b, y + b, x + b, y + s - b, x, y + s ]
   -- 右下の影の面
-  C.fillStyle c (shade col (-0.35))
+  D.fillStyle c (shade col (-0.35))
   poly [ x + s, y, x + s, y + s, x, y + s, x + b, y + s - b, x + s - b, y + s - b, x + s - b, y + b ]
-  C.fillStyle c col *> C.fillRect c (x + b) (y + b) (s - 2.0 * b) (s - 2.0 * b)
+  D.fillStyle c col *> D.fillRect c (x + b) (y + b) (s - 2.0 * b) (s - 2.0 * b)
   where
   -- 点の並び [x0, y0, x1, y1, ...] を結んで塗る
   poly pts = do
-    C.beginPath c
-    forWithIndex_ (pairs pts) \i p -> if i == 0 then C.moveTo c p.x p.y else C.lineTo c p.x p.y
-    C.fill c
+    D.beginPath c
+    forWithIndex_ (pairs pts) \i p -> if i == 0 then D.moveTo c p.x p.y else D.lineTo c p.x p.y
+    D.fill c
   pairs pts = A.mapMaybe (\i -> { x: _, y: _ } <$> A.index pts (2 * i) <*> A.index pts (2 * i + 1)) (A.range 0 (A.length pts / 2 - 1))
 
 -- | 見た目：ゼリー
 jelly :: Draw
 jelly c x y s col = do
-  g <- C.radialGradient c (x + s * 0.35) (y + s * 0.3) (s * 0.05) (x + s * 0.5) (y + s * 0.5) (s * 0.75)
-  C.addStop g 0.0 (shade col 0.6)
-  C.addStop g 0.45 col
-  C.addStop g 1.0 (shade col (-0.25))
-  C.fillGradient c g *> C.fillRect c x y s s
-  C.fillStyle c "rgba(255,255,255,.7)"
-  C.beginPath c
-  C.ellipse c (x + s * 0.32) (y + s * 0.27) (s * 0.13) (s * 0.08) (-0.5)
-  C.fill c
+  g <- D.radialGradient c (x + s * 0.35) (y + s * 0.3) (s * 0.05) (x + s * 0.5) (y + s * 0.5) (s * 0.75)
+  D.addStop g 0.0 (shade col 0.6)
+  D.addStop g 0.45 col
+  D.addStop g 1.0 (shade col (-0.25))
+  D.fillGradient c g *> D.fillRect c x y s s
+  D.fillStyle c "rgba(255,255,255,.7)"
+  D.beginPath c
+  D.ellipse c (x + s * 0.32) (y + s * 0.27) (s * 0.13) (s * 0.08) (-0.5)
+  D.fill c
 
 -- | 見た目：ガラス
 glass :: Draw
 glass c x y s col = do
-  a <- C.getAlpha c
-  C.alpha c (a * 0.5) *> C.fillStyle c col *> C.fillRect c x y s s
-  C.alpha c a
+  a <- D.getAlpha c
+  D.alpha c (a * 0.5) *> D.fillStyle c col *> D.fillRect c x y s s
+  D.alpha c a
   let w = max 1.0 (s * 0.09)
-  C.strokeStyle c col *> C.lineWidth c w *> C.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
-  C.fillStyle c "rgba(255,255,255,.45)"
-  C.beginPath c
-  C.moveTo c (x + w) (y + w)
-  C.lineTo c (x + s * 0.55) (y + w)
-  C.lineTo c (x + w) (y + s * 0.55)
-  C.fill c
+  D.strokeStyle c col *> D.lineWidth c w *> D.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
+  D.fillStyle c "rgba(255,255,255,.45)"
+  D.beginPath c
+  D.moveTo c (x + w) (y + w)
+  D.lineTo c (x + s * 0.55) (y + w)
+  D.lineTo c (x + w) (y + s * 0.55)
+  D.fill c
 
 -- | 画面の背景の模様（CSS の background の部品）
 type Background = { id :: String, name :: String, image :: String, size :: String, position :: String }

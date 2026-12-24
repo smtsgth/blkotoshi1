@@ -13,7 +13,7 @@
 
 ## PureScript
 
-- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口だけ（`js/main.js` が `Blk.Main` の、`js/aiworker.js` が `Blk.Worker` の、`js/trainworker.js` が `Blk.TrainWorker` の `main` を呼ぶ）。
+- 持ち主の頼みで、全部を PureScript に移した（`src/Blk/`）。`js/` に残るのは入口だけ（`js/main.js` が `Blk.Main` の `main` を、`js/aiworker.js` が `Blk.AI` の、`js/trainworker.js` が `Blk.Train` の `workerMain` を呼ぶ）。
 - ブラウザの機能（DOM・Canvas・Web Audio・Worker・localStorage）は、`*.js` の薄い橋渡し（FFI）から使う。橋渡しには判断を書かず、中身は PureScript に書く。
 
 ## ビルドと確認
@@ -37,27 +37,22 @@
 | `src/Blk/Main.purs` | ゲームの進行（1手の処理・AI への指示・攻撃・順位・決着）と、起動（ボタンやキーの結びつけ、画面の高さ）。おじゃまの調整は `garbageRules` の表から作る |
 | `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト、拡大表示、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
 | `src/Blk/Menu.purs` | メニュー：テーマの反映、メニューの表示、AI の調整画面、音、おじゃまの設定（表示と値の保存。ボタンの結びつけは Main の起動で行う） |
-| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
+| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D を使うための薄い橋渡しと、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Input.purs` | ボタン・タッチ・キーボード（くり返しの間隔、スワイプのしきい値、キーの表） |
-| `src/Blk/Shapes.purs` | ブロックの形・色・回転 |
-| `src/Blk/Engine.purs` | ルール（ブロック、回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
-| `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット） |
+| `src/Blk/Engine.purs` | ルール（ブロックの形・色・回転、ライン消去、HOLD、おじゃま、乱数）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す |
+| `src/Blk/AI.purs`（＋`AI.js`） | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ（`AI.js` はその橋渡し） |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
-| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。`Net.js` は配列の読み書きと、数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ） |
-| `src/Blk/NetFile.purs`（＋`NetFile.js`） | 重みのファイルの書き出し・読み込み。JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く） |
+| `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
-| `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定 |
-| `src/Blk/TrainWorker.purs`（＋`TrainWorker.js`） | 学習ワーカー（`dist/trainworker.js`）。画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる。複数本を並べて学習する |
+| `src/Blk/Train.purs`（＋`Train.js`） | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。`Train.js` はワーカーの橋渡し（`tools/` の Node からも読むので、`MessageChannel` は使うときに作る） |
 | `src/Blk/Learn.purs`（＋`Learn.js`） | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の型と読み込み・おじゃまの表（`garbageRules`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方など） |
-| `src/Blk/Worker.purs`（＋`Worker.js`） | ワーカーの中で AI に問い合わせを受けて答える |
 | `src/Blk/AIControl.purs`（＋`AIControl.js`） | AI の設定表（`params`）・プリセット（`presets`）・操作。`AIControl.js` はワーカーの橋渡し |
-| `src/Blk/Stats.purs`（＋`Stats.js`） | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`）。`Stats.js` は日時の表示だけ |
-| `src/Blk/Canvas.purs`（＋`Canvas.js`） | Canvas 2D を使うための薄い橋渡し |
+| `src/Blk/Stats.purs` | 一人用のモード（`modes`）と成績の記録・表示（保存は `blk-stats`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、色のテーマ（`themes`）、ブロックの見た目（`skins`）、画面の背景の模様（`backgrounds`。色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
-| `src/Blk/Effects.purs` / `AttackFx.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）、おじゃまを送る演出（`styles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
-| `src/Blk/Sound.purs` / `Audio.purs`（＋`Audio.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ・音色（`instruments`）。`Audio.purs` は Web Audio の薄い橋渡し（`Audio.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）。Sound は組み立てだけ |
+| `src/Blk/Effects.purs` | 盤面の演出（`tiers`・設定の `fxOptions`・`attackShake`）と、おじゃまを送る演出（`attackStyles`。キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす） |
+| `src/Blk/Sound.purs`（＋`Sound.js`） | 効果音（`sfxList`）と BGM（`tracks`・作曲）、やわらかさ・音色（`instruments`）。前半は Web Audio の薄い橋渡し（`Sound.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）、後半が効果音と BGM の組み立て |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |
 | `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
