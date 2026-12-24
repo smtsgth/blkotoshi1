@@ -91,7 +91,7 @@ holdRepeat :: { delay :: Int, every :: Int }
 holdRepeat = { delay: 170, every: 55 }
 
 -- | 盤面のスワイプ：1回動かすのに要る距離は1マス（最低 minStep px）。下へは、その down 倍、上へ（HOLD）は up 倍。
--- | 指を離したとき、触れてから flickMs 以内で、最後に1段下げた所（下げていなければ触れた所）から下へ flickPx より離れていれば、一気に落とす
+-- | 触れてから flickMs 以内に離し、触れた所から下へ flickPx より離れていれば（横より縦に大きく）、一気に落とす
 swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
 swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 

@@ -564,6 +564,7 @@ bindKeys app = do
     { buttons
     , surface: p1
     , cellSize: Ref.read app.views <#> \vs -> maybe fallbackCell (\v -> if v.cell == 0.0 then fallbackCell else v.cell) (A.head vs)
+    , piece: Ref.read app.players >>= \ps -> maybe (pure 0) (\me -> _.pieceId <$> Ref.read me.game) (A.head ps)
     , act: \a -> act app a E.anySlot
     , pause: Ref.read app.paused >>= \p -> if p then resume app else pause app
     -- メニューが開いている間は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）

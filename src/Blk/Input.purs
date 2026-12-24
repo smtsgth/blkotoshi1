@@ -17,11 +17,13 @@ import Data.Number (abs)
 import Effect (Effect)
 import Effect.Ref as Ref
 
+-- | piece：今落ちているブロックの番号（はらう途中で固定されて、次のブロックに変わったかを見分ける）
 -- | active：キーをゲームに使ってよいか（メニューが開いている間は使わない）
 type Controls =
   { buttons :: Array D.Element
   , surface :: D.Element
   , cellSize :: Effect Number
+  , piece :: Effect Int
   , act :: String -> Effect Unit
   , pause :: Effect Unit
   , active :: Effect Boolean
@@ -30,7 +32,8 @@ type Controls =
 -- | 入力を結びつける。操作は文字（left・right・down・rotate（右回り）・rotateLeft（左回り）・drop・hold）にして、c.act に渡す。
 -- | ①ボタン：押した瞬間に1回、続けて押していれば holdRepeat のとおりにくり返す
 -- | ②盤面のタッチ：動かさずに離せば回転（盤面の左半分は左回り、右半分は右回り）、横に1マス以上ずらすたびに移動、下にずらすと1段下げ、
--- |   すぐ離して、最後に1段下げた所からさらに下へ離れていれば一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり
+-- |   下へ素早くはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり。
+-- |   はらう途中でも1段下げは出るので、そこで固定されたら、次のブロックは下げも落としもしない
 -- | ③キーボード：keys の表のとおり。pauseKeys は一時停止
 bindControls :: Controls -> Effect Unit
 bindControls c = do
@@ -57,10 +60,14 @@ bindControls c = do
     D.on b "contextmenu" D.preventDefault
 
   -- 盤面：タップで回転（左半分は左回り・右半分は右回り）、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
-  st <- Ref.new { sx: Nothing, sy: 0.0, moved: false, held: false, t0: 0.0 }
+  -- sx・sy：次の1歩を測り始める所。x0・y0・t0・piece：触れた所・時刻と、そのとき落ちていたブロック
+  st <- Ref.new { sx: Nothing, sy: 0.0, x0: 0.0, y0: 0.0, t0: 0.0, piece: 0, moved: false, held: false }
   D.on c.surface "pointerdown" \e -> do
     now <- D.dateNow
-    Ref.write { sx: Just (D.clientX e), sy: D.clientY e, moved: false, held: false, t0: now } st
+    piece <- c.piece
+    let x = D.clientX e
+    let y = D.clientY e
+    Ref.write { sx: Just x, sy: y, x0: x, y0: y, t0: now, piece, moved: false, held: false } st
   D.on c.surface "pointermove" \e -> do
     s <- Ref.read st
     for_ s.sx \sx -> do
@@ -73,20 +80,30 @@ bindControls c = do
         c.act (if dx > 0.0 then "right" else "left")
         Ref.modify_ (_ { sx = Just (D.clientX e), moved = true }) st
       else if dy >= step * swipe.down && abs dy > abs dx then do
-        c.act "down"
+        -- 触れてすぐ（はらっている途中かもしれない）は、固定されて次のブロックになっていたら下げない
+        now <- D.dateNow
+        piece <- c.piece
+        when (now - s.t0 >= swipe.flickMs || piece == s.piece) (c.act "down")
         Ref.modify_ (_ { sy = D.clientY e, moved = true }) st
       else when (dy <= -step * swipe.up && abs dy > abs dx && not s.held) do
         c.act "hold"
         Ref.modify_ (_ { held = true, moved = true }) st
   D.on c.surface "pointerup" \e -> do
     s <- Ref.read st
-    for_ s.sx \sx -> do
+    for_ s.sx \_ -> do
       now <- D.dateNow
-      let fast = now - s.t0 < swipe.flickMs
-      if not s.moved then do
+      let
+        dx = D.clientX e - s.x0
+        dy = D.clientY e - s.y0
+        -- はらい：すぐ離し、触れた所から下へ（横より縦に大きく）離れている。
+        -- 1段下げた所（sy）から測ると、下げながらはらったぶんが引かれて、ほとんど当たらない
+        flick = now - s.t0 < swipe.flickMs && dy > swipe.flickPx && dy > abs dx
+      if flick then do
+        piece <- c.piece
+        when (piece == s.piece) (c.act "drop")
+      else when (not s.moved) do
         r <- D.rect c.surface
-        c.act (if sx < r.left + r.width / 2.0 then "rotateLeft" else "rotate")
-      else when (fast && D.clientY e - s.sy > swipe.flickPx) (c.act "drop")
+        c.act (if s.x0 < r.left + r.width / 2.0 then "rotateLeft" else "rotate")
       Ref.modify_ (_ { sx = Nothing }) st
   D.on c.surface "pointercancel" \_ -> Ref.modify_ (_ { sx = Nothing }) st
 
