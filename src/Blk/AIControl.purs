@@ -38,7 +38,7 @@ import Blk.Perf as Perf
 import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.Int (floor)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Effect (Effect)
 import Effect.Ref as Ref
@@ -65,7 +65,7 @@ slider key label min max stp unit hint group get set = { key, label, hint, group
 -- | 調整できる項目の一覧。画面のスライダーはこの表から作る
 params :: Array Param
 params =
-  [ slider "step" "操作の速さ" 0.0 400.0 5.0 "ms" "移動・回転1回ごとの間隔。0にすると考えた瞬間に置く" "" _.step (\v c -> c { step = v })
+  [ slider "step" "操作の速さ" 0.0 400.0 5.0 "ms" "移動・回転1回ごとの間隔。0にすると考えた瞬間に置く。落下が速くて間に合わないときは急ぐ" "" _.step (\v c -> c { step = v })
   , slider "think" "考える時間" 0.0 1500.0 10.0 "ms" "ブロックが出てから動き始めるまで" "" _.think (\v c -> c { think = v })
   , slider "noise" "ミスのしやすさ" 0.0 3.0 0.05 "" "大きいほど最善ではない場所に置きやすい" "" _.noise (\v c -> c { noise = v })
   , slider "depth" "先読み" 0.0 32.0 1.0 "手" "この先に来るブロックを何個まで考えるか。0は今のブロックだけ" "" _.depth (\v c -> c { depth = v })
@@ -148,10 +148,10 @@ foreign import onAnswer :: Worker -> (Int -> AI.Result -> Effect Unit) -> Effect
 foreign import terminate :: Worker -> Effect Unit
 
 -- | forId：置き場所を決め終えたブロック、asked：ワーカーに問い合わせ中のブロック、
--- | waitSince：画面側で考える場合の順番待ち（公平に回すため）
+-- | waitSince：画面側で考える場合の順番待ち（公平に回すため）、pace：このブロックで急ぐ倍率（1＝いつもの速さ）
 type CtlState =
   { forId :: Int, asked :: Int, askedAt :: Number, plan :: Maybe { r :: Int, x :: Int }
-  , t :: Number, steps :: Int, waitSince :: Number
+  , t :: Number, steps :: Int, waitSince :: Number, pace :: Number
   , prev :: Maybe (Array Number) } -- prev：遊びながら学習するとき、前に置いたあとの盤面の特徴
 
 -- | cfg はそのつど読むので、プレイ中に設定を変えてもすぐ反映される
@@ -160,7 +160,7 @@ type Ctl = { h :: Handle, cfg :: Effect AIParams, worker :: Ref.Ref (Maybe Worke
 -- | AI を1人ぶん作る。useWorker なら専用のワーカーで考える（作れなければ画面側で考える）
 newCtl :: Handle -> Effect AIParams -> Boolean -> Effect Ctl
 newCtl h cfg useWorker = do
-  st <- Ref.new { forId: -1, asked: -1, askedAt: 0.0, plan: Nothing, t: 0.0, steps: 0, waitSince: 0.0, prev: Nothing }
+  st <- Ref.new { forId: -1, asked: -1, askedAt: 0.0, plan: Nothing, t: 0.0, steps: 0, waitSince: 0.0, pace: 1.0, prev: Nothing }
   w <- if useWorker then toMaybe <$> newWorker else pure Nothing
   worker <- Ref.new w
   let ctl = { h, cfg, worker, st }
@@ -226,8 +226,12 @@ receive ctl id res = do
       c <- ctl.cfg
       learnFrom ctl c res
       now <- D.perfNow
-      -- 考えるのにかかった時間は「考える時間」に含める
-      Ref.modify_ (\s -> s { forId = id, plan = (\p -> { r: p.r, x: p.x }) <$> toMaybe res.plan, steps = 0, t = c.step - c.think + (now - s.askedAt) }) ctl.st
+      askedAt <- _.askedAt <$> Ref.read ctl.st
+      let
+        plan = (\p -> { r: p.r, x: p.x }) <$> toMaybe res.plan
+        t = c.step - c.think + (now - askedAt) -- 考えるのにかかった時間は「考える時間」に含める
+        pace = maybe 1.0 (paceFor c.step t g) plan
+      Ref.modify_ (_ { forId = id, plan = plan, steps = 0, t = t, pace = pace }) ctl.st
 
 -- | 遊びながらの学習：置いたあとの盤面の価値を、前の盤面の価値の目標にする（Blk.Train と同じ TD 学習）
 learnFrom :: Ctl -> AIParams -> AI.Result -> Effect Unit
@@ -290,10 +294,10 @@ update ctl dt canThink = do
                   g' <- ctl.h.game
                   s' <- Ref.read ctl.st
                   if s'.forId /= g'.pieceId then pure false
-                  else Ref.modify_ (\x -> x { t = x.t - dt }) ctl.st *> pure true
+                  else Ref.modify_ (\x -> x { t = x.t - dt * x.pace }) ctl.st *> pure true
       else pure true
     when go do
-      Ref.modify_ (\x -> x { t = x.t + dt }) ctl.st
+      Ref.modify_ (\x -> x { t = x.t + dt * x.pace }) ctl.st
       if c.step <= 0.0 then do
         -- 0ms：考える時間が過ぎたら、そのフレームのうちに置き終える
         t <- _.t <$> Ref.read ctl.st
@@ -321,6 +325,68 @@ stop ctl = do
   Ref.read ctl.worker >>= for_ <@> terminate
   Ref.write Nothing ctl.worker
 
+-- ===== 操作の順番と、落下が速いときの急ぎ方 =====
+
+-- | 次にする操作：回転・横移動（1マス）・落下
+data Op = Turn | Shift Int | Drop
+
+-- | 向き r・列 x へ向かう次の操作。回転 → 横移動 → 落下の順（本番の操作と、下の試し動かしで共通）
+nextOp :: Game -> { r :: Int, x :: Int } -> Op
+nextOp g plan
+  | g.piece.rot /= plan.r = Turn
+  | g.piece.x < plan.x = Shift 1
+  | g.piece.x > plan.x = Shift (-1)
+  | otherwise = Drop
+
+-- | 急ぐ倍率の候補（小さい順に試す）と、いちばん速い倍率（最初のフレームで全部操作するのと同じ）
+paces :: Array Number
+paces = [ 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 10.0 ]
+
+fastest :: Number
+fastest = 100.0
+
+-- | 試し動かしの1フレーム(ms)。遅めの端末（30fps）でも間に合うように長めにする
+rehearseFrame :: Number
+rehearseFrame = 33.0
+
+-- | 試し動かしは、落下をこの倍率それぞれにして行う。全部で届く速さを選ぶ
+-- | （本番はフレームの区切りがずれ、ぎりぎりだと1段ずれて届かないため）
+rehearseFalls :: Array Number
+rehearseFalls = [ 1.0, 1.25, 1.5 ]
+
+-- | ゲームの写し（エンジンの状態は値なので、本物を動かさずに試せる）を、pace 倍の速さで操作する。
+-- | 固定される前に向きと列がそろえば、そこから落としたときの段。そろわなければ Nothing。
+-- | 本番より不利になるように、時間（落下は fallRate 倍）を先に進めてから、そのぶんの持ち時間で操作する。
+-- | t0：持ち時間の初めの値（CtlState の t と同じ）
+rehearse :: Number -> Number -> Number -> Number -> Game -> { r :: Int, x :: Int } -> Maybe Int
+rehearse fallRate stepMs pace t0 g0 plan = act g0 t0 0
+  where
+  act g t n = case nextOp g plan of
+    Drop -> Just (E.ghostY g)
+    op
+      | t >= stepMs -> case apply op g of
+          Just g' -> act g' (t - stepMs) n
+          Nothing -> Nothing
+      | otherwise ->
+          let
+            g' = (E.update (rehearseFrame * fallRate) g).game
+          in
+            if n > 600 || g'.over || g'.pieceId /= g0.pieceId then Nothing else act g' (t + rehearseFrame * pace) (n + 1)
+  apply op g = case op of
+    Turn -> E.rotate g
+    Shift d -> E.move d g
+    Drop -> Just g
+
+-- | 落ちるのが速くて、いつもの速さ（stepMs ごとの操作）では狙いの場所に届かないときは、届くぶんだけ急ぐ。
+-- | 届いたかは、時間をほとんど進めずに操作した結果と同じになるかで見る。確実に届く速さがないときは、いちばん速くする
+paceFor :: Number -> Number -> Game -> { r :: Int, x :: Int } -> Number
+paceFor stepMs t0 g plan =
+  let
+    goal = rehearse 1.0 stepMs 1.0e6 t0 g plan
+    arrives k = all (\f -> rehearse f stepMs k t0 g plan == goal) rehearseFalls
+  in
+    fromMaybe fastest (A.find arrives paces)
+
 -- | 人間と同じ操作で1つ進める（HOLD→回転→横移動→落下）
 step :: Ctl -> Effect Unit
 step ctl = do
@@ -330,18 +396,16 @@ step ctl = do
   c <- ctl.cfg
   let p = g.piece
   case s.plan of
-    Just plan | s.steps <= 80 ->
-      if p.rot /= plan.r then do
+    Just plan | s.steps <= 80 -> case nextOp g plan of
+      Turn -> do
         ok <- ctl.h.rotate
         unless ok (setPlan plan { r = p.rot })
-      else if p.x < plan.x then do
-        ok <- ctl.h.move 1
+      Shift d -> do
+        ok <- ctl.h.move d
         unless ok (setPlan plan { x = p.x })
-      else if p.x > plan.x then do
-        ok <- ctl.h.move (-1)
-        unless ok (setPlan plan { x = p.x })
-      else if c.drop then ctl.h.hardDrop
-      else ctl.h.softDrop
+      Drop
+        | c.drop -> ctl.h.hardDrop
+        | otherwise -> ctl.h.softDrop
     _ -> ctl.h.hardDrop
   where
   setPlan pl = Ref.modify_ (_ { plan = Just pl }) ctl.st
