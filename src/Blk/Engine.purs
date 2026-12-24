@@ -33,6 +33,7 @@ module Blk.Engine
   , grounded
   , move
   , rotate
+  , rotateLeft
   , softDrop
   , hardDrop
   , update
@@ -457,15 +458,23 @@ move dx g
 
 -- | 時計回りに回す。回した形が重なるときは、左右・上に少しずらして（キック）入れば回す。回せたら Just
 rotate :: Game -> Maybe Game
-rotate g
+rotate = turn 1 kicks
+
+-- | 反時計回りに回す。右回りの鏡写しになるように、ずらして試す順は左右を逆にする
+rotateLeft :: Game -> Maybe Game
+rotateLeft = turn 3 (map (\k -> k { kx = -k.kx }) kicks)
+
+-- 時計回りに q 回（3 回なら反時計回りに1回）まわした形を、ks の順にずらして、入るところに置く
+turn :: Int -> Array { kx :: Int, ky :: Int } -> Game -> Maybe Game
+turn q ks g
   | g.over = Nothing
   | otherwise =
       let
         p = g.piece
-        r = rotateCells p.kind p.cells
+        r = foldl (\c _ -> rotateCells p.kind c) p.cells (A.range 1 q)
       in
-        case A.find (\k -> not (collides (size g) g.board r (p.x + k.kx) (p.y + k.ky))) kicks of
-          Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + 1) `mod` 4 } }))
+        case A.find (\k -> not (collides (size g) g.board r (p.x + k.kx) (p.y + k.ky))) ks of
+          Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + q) `mod` 4 } }))
           Nothing -> Nothing
 
 -- | 1段下げる（得点+1）。すでに着地していれば、そこで固定する

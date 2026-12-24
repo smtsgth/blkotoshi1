@@ -118,9 +118,9 @@ body:not(.watch) .pane.main { cursor: default; }
 #zpos { min-width: 64px; text-align: center; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
 
 /* 操作ボタン */
-.pads { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.pads { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
 .pads .holdBtn { display: none; font-size: 13px; font-weight: 800; }
-.pads.withHold { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.pads.withHold { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
 .pads.withHold .holdBtn { display: block; }
 .pads button {
   min-height: 60px; border-radius: 18px; font-size: 22px; background: var(--btn);

@@ -26,7 +26,7 @@ repeats = [ "left", "right", "down" ]
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
-  , Tuple "x" "rotate", Tuple " " "drop", Tuple "c" "hold", Tuple "Shift" "hold"
+  , Tuple "x" "rotate", Tuple "z" "rotateLeft", Tuple " " "drop", Tuple "c" "hold", Tuple "Shift" "hold"
   ]
 
 -- | active：キーをゲームに使ってよいか（メニューが開いている間は使わない）
@@ -39,9 +39,9 @@ type Controls =
   , active :: Effect Boolean
   }
 
--- | 入力を結びつける。操作は文字（left・right・down・rotate・drop・hold）にして、c.act に渡す。
+-- | 入力を結びつける。操作は文字（left・right・down・rotate（右回り）・rotateLeft（左回り）・drop・hold）にして、c.act に渡す。
 -- | ①ボタン：押した瞬間に1回、続けて押していれば170ms後から55msごとにくり返す
--- | ②盤面のタッチ：動かさずに離せば回転、横に1マス以上ずらすたびに移動、下にずらすと1段下げ、
+-- | ②盤面のタッチ：動かさずに離せば回転（盤面の左半分は左回り、右半分は右回り）、横に1マス以上ずらすたびに移動、下にずらすと1段下げ、
 -- |   220ms 以内にさっと下へはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）
 -- | ③キーボード：keys の表のとおり。P・Esc は一時停止
 bindControls :: Controls -> Effect Unit
@@ -68,7 +68,7 @@ bindControls c = do
     for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stop
     D.on b "contextmenu" D.preventDefault
 
-  -- 盤面：タップで回転、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
+  -- 盤面：タップで回転（左半分は左回り・右半分は右回り）、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
   st <- Ref.new { sx: Nothing, sy: 0.0, moved: false, held: false, t0: 0.0 }
   D.on c.surface "pointerdown" \e -> do
     now <- D.dateNow
@@ -92,10 +92,12 @@ bindControls c = do
         Ref.modify_ (_ { held = true, moved = true }) st
   D.on c.surface "pointerup" \e -> do
     s <- Ref.read st
-    for_ s.sx \_ -> do
+    for_ s.sx \sx -> do
       now <- D.dateNow
       let fast = now - s.t0 < 220.0
-      if not s.moved then c.act "rotate"
+      if not s.moved then do
+        r <- D.rect c.surface
+        c.act (if sx < r.left + r.width / 2.0 then "rotateLeft" else "rotate")
       else when (fast && D.clientY e - s.sy > 40.0) (c.act "drop")
       Ref.modify_ (_ { sx = Nothing }) st
   D.on c.surface "pointercancel" \_ -> Ref.modify_ (_ { sx = Nothing }) st

@@ -430,6 +430,7 @@ act app a slot = do
           g' <- Ref.read me.game
           when (g'.pieceId == g.pieceId && g'.piece.y > g.piece.y) (sfx app "soft")
         "rotate" -> tryStep me E.rotate >>= flip when (sfx app "rotate")
+        "rotateLeft" -> tryStep me E.rotateLeft >>= flip when (sfx app "rotate")
         "drop" -> runStep app me (E.hardDrop g)
         "hold" -> tryStep me (E.hold slot) >>= flip when (sfx app "hold")
         _ -> pure unit

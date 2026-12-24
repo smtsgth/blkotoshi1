@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my1cj9s1">
+<link rel="stylesheet" href="css/style.css?v=my1h2jy7">
 </head>
 <body>
 <div class="app">
@@ -23,8 +23,8 @@
   </header>
 
   <div class="helpbar" id="helpBar" hidden aria-label="操作説明">
-    <span class="touch"><span><i>👆</i>回転</span><span><i>↔</i>移動</span><span><i>▼</i>下げ</span><span><i>⤓</i>落下</span><span><i>⤒</i>HOLD</span></span>
-    <span class="keyb"><span><kbd>←</kbd><kbd>→</kbd>移動</span><span><kbd>↑</kbd>回転</span><span><kbd>↓</kbd>下げ</span><span><kbd>Space</kbd>落下</span><span><kbd>C</kbd>HOLD</span></span>
+    <span class="touch"><span><i>👆</i>左↺ 右↻</span><span><i>↔</i>移動</span><span><i>▼</i>下げ</span><span><i>⤓</i>落下</span><span><i>⤒</i>HOLD</span></span>
+    <span class="keyb"><span><kbd>←</kbd><kbd>→</kbd>移動</span><span><kbd>Z</kbd><kbd>↑</kbd>回転</span><span><kbd>↓</kbd>下げ</span><span><kbd>Space</kbd>落下</span><span><kbd>C</kbd>HOLD</span></span>
   </div>
 
   <main class="arena" id="arena">
@@ -47,11 +47,12 @@
 
   <nav class="pads" id="pads" aria-label="操作">
     <button data-act="hold" class="holdBtn" aria-label="HOLD">HOLD</button>
+    <button data-act="rotateLeft" class="rot" aria-label="左回り">↺</button>
     <button data-act="left" aria-label="左">◀</button>
     <button data-act="down" aria-label="下">▼</button>
     <button data-act="drop" aria-label="一気に落とす">⤓</button>
     <button data-act="right" aria-label="右">▶</button>
-    <button data-act="rotate" class="rot" aria-label="回転">↻</button>
+    <button data-act="rotate" class="rot" aria-label="右回り">↻</button>
   </nav>
 </div>
 
@@ -115,7 +116,7 @@
     <details class="sfxList"><summary>効果音を試聴（22種類）</summary><div class="chips" id="sfxGrid"></div></details>
     <div class="field"><span class="label">操作（スマホ）</span>
       <ul class="howto">
-        <li><span class="ico">👆</span><span class="tx">盤面をタップ<b>回転</b></span></li>
+        <li><span class="ico">👆</span><span class="tx">盤面をタップ<b>回転</b>（左半分は左回り、右半分は右回り）</span></li>
         <li><span class="ico">↔</span><span class="tx">左右にスワイプ<b>移動</b></span></li>
         <li><span class="ico">⤓</span><span class="tx">下へ素早くはらう<b>一気に落下</b></span></li>
         <li><span class="ico">⤒</span><span class="tx">上へはらう<b>HOLD</b>（HOLDの枠をタップすると、その枠と入れ替え）</span></li>
@@ -125,7 +126,8 @@
       <ul class="howto">
         <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span class="tx"><b>移動</b></span></li>
         <li><span class="keys"><kbd>↓</kbd></span><span class="tx"><b>1段ずつ落とす</b></span></li>
-        <li><span class="keys"><kbd>↑</kbd><kbd>X</kbd></span><span class="tx"><b>回転</b></span></li>
+        <li><span class="keys"><kbd>↑</kbd><kbd>X</kbd></span><span class="tx"><b>右回り</b></span></li>
+        <li><span class="keys"><kbd>Z</kbd></span><span class="tx"><b>左回り</b></span></li>
         <li><span class="keys"><kbd>Space</kbd></span><span class="tx"><b>一気に落下</b></span></li>
         <li><span class="keys"><kbd>C</kbd><kbd>Shift</kbd></span><span class="tx"><b>HOLD</b></span></li>
       </ul>
@@ -168,6 +170,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my1cj9s1"></script>
+<script type="module" src="dist/app.js?v=my1h2jy7"></script>
 </body>
 </html>
