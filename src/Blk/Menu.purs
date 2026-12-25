@@ -186,7 +186,7 @@ renderSwitches app = do
   pf <- Perf.shown
   el "helpSeg" >>= flip D.setHtml (yesNo "help" s.help)
   el "miniFpsSeg" >>= flip D.setHtml (seg miniFpsChoices \f -> segBtn "minifps" (show f) (f == s.miniFps) (Tx.menu.fps f))
-  el "perfSeg" >>= flip D.setHtml ("<div class=\"seg\">" <> yesNo "perf" pf <> "</div>")
+  el "perfSeg" >>= flip D.setHtml (segBtn "perf" "1" pf Tx.common.on <> segBtn "perf" "0" (not pf) Tx.common.off)
 
   el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k -> chipBtn "atk" k.id (k.id == s.attackFx) k.name)
 
