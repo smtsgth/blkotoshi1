@@ -24,6 +24,8 @@ module Blk.Stats
   , soloBest
   , recordSolo
   , recordVs
+  , recordCpu
+  , soloResult
   , replays
   , summary
   , html
@@ -133,8 +135,8 @@ type Total = { games :: Int, time :: Number, lines :: Int, placed :: Int, quads 
 -- | 最近の記録の1行（t：時刻、text：表示する文、rule：そのときのルールの名前、replay：リプレイの名前）
 type Recent = { t :: Number, text :: String, rule :: String, replay :: Nullable String }
 
--- | legacy：人数別に分ける前の対戦の勝敗
-type Data = { solo :: O.Object Solo, vs :: O.Object Vs, total :: Total, recent :: Array Recent, legacy :: { win :: Int, games :: Int } }
+-- | legacy：人数別に分ける前の対戦の勝敗、cpu：CPU だけのゲームの結果（自分のベスト・勝率・合計には入れない）
+type Data = { solo :: O.Object Solo, vs :: O.Object Vs, total :: Total, recent :: Array Recent, legacy :: { win :: Int, games :: Int }, cpu :: Array Recent }
 
 -- | 記録に使う、1ゲームの結果
 type GameInfo = { score :: Int, lines :: Int, placed :: Int, quads :: Int, pentas :: Int, maxCombo :: Int }
@@ -145,7 +147,7 @@ total0 = { games: 0, time: 0.0, lines: 0, placed: 0, quads: 0, pentas: 0, maxCom
 
 -- | 空の成績（初めてのときと、「成績をすべて消す」で使う）
 empty :: Data
-empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 0, games: 0 } }
+empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 0, games: 0 }, cpu: [] }
 
 -- ===== 読み込み（足りない項目は初期値で補う） =====
 
@@ -173,6 +175,7 @@ load raw old = case raw >>= D.asObject of
       , total: D.mergeTyped total0 (O.lookup "total" o)
       , recent: A.mapMaybe fixRecent (fromMaybe [] (O.lookup "recent" o >>= D.asArray))
       , legacy: D.mergeTyped { win: 0, games: 0 } (O.lookup "legacy" o)
+      , cpu: A.mapMaybe fixRecent (fromMaybe [] (O.lookup "cpu" o >>= D.asArray))
       }
   where
   -- 保存してあった値は型を確かめて読む。合わない項目は初期値にする（壊れた保存値で止まらないように）
@@ -258,10 +261,7 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
       if mode == "endless" then r2 { lines = toNullable (Just (max (or 0 r2.lines) game.lines)) }
       else r2
     label = modeLabel mode target
-    res =
-      if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
-      else Tx.common.points (num game.score)
-    text = label <> Tx.common.space <> res <> (if isNew then Tx.stats.newRecord else "")
+    text = label <> Tx.common.space <> soloResult { mode, target, game, ms, done } <> (if isNew then Tx.stats.newRecord else "")
   in
     { data: d
         { solo = O.insert key rec d.solo
@@ -271,6 +271,16 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     , isNew
     , rec
     }
+
+-- | 一人用の結果の文字（ライン消しはタイムか、届かなかった行数。ほかは得点）
+soloResult :: { mode :: String, target :: Int, game :: GameInfo, ms :: Number, done :: Boolean } -> String
+soloResult { mode, target, game, ms, done } =
+  if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
+  else Tx.common.points (num game.score)
+
+-- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す
+recordCpu :: Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
+recordCpu now { text, rule, replay } d = d { cpu = addRecent now text (ruleName rule) replay d.cpu }
 
 -- | 対戦の結果を記録する（人数ごと）
 recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule, replay :: Maybe String } -> Data -> Data
@@ -294,7 +304,7 @@ recordVs now { n, rank, tie, game, ms, rule, replay } d =
 
 -- | 成績から使っているリプレイの名前（これ以外は消してよい）
 replays :: Data -> Array String
-replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (toMaybe <<< _.replay) d.recent
+replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (toMaybe <<< _.replay) (d.recent <> d.cpu)
 
 -- ===== 表示 =====
 
@@ -330,7 +340,9 @@ html d rule canReplay =
     <> row Tx.common.pentas (Tx.common.times (num t.pentas))
     <> row Tx.common.maxCombo (Tx.common.chain t.maxCombo)
     <> h3 Tx.stats.recent
-    <> recentPart
+    <> recentList d.recent
+    <> h3 Tx.stats.cpu
+    <> recentList d.cpu
   where
   t = d.total
   h3 text = "<h3>" <> text <> "</h3>"
@@ -369,7 +381,7 @@ html d rule canReplay =
       parts = vsRows <> legacyRow
     in
       if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
-  recentPart =
-    if A.null d.recent then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
-    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span>" <> replayButton r.replay <> "</li>") d.recent <> "</ol>"
+  recentList items =
+    if A.null items then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
+    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span>" <> replayButton r.replay <> "</li>") items <> "</ol>"
 

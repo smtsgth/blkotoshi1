@@ -396,6 +396,10 @@ finish app done = do
         else do
           let w = A.findIndex (_ == Just 1) ranks
           sfx app "win"
+          label <- maybe (pure "") (aiLabel app) w
+          recordCpu app ps $ Tx.common.versus n <> Tx.common.space <> case w of
+            Just wi | not tie -> Tx.stats.cpuWinner (Tx.common.player wi) label
+            _ -> Tx.common.tie
           pure case w of
             Just wi | not tie -> Tx.result.winner (Tx.common.player wi)
             _ -> Tx.common.tie
@@ -428,12 +432,24 @@ finishSolo app me done = do
         keepStats app
         pure (Just { isNew: r.isNew, best: toMaybe r.rec.best })
       Nothing -> pure Nothing
-    else pure Nothing
+    else do
+      strength <- aiLabel app me.i
+      recordCpu app [ me ] (label <> Tx.common.space <> S.soloResult { mode, target, game: gameInfo g, ms: pt, done } <> Tx.result.strength strength)
+      pure Nothing
   let isNew = maybe false _.isNew res
   showOverlay app "result" title ((if me.human then "" else Tx.result.aiPrefix) <> label <> (if isNew then Tx.result.newRecord else ""))
   showResultStats app me true res
   vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
+
+-- | CPU だけのゲームを、成績の「CPUのゲーム」にリプレイ付きで残す
+recordCpu :: App -> Array Player -> String -> Effect Unit
+recordCpu app ps text = do
+  now <- D.dateNow
+  Ref.read app.match >>= traverse_ \x -> do
+    replay <- saveReplay app ps
+    Ref.modify_ (S.recordCpu now { text, rule: x.rule, replay }) app.stats
+    keepStats app
 
 -- | 今のゲームをリプレイとして保存して、その名前を返す（保存できなければ Nothing）
 saveReplay :: App -> Array Player -> Effect (Maybe String)

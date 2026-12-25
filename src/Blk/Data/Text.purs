@@ -124,7 +124,7 @@ result =
   , newRecord: "　★新記録！"
   , elapsed: "時間"
   , perSecond: \x -> "（1秒に" <> x <> "個）" -- 置いたブロックの数の後ろ
-  , aiNotRecorded: "AIの結果は記録しません"
+  , aiNotRecorded: "AIの結果は、成績の「CPUのゲーム」に残ります（ベストや勝率には入りません）"
   , alive: "残り" -- 順位表の、まだ順位が決まっていない人
   , strength: \name -> "（" <> name <> "）" -- 順位表の名前の後ろの、CPU の強さ
   }
@@ -141,6 +141,7 @@ type Stats =
   , playCount :: String, playTime :: String, clearedLines :: String
   , clearsOf :: Int -> Int -> String, playsOf :: Int -> String, mostLines :: String -> String
   , winRate :: Int -> String, beforeByCount :: String
+  , cpu :: String, cpuWinner :: String -> String -> String
   , replayMark :: String, replayLabel :: String, replayHint :: String, replayBusy :: String, replayGone :: String
   }
 
@@ -160,6 +161,7 @@ stats =
   , mostLines: \n -> "・最多 " <> n <> "ライン"
   , winRate: \rate -> "（勝率" <> show rate <> "%）"
   , beforeByCount: "人数別になる前" -- 人数ごとに分ける前の古い対戦の記録
+  , cpu: "CPUのゲーム", cpuWinner: \name strength -> name <> "（" <> strength <> "）の勝ち"
   , replayMark: "▶", replayLabel: "リプレイを見る"
   , replayHint: "▶ でリプレイを見られます（これから遊ぶゲームに付きます）。"
   , replayBusy: "対戦中は、リプレイを見られません。"
