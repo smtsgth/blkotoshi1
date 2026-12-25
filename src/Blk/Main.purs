@@ -210,6 +210,7 @@ begin app ps = do
   Ref.write 0.0 app.elapsed
   Ref.write 0.0 app.rushT
   Ref.write 0.0 app.playTime
+  Ref.write Nothing app.cpuEntry
   Ref.write (stepMs / 2.0) app.acc -- 画面の描き換えの間隔が揺れても、1フレームに1回ずつ進むように
   closeZoom app
   F.clearShots app.attack
@@ -448,8 +449,29 @@ recordCpu app ps text = do
   now <- D.dateNow
   Ref.read app.match >>= traverse_ \x -> do
     replay <- saveReplay app ps
-    Ref.modify_ (S.recordCpu now { text, rule: x.rule, replay }) app.stats
+    prev <- Ref.read app.cpuEntry
+    Ref.modify_ (S.recordCpu now prev { text, rule: x.rule, replay }) app.stats
+    Ref.write (Just now) app.cpuEntry
     keepStats app
+
+-- | 中断した CPU だけのゲームも残す（まだ1つも置いていないときは残さない）。
+-- | やり直すのもページを閉じるのも一時停止を通るので、一時停止のときに呼ぶ。再開して終われば、結果の行に置き換わる
+recordStopped :: App -> Effect Unit
+recordStopped app = do
+  ps <- Ref.read app.players
+  games <- for ps \p -> Ref.read p.game
+  m <- Ref.read app.match
+  for_ (A.head ps) \me -> unless (me.human || A.all (\g -> g.placed == 0) games) do
+    strength <- aiLabel app me.i
+    for_ m \x -> for_ (A.head games) \g -> do
+      let
+        result
+          | x.n > 1 = Tx.common.versus x.n
+          | otherwise =
+              S.modeLabel x.mode x.target <> Tx.common.space
+                <> (if x.mode == "sprint" then Tx.common.lineCount (show g.lines) else Tx.common.points (S.num g.score))
+                <> Tx.result.strength strength
+      recordCpu app ps (result <> Tx.stats.stopped)
 
 -- | 今のゲームをリプレイとして保存して、その名前を返す（保存できなければ Nothing）
 saveReplay :: App -> Array Player -> Effect (Maybe String)
@@ -526,6 +548,7 @@ pause app = do
     Ref.read app.replay >>= case _ of
       Just _ -> draw app *> updateReplayBar app
       Nothing -> do
+        recordStopped app
         sfx app "pause"
         showOverlay app "pause" Tx.menu.pauseTitle Tx.menu.pauseNote
 
@@ -795,13 +818,14 @@ newApp = do
   lastTag <- Ref.new ""
   measuring <- Ref.new false
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
+  cpuEntry <- Ref.new Nothing
   replay <- Ref.new Nothing
   acc <- Ref.new 0.0
   loopGen <- Ref.new 0
   pure
     { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, painted, zpainted, running, paused, last
     , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis
-    , replay, acc, loopGen }
+    , cpuEntry, replay, acc, loopGen }
 
 -- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める
 bindPause :: App -> Effect Unit

@@ -278,9 +278,10 @@ soloResult { mode, target, game, ms, done } =
   if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
   else Tx.common.points (num game.score)
 
--- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す
-recordCpu :: Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
-recordCpu now { text, rule, replay } d = d { cpu = addRecent now text (ruleName rule) replay d.cpu }
+-- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す。prev：同じゲームを中断で記録した時刻（その行は置き換える）
+recordCpu :: Number -> Maybe Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
+recordCpu now prev { text, rule, replay } d =
+  d { cpu = addRecent now text (ruleName rule) replay (A.filter (\r -> Just r.t /= prev) d.cpu) }
 
 -- | 対戦の結果を記録する（人数ごと）
 recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule, replay :: Maybe String } -> Data -> Data

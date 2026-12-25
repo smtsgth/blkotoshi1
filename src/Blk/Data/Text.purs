@@ -141,7 +141,7 @@ type Stats =
   , playCount :: String, playTime :: String, clearedLines :: String
   , clearsOf :: Int -> Int -> String, playsOf :: Int -> String, mostLines :: String -> String
   , winRate :: Int -> String, beforeByCount :: String
-  , cpu :: String, cpuWinner :: String -> String -> String
+  , cpu :: String, cpuWinner :: String -> String -> String, stopped :: String
   , replayMark :: String, replayLabel :: String, replayHint :: String, replayBusy :: String, replayGone :: String
   }
 
@@ -161,7 +161,7 @@ stats =
   , mostLines: \n -> "・最多 " <> n <> "ライン"
   , winRate: \rate -> "（勝率" <> show rate <> "%）"
   , beforeByCount: "人数別になる前" -- 人数ごとに分ける前の古い対戦の記録
-  , cpu: "CPUのゲーム", cpuWinner: \name strength -> name <> "（" <> strength <> "）の勝ち"
+  , cpu: "CPUのゲーム", cpuWinner: \name strength -> name <> "（" <> strength <> "）の勝ち", stopped: "（中断）"
   , replayMark: "▶", replayLabel: "リプレイを見る"
   , replayHint: "▶ でリプレイを見られます（これから遊ぶゲームに付きます）。"
   , replayBusy: "対戦中は、リプレイを見られません。"
