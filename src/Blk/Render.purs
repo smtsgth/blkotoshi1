@@ -74,11 +74,83 @@ cellImage ctx skin x y s color = do
 -- | img：写す絵（cv そのもの、または ?bitmap のときは cv から作った ImageBitmap）、cv と ctx：描き直す先
 type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: D.Image, cv :: D.Image, ctx :: D.Ctx }
 
+-- | 盤面の止まっている部分を描くのに要るもの：1マスの大きさ(px)、テーマ、見た目、盤面のマス数
+type BoardLook = { cell :: Number, theme :: Theme, skin :: Skin, cols :: Int, rows :: Int }
+
+-- | 背景・方眼・置かれたブロックの作り置きを返す。置かれたブロックが変わっていれば、描き直してから返す
+staticImage :: BoardLook -> Game -> Ref.Ref (Maybe Layer) -> Effect D.Image
+staticImage look g layerRef = do
+  let
+    w = toNumber look.cols * look.cell
+    h = toNumber look.rows * look.cell
+  cur <- Ref.read layerRef
+  case cur of
+    Just l | same l.board g.board && l.w == w && l.h == h -> pure l.img
+    _ -> do
+      sp <- case cur of
+        Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
+        _ -> D.layer w h
+      -- 前の作り置きがあれば、変わった行だけ描き直す（置いただけなら数行）。なければ全部描く
+      -- （画素の倍率が端数のときは、行のつなぎ目に細い筋が出るので、全部描く）
+      dpr <- D.pixelRatio
+      case cur of
+        Just l | l.w == w && l.h == h && A.length l.board == A.length g.board && toNumber (floor dpr) == dpr ->
+          forWithIndex_ g.board \y row -> when (A.index l.board y /= Just row) (drawBaseRow sp.ctx look g.board y)
+        _ -> drawBase sp.ctx look g.board
+      Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
+      bm <- Perf.bitmapOn
+      when bm $ D.toBitmap sp.img \b ->
+        Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
+      pure sp.img
+
+-- | 背景・方眼・置かれたブロックを全部描く
+drawBase :: D.Ctx -> BoardLook -> Array (Array String) -> Effect Unit
+drawBase c look board = do
+  let
+    cell = look.cell
+    w = toNumber look.cols * cell
+    h = toNumber look.rows * cell
+  D.fillStyle c look.theme.board
+  D.fillRect c 0.0 0.0 (w + 1.0) (h + 1.0)
+  D.strokeStyle c (look.theme.ink <> gridInk)
+  D.lineWidth c 1.0
+  D.beginPath c
+  for_ (upTo (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h
+  for_ (upTo (look.rows - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w (toNumber y * cell + 0.5)
+  D.stroke c
+  forWithIndex_ board (drawRowCells c look)
+
+-- | 1行だけ描き直す（背景・方眼・その行のブロック）。変わった行だけ直すとき用
+drawBaseRow :: D.Ctx -> BoardLook -> Array (Array String) -> Int -> Effect Unit
+drawBaseRow c look board y = do
+  let
+    cell = look.cell
+    w = toNumber look.cols * cell
+    y0 = toNumber y * cell
+  D.fillStyle c look.theme.board
+  D.fillRect c 0.0 y0 (w + 1.0) (cell + (if y == look.rows - 1 then 1.0 else 0.0))
+  D.strokeStyle c (look.theme.ink <> gridInk)
+  D.lineWidth c 1.0
+  D.beginPath c
+  for_ (upTo (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
+  when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w (y0 + 0.5))
+  D.stroke c
+  drawRowCells c look y (fromMaybe [] (A.index board y))
+
+-- | y 行目に置かれたブロックを描く
+drawRowCells :: D.Ctx -> BoardLook -> Int -> Array String -> Effect Unit
+drawRowCells c look y row = forWithIndex_ row \x t ->
+  when (t /= "") do
+    sk <- skinFor look.skin t
+    col <- colorOf look.theme t
+    cellImage c sk (toNumber x * look.cell) (toNumber y * look.cell) look.cell col
+
 -- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか。
 -- | layer：止まっている部分の作り置き（色や見た目を変えたら、呼ぶ側が Nothing にして作り直させる）
 drawBoard :: D.Ctx -> Nullable Game -> Int -> Int -> Number -> Theme -> Skin -> Boolean -> Nullable Fx.Fx -> Ref.Ref (Maybe Layer) -> Effect Unit
 drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   let
+    look = { cell, theme, skin, cols: colsI, rows: rowsI }
     game = toMaybe gameN
     fx = toMaybe fxN
     cols = toNumber colsI
@@ -94,28 +166,8 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
     Nothing -> pure { x: 0.0, y: 0.0 }
   D.translate ctx o.x o.y
   case game of
-    Nothing -> base ctx []
-    Just g -> do
-      cur <- Ref.read layerRef
-      img <- case cur of
-        Just l | same l.board g.board && l.w == w && l.h == h -> pure l.img
-        _ -> do
-          sp <- case cur of
-            Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
-            _ -> D.layer w h
-          -- 前の作り置きがあれば、変わった行だけ描き直す（置いただけなら数行）。なければ全部描く
-          -- （画素の倍率が端数のときは、行のつなぎ目に細い筋が出るので、全部描く）
-          dpr <- D.pixelRatio
-          case cur of
-            Just l | l.w == w && l.h == h && A.length l.board == A.length g.board && toNumber (floor dpr) == dpr ->
-              forWithIndex_ g.board \y row -> when (A.index l.board y /= Just row) (baseRow sp.ctx g.board y)
-            _ -> base sp.ctx g.board
-          Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
-          bm <- Perf.bitmapOn
-          when bm $ D.toBitmap sp.img \b ->
-            Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
-          pure sp.img
-      D.paste ctx img
+    Nothing -> drawBase ctx look []
+    Just g -> staticImage look g layerRef >>= D.paste ctx
   for_ game \g -> do
     unless g.over (drawPiece ctx theme skin cell ghost g)
     drawPending ctx theme cell rowsI g
@@ -124,41 +176,6 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   for_ game \g -> when g.over do
     D.fillStyle ctx overVeil
     D.fillRect ctx 0.0 0.0 w h
-  where
-  cols' = toNumber colsI
-  w' = cols' * cell
-  h' = toNumber rowsI * cell
-  -- 背景・方眼・置かれたブロック
-  base c board = do
-    D.fillStyle c theme.board
-    D.fillRect c 0.0 0.0 (w' + 1.0) (h' + 1.0)
-    D.strokeStyle c (theme.ink <> gridInk)
-    D.lineWidth c 1.0
-    D.beginPath c
-    for_ (upTo (colsI - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h'
-    for_ (upTo (rowsI - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w' (toNumber y * cell + 0.5)
-    D.stroke c
-    forWithIndex_ board \y row -> forWithIndex_ row \x t ->
-      when (t /= "") do
-        sk <- skinFor skin t
-        col <- colorOf theme t
-        cellImage c sk (toNumber x * cell) (toNumber y * cell) cell col
-  -- 1行だけ描き直す（背景・方眼・その行のブロック）。変わった行だけ直すとき用
-  baseRow c board y = do
-    let y0 = toNumber y * cell
-    D.fillStyle c theme.board
-    D.fillRect c 0.0 y0 (w' + 1.0) (cell + (if y == rowsI - 1 then 1.0 else 0.0))
-    D.strokeStyle c (theme.ink <> gridInk)
-    D.lineWidth c 1.0
-    D.beginPath c
-    for_ (upTo (colsI - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
-    when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w' (y0 + 0.5))
-    D.stroke c
-    forWithIndex_ (fromMaybe [] (A.index board y)) \x t ->
-      when (t /= "") do
-        sk <- skinFor skin t
-        col <- colorOf theme t
-        cellImage c sk (toNumber x * cell) y0 cell col
 
 -- | 落ちているブロック（ghost なら、落ちる先も薄く出す）
 drawPiece :: D.Ctx -> Theme -> Skin -> Number -> Boolean -> Game -> Effect Unit

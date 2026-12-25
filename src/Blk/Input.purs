@@ -38,8 +38,11 @@ type Controls =
 -- |   はらう途中でも1段下げは出るので、そこで固定されたら、次のブロックは下げも落としもしない
 -- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は一時停止（文字を打つ欄では効かない）
 bindControls :: Controls -> Effect Unit
-bindControls c = do
-  -- ボタン：押しっぱなしで連続入力
+bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c
+
+-- | ボタン：押しっぱなしで連続入力
+bindButtons :: Controls -> Effect Unit
+bindButtons c = do
   for_ c.buttons \b -> do
     a <- fromMaybe "" <<< toMaybe <$> D.getData b "act"
     t1 <- Ref.new Nothing
@@ -62,7 +65,9 @@ bindControls c = do
     for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stop
     D.on b "contextmenu" D.preventDefault
 
-  -- 盤面：タップで回転（左半分は左回り・右半分は右回り）、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
+-- | 盤面：タップで回転（左半分は左回り・右半分は右回り）、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
+bindSurface :: Controls -> Effect Unit
+bindSurface c = do
   -- id：追っている指。sx・sy：次の1歩を測り始める所。x0・y0・t0・piece：触れた所・時刻と、そのとき落ちていたブロック
   st <- Ref.new { id: 0, sx: Nothing, sy: 0.0, x0: 0.0, y0: 0.0, t0: 0.0, piece: 0, moved: false, held: false }
   let
@@ -123,7 +128,9 @@ bindControls c = do
     release
   D.on c.surface "pointercancel" \e -> tracked e \_ _ -> release
 
-  -- キーボード
+-- | キーボード
+bindKeyboard :: Controls -> Effect Unit
+bindKeyboard c = do
   D.onDoc "keydown" \e -> do
     let k = D.key e
     ok <- c.active

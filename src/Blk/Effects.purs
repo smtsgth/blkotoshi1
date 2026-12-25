@@ -283,115 +283,148 @@ offset fx cell = do
     b <- random
     pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
 
+-- | 描く先：キャンバス、1マスの大きさ(px)、テーマ、盤面のマス数
+type Board = { c :: D.Ctx, cell :: Number, theme :: Theme, cols :: Number, rows :: Number }
+
 -- | いま出ている演出を盤面の上に描く（cell：1マスの大きさ(px)、colsI・rowsI：盤面のマス数）
 draw :: Fx -> D.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
 draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
   for_ s.items \it -> drawItem it (it.t / it.life)
   where
-  cols = toNumber colsI
-  rows = toNumber rowsI
+  board = { c, cell, theme, cols: toNumber colsI, rows: toNumber rowsI }
   drawItem it p = case it.k of
-    RowFlash ys tier -> do
-      -- 消えた行が光る。2行以上は中央から上下に広がる
-      D.alpha c (flashLook.alpha * (1.0 - p))
-      D.fillStyle c (if tier.acc then theme.acc else flashLook.color)
-      let h = if tier.beam then cell * (flashLook.from + flashLook.grow * min 1.0 (p * flashLook.speed)) else cell
-      for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
-      when tier.acc do
-        -- 中心は白く
-        D.fillStyle c flashLook.color
-        for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * flashLook.coreY) (cols * cell) (cell * flashLook.coreH)
-      D.alpha c 1.0
-    Sweep top bottom -> do
-      -- 光の帯が左から右へ横切る
-      let
-        x = (p * sweepLook.span - sweepLook.lead) * cols * cell
-        w = cell * sweepLook.width
-      g <- D.linearGradient c (x - w) 0.0 (x + w) 0.0
-      D.addStop g 0.0 sweepLook.edge
-      D.addStop g 0.5 sweepLook.center
-      D.addStop g 1.0 sweepLook.edge
-      D.fillGradient c g
-      D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
-    Ring y big -> do
-      -- 消えた行の中心（おじゃまが届いたときは盤面の真ん中）から広がる衝撃波
-      let r = (ringLook.from + p * cols * (if big then ringLook.growBig else ringLook.grow)) * cell
-      D.alpha c (1.0 - p)
-      D.strokeStyle c theme.acc
-      D.lineWidth c (max 1.0 (cell * (if big then ringLook.lineBig else ringLook.line) * (1.0 - p)))
-      D.beginPath c
-      D.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
-      D.stroke c
-      D.alpha c 1.0
-    Glow -> do
-      -- 盤面全体がふわっと光り、縁が輝く
-      D.alpha c (glowLook.alpha * (1.0 - p))
-      D.fillStyle c theme.acc
-      D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
-      D.alpha c (1.0 - p)
-      let lw = cell * glowLook.edge * (1.0 - p)
-      D.lineWidth c lw
-      D.strokeStyle c theme.acc
-      D.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
-      D.alpha c 1.0
-    Star d -> do
-      -- 4つ角のきらめき
-      let
-        sz = d.size * cell * sin (pi * p)
-        cx = d.x * cell
-        cy = d.y * cell
-      D.fillStyle c starLook.color
-      D.alpha c starLook.alpha
-      D.beginPath c
-      D.moveTo c cx (cy - sz)
-      D.quadTo c cx cy (cx + sz) cy
-      D.quadTo c cx cy cx (cy + sz)
-      D.quadTo c cx cy (cx - sz) cy
-      D.quadTo c cx cy cx (cy - sz)
-      D.fill c
-      D.alpha c 1.0
-    Conf d -> do
-      -- 紙吹雪
-      D.save c
-      D.alpha c (if p > confettiLook.fadeFrom then (1.0 - p) / confettiLook.fadeLen else 1.0)
-      D.translate c (d.x * cell) (d.y * cell)
-      D.rotate c d.rot
-      D.fillStyle c (fromMaybe confettiLook.color (O.lookup d.kind theme.blocks))
-      let k = abs (cos (d.rot * confettiLook.flip))
-      D.fillRect c (-cell * confettiLook.halfW) (-cell * confettiLook.halfH * k - confettiLook.offsetY) (cell * confettiLook.w) (cell * confettiLook.h * k + confettiLook.minH)
-      D.restore c
-    Land cells -> do
-      D.fillStyle c ("rgba(" <> landLook.rgb <> "," <> show (landLook.alpha * (1.0 - p)) <> ")")
-      for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
-    Dot d -> do
-      let sz = cell * dotLook.size * (1.0 - p * dotLook.shrink)
-      D.alpha c (1.0 - p * p)
-      col <- colorOf theme d.kind
-      D.fillStyle c col
-      D.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
-      D.alpha c 1.0
-    Text d -> do
-      let
-        px = max textLook.minPx (cell * textLook.size * d.size)
-        y = (rows * textLook.y - d.lift - p * textLook.rise) * cell
-        t = it.t
-        -- 弾む文字：大きく出て、少し縮んでから元の大きさに落ち着く
-        k =
-          if not d.pop then 1.0
-          else if t < textLook.popMs then textLook.popFrom - textLook.popDrop * (t / textLook.popMs)
-          else if t < textLook.settleMs then textLook.settleFrom + textLook.settleRise * ((t - textLook.popMs) / textLook.settleLen)
-          else 1.0
-        cx = cols * cell / 2.0
-      -- 縁取りした文字を描くのは重いので、作り置きの絵を写す
-      spr <- textSprite d.text px (if d.acc then theme.acc else theme.ink)
-      D.save c
-      D.translate c cx y
-      D.scale c k k
-      D.alpha c (if p < textLook.fadeFrom then 1.0 else (1.0 - p) / textLook.fadeLen)
-      D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
-      D.restore c
-      D.alpha c 1.0
+    RowFlash ys tier -> drawRowFlash board ys tier p
+    Sweep top bottom -> drawSweep board top bottom p
+    Ring y big -> drawRing board y big p
+    Glow -> drawGlow board p
+    Star d -> drawStar board d p
+    Conf d -> drawConfetti board d p
+    Land cells -> drawLand board cells p
+    Dot d -> drawDot board d p
+    Text d -> drawText board d it.t p
+
+-- 以下は種類ごとの描き方（p は寿命のうち経った割合 0〜1）
+
+-- | 消えた行が光る（2行以上は中央から上下に広がる）
+drawRowFlash :: Board -> Array Int -> Tier -> Number -> Effect Unit
+drawRowFlash { c, cell, theme, cols } ys tier p = do
+  D.alpha c (flashLook.alpha * (1.0 - p))
+  D.fillStyle c (if tier.acc then theme.acc else flashLook.color)
+  let h = if tier.beam then cell * (flashLook.from + flashLook.grow * min 1.0 (p * flashLook.speed)) else cell
+  for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + (cell - h) / 2.0) (cols * cell) h
+  when tier.acc do
+    -- 中心は白く
+    D.fillStyle c flashLook.color
+    for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * flashLook.coreY) (cols * cell) (cell * flashLook.coreH)
+  D.alpha c 1.0
+
+-- | 光の帯が左から右へ横切る（top〜bottom の行）
+drawSweep :: Board -> Number -> Number -> Number -> Effect Unit
+drawSweep { c, cell, cols } top bottom p = do
+  let
+    x = (p * sweepLook.span - sweepLook.lead) * cols * cell
+    w = cell * sweepLook.width
+  g <- D.linearGradient c (x - w) 0.0 (x + w) 0.0
+  D.addStop g 0.0 sweepLook.edge
+  D.addStop g 0.5 sweepLook.center
+  D.addStop g 1.0 sweepLook.edge
+  D.fillGradient c g
+  D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
+
+-- | 広がる衝撃波の輪（y は中心の行、Nothing は盤面の真ん中）
+drawRing :: Board -> Maybe Number -> Boolean -> Number -> Effect Unit
+drawRing { c, cell, theme, cols, rows } y big p = do
+  let r = (ringLook.from + p * cols * (if big then ringLook.growBig else ringLook.grow)) * cell
+  D.alpha c (1.0 - p)
+  D.strokeStyle c theme.acc
+  D.lineWidth c (max 1.0 (cell * (if big then ringLook.lineBig else ringLook.line) * (1.0 - p)))
+  D.beginPath c
+  D.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
+  D.stroke c
+  D.alpha c 1.0
+
+-- | 盤面全体がふわっと光り、縁が輝く
+drawGlow :: Board -> Number -> Effect Unit
+drawGlow { c, cell, theme, cols, rows } p = do
+  D.alpha c (glowLook.alpha * (1.0 - p))
+  D.fillStyle c theme.acc
+  D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
+  D.alpha c (1.0 - p)
+  let lw = cell * glowLook.edge * (1.0 - p)
+  D.lineWidth c lw
+  D.strokeStyle c theme.acc
+  D.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
+  D.alpha c 1.0
+
+-- | 4つ角のきらめき
+drawStar :: Board -> { x :: Number, y :: Number, vy :: Number, size :: Number } -> Number -> Effect Unit
+drawStar { c, cell } d p = do
+  let
+    sz = d.size * cell * sin (pi * p)
+    cx = d.x * cell
+    cy = d.y * cell
+  D.fillStyle c starLook.color
+  D.alpha c starLook.alpha
+  D.beginPath c
+  D.moveTo c cx (cy - sz)
+  D.quadTo c cx cy (cx + sz) cy
+  D.quadTo c cx cy cx (cy + sz)
+  D.quadTo c cx cy (cx - sz) cy
+  D.quadTo c cx cy cx (cy - sz)
+  D.fill c
+  D.alpha c 1.0
+
+-- | 紙吹雪
+drawConfetti :: Board -> { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number } -> Number -> Effect Unit
+drawConfetti { c, cell, theme } d p = do
+  D.save c
+  D.alpha c (if p > confettiLook.fadeFrom then (1.0 - p) / confettiLook.fadeLen else 1.0)
+  D.translate c (d.x * cell) (d.y * cell)
+  D.rotate c d.rot
+  D.fillStyle c (fromMaybe confettiLook.color (O.lookup d.kind theme.blocks))
+  let k = abs (cos (d.rot * confettiLook.flip))
+  D.fillRect c (-cell * confettiLook.halfW) (-cell * confettiLook.halfH * k - confettiLook.offsetY) (cell * confettiLook.w) (cell * confettiLook.h * k + confettiLook.minH)
+  D.restore c
+
+-- | 置いたブロックが光る
+drawLand :: Board -> Array Pt -> Number -> Effect Unit
+drawLand { c, cell } cells p = do
+  D.fillStyle c ("rgba(" <> landLook.rgb <> "," <> show (landLook.alpha * (1.0 - p)) <> ")")
+  for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
+
+-- | はじける粒
+drawDot :: Board -> { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number } -> Number -> Effect Unit
+drawDot { c, cell, theme } d p = do
+  let sz = cell * dotLook.size * (1.0 - p * dotLook.shrink)
+  D.alpha c (1.0 - p * p)
+  col <- colorOf theme d.kind
+  D.fillStyle c col
+  D.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
+  D.alpha c 1.0
+
+-- | 浮き上がる文字（t は出てからの時間(ms)）
+drawText :: Board -> { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number } -> Number -> Number -> Effect Unit
+drawText { c, cell, theme, cols, rows } d t p = do
+  let
+    px = max textLook.minPx (cell * textLook.size * d.size)
+    y = (rows * textLook.y - d.lift - p * textLook.rise) * cell
+    -- 弾む文字：大きく出て、少し縮んでから元の大きさに落ち着く
+    k =
+      if not d.pop then 1.0
+      else if t < textLook.popMs then textLook.popFrom - textLook.popDrop * (t / textLook.popMs)
+      else if t < textLook.settleMs then textLook.settleFrom + textLook.settleRise * ((t - textLook.popMs) / textLook.settleLen)
+      else 1.0
+    cx = cols * cell / 2.0
+  -- 縁取りした文字を描くのは重いので、作り置きの絵を写す
+  spr <- textSprite d.text px (if d.acc then theme.acc else theme.ink)
+  D.save c
+  D.translate c cx y
+  D.scale c k k
+  D.alpha c (if p < textLook.fadeFrom then 1.0 else (1.0 - p) / textLook.fadeLen)
+  D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
+  D.restore c
+  D.alpha c 1.0
 
 -- ===== 文字の絵の作り置き =====
 -- 縁取りした文字は描くのが重い（とくに Firefox）ので、同じ文字・大きさ・色は1回だけ描いて、あとは写す
