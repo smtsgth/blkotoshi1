@@ -300,7 +300,7 @@ workerMain = do
 postBench :: Config -> Weights -> Effect Unit
 postBench cfg w = do
   b <- benchmark cfg w benchGames
-  postToPage { type: "bench", avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
+  postToPage { type: "bench", w, avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
 
 -- | 少し遊んで、知らせて、また続ける（止められたら終わり。世代 gen が変わったら古い続きは捨てる）
 trainLoop :: Ref.Ref St -> Int -> Effect Unit

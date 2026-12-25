@@ -212,7 +212,7 @@ learn =
   , noSlots: "保存した重みはまだありません。", writeSlot: "書き出し", reallyDelete: "本当に削除", delete: "削除"
   -- 保存枠の名前
   , autoName: \date games lines -> date <> "（" <> show games <> "ゲーム" <> lines <> "）" -- 名前を打たなかったとき
-  , autoLines: \lines -> "・" <> lines <> "ライン" -- autoName の lines（腕前を測ってあるとき）
+  , autoLines: \lines -> "・" <> lines <> "ライン" -- autoName の lines（保存する重みの腕前を測ってあるとき）
   , namedAt: \name date -> name <> "　" <> date
   , pastedName: "貼り付けた重み"
   , trainedName: \date -> "学習 " <> date -- 学習結果を「新しく保存」する枠

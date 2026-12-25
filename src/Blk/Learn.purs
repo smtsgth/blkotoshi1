@@ -111,8 +111,8 @@ type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio ::
 -- | 読み込んだものはファイルの中の名前（無ければファイル名など）、学習の結果を新しく保存したものは「学習 日時」
 type Slot = { name :: String, t :: Number, w :: Array Number }
 
--- | 腕前の測定結果のうち、画面に出すもの（平均ライン・平均手数・上限の手数まで続いた割合）
-type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
+-- | 腕前の測定結果（平均ライン・平均手数・上限の手数まで続いた割合）と、測った重み w
+type Bench = { w :: Array Number, avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 -- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
 type St =
@@ -459,7 +459,7 @@ poolOf = do
 
 -- | ワーカーからの知らせ。type は progress（学習中の1秒ごと）・stopped（止めた）・bench（腕前の測定結果）。
 -- | progress と stopped の w・games・moves は、そのワーカーが学習した重みと、今回の学習で遊んだ数。avg○○・win1 は最近の平均と P1 の勝率。
--- | bench では、games が測ったゲーム数、avg○○・survived が結果（種類ごとに、要る項目だけが入る）
+-- | bench では、w が測った重み、games が測ったゲーム数、avg○○・survived が結果（種類ごとに、要る項目だけが入る）
 type Msg = { type :: String, w :: Array Number, games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number, survived :: Number }
 
 -- | i 番目のワーカーからの知らせを、種類ごとに処理する（progress は gather、stopped は全員そろったら finish）
@@ -475,7 +475,7 @@ onWorker i m = do
       Ref.modify_ (_ { stops = stops }) st
       when (A.length stops >= A.length s.workers) (finish stops)
     "bench" -> do
-      Ref.modify_ (\s -> s { bench = Just { avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, msg = if s.running then s.msg else "" }) st
+      Ref.modify_ (\s -> s { bench = Just { w: m.w, avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, msg = if s.running then s.msg else "" }) st
       render
     _ -> pure unit
 
@@ -599,7 +599,8 @@ action a ts = do
     Ref.modify_ (_ { players = n }) st
     D.storeSet "learnplayers" n
 
--- | 「今の重みを保存」：名前は、打ってあればそれと日時、空なら日時と学習したゲーム数・腕前
+-- | 「今の重みを保存」：名前は、打ってあればそれと日時、空なら日時と学習したゲーム数・腕前。
+-- | 腕前は、今の重みそのものを測ってあるときだけ付ける（別の重みを測った数字は付けない）
 saveCurrent :: St -> Effect Unit
 saveCurrent s = do
   typed <- toMaybe <$> D.byIdN "slotName" >>= maybe (pure "") D.getValue
@@ -607,8 +608,8 @@ saveCurrent s = do
   cur <- N.current
   let
     lines = case s.bench of
-      Just b -> Tx.learn.autoLines (fix1 b.avgLines)
-      Nothing -> ""
+      Just b | b.w == cur -> Tx.learn.autoLines (fix1 b.avgLines)
+      _ -> ""
     auto = Tx.learn.autoName (fmtDate now) s.total lines
     name = if Str.trim typed == "" then auto else Tx.learn.namedAt (Str.trim typed) (fmtDate now)
   ok <- putSlot { at: errSave, name, keepName: Str.trim typed == "", w: N.copyOf cur, done: Tx.learn.saved }
