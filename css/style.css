@@ -362,12 +362,14 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .howto .tx { flex: 1; min-width: 0; }
 
 /* 折りたたみ（成績・効果音の試聴）はボタンの見た目にする */
-.statsBox summary, .sfxList summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 14px; background: var(--panel); color: var(--ink); font-weight: 800; box-shadow: 0 3px 0 rgba(0, 0, 0, .1); touch-action: manipulation; user-select: none; }
-.statsBox summary::-webkit-details-marker, .sfxList summary::-webkit-details-marker { display: none; }
-.statsBox summary::after, .sfxList summary::after { content: "▾"; color: var(--acc); transition: transform .2s; }
-.statsBox[open] summary::after, .sfxList[open] summary::after { transform: rotate(180deg); }
-.statsBox summary:active, .sfxList summary:active { background: var(--btn); box-shadow: 0 1px 0 rgba(0, 0, 0, .1); transform: translateY(2px); }
-.statsBox[open] > summary, .sfxList[open] > summary { margin-bottom: 8px; }
+.statsBox summary, .sfxList summary, .fold summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 14px; background: var(--panel); color: var(--ink); font-weight: 800; box-shadow: 0 3px 0 rgba(0, 0, 0, .1); touch-action: manipulation; user-select: none; }
+.statsBox summary::-webkit-details-marker, .sfxList summary::-webkit-details-marker, .fold summary::-webkit-details-marker { display: none; }
+.statsBox summary::after, .sfxList summary::after, .fold summary::after { content: "▾"; color: var(--acc); transition: transform .2s; }
+.statsBox[open] summary::after, .sfxList[open] summary::after, .fold[open] > summary::after { transform: rotate(180deg); }
+.statsBox summary:active, .sfxList summary:active, .fold summary:active { background: var(--btn); box-shadow: 0 1px 0 rgba(0, 0, 0, .1); transform: translateY(2px); }
+.statsBox[open] > summary, .sfxList[open] > summary, .fold[open] > summary { margin-bottom: 8px; }
+.fold summary { font-size: 16px; }
+.fold > summary ~ * + * { margin-top: 14px; }
 
 /* 対戦画面の操作説明（スマホは指の操作、キーボードのある画面はキー） */
 .helpbar { flex: none; display: flex; justify-content: center; padding: 2px 8px 0; font-size: 14px; font-weight: 700; color: color-mix(in srgb, var(--dim-d) 45%, var(--ink)); }

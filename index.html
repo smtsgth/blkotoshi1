@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my2xjm1i">
+<link rel="stylesheet" href="css/style.css?v=my2xmp29">
 </head>
 <body>
 <div class="app">
@@ -72,19 +72,23 @@
       <div class="vols" id="ratioBox" hidden><label class="vol"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100"></label></div>
     </div>
     <div class="field" id="pcolField"><span class="label">5マスのブロックの色</span><div class="seg" id="pcolSeg"></div></div>
-    <div class="field"><span class="label">次のブロックの表示数</span><div class="seg" id="nextSeg"></div></div>
-    <div class="field"><span class="label">HOLDの数</span><div class="seg" id="holdSeg"></div></div>
-    <div class="field"><span class="label">盤面の大きさ</span>
-      <div class="vols">
-        <label class="vol"><span>幅<output id="colsOut">10</output></span><input type="range" id="colsIn" step="1"></label>
-        <label class="vol"><span>高さ<output id="rowsOut">20</output></span><input type="range" id="rowsIn" step="1"></label>
+    <details class="fold" id="boardFold"><summary>次のブロック・HOLD・盤面</summary>
+      <div class="field"><span class="label">次のブロックの表示数</span><div class="seg" id="nextSeg"></div></div>
+      <div class="field"><span class="label">HOLDの数</span><div class="seg" id="holdSeg"></div></div>
+      <div class="field"><span class="label">盤面の大きさ</span>
+        <div class="vols">
+          <label class="vol"><span>幅<output id="colsOut">10</output></span><input type="range" id="colsIn" step="1"></label>
+          <label class="vol"><span>高さ<output id="rowsOut">20</output></span><input type="range" id="rowsIn" step="1"></label>
+        </div>
+        <div class="chips"><button type="button" class="chip all" id="sizeReset">標準の大きさに戻す</button></div>
+        <p class="hint" id="sizeNote" hidden>大きさの変更は「最初から」で反映されます。</p>
       </div>
-      <div class="chips"><button type="button" class="chip all" id="sizeReset">標準の大きさに戻す</button></div>
-      <p class="hint" id="sizeNote" hidden>大きさの変更は「最初から」で反映されます。</p>
-    </div>
-    <div class="field"><span class="label">おじゃま（遅れ・倍率は次のゲームから）</span>
-      <div class="vols" id="garbageVols"></div>
-    </div>
+    </details>
+    <details class="fold" id="garbageFold"><summary>おじゃまの設定</summary>
+      <div class="field"><span class="label">遅れ・倍率は次のゲームから</span>
+        <div class="vols" id="garbageVols"></div>
+      </div>
+    </details>
     <div class="field"><span class="label">プレイヤー</span><div class="players" id="playerList"></div></div>
     <div class="actions">
       <button id="resumeBtn" class="sub" hidden>再開</button>
@@ -96,52 +100,58 @@
       <div class="stats" id="statsBody"></div>
       <div class="chips"><button type="button" class="chip all" id="statsClear">成績をすべて消す</button></div>
     </details>
-    <div class="field"><span class="label">色</span><div class="swatches" id="themeSeg"></div></div>
-    <div class="field"><span class="label">背景</span><div class="swatches bgs" id="bgSeg"></div></div>
-    <div class="field"><span class="label">4マスのブロックの見た目</span><div class="skins" id="skinSeg"></div></div>
-    <div class="field" id="skin5Field"><span class="label">5マスのブロックの見た目</span><div class="skins" id="skin5Seg"></div></div>
-    <div class="field"><span class="label">演出</span><div class="chips" id="fxSeg"></div></div>
-    <div class="field"><span class="label">おじゃまを送ったときの演出</span><div class="chips" id="atkSeg"></div></div>
-    <div class="field"><span class="label">おじゃまのときの画面の揺れ</span><div class="seg" id="atkShakeSeg"></div></div>
-    <div class="field"><span class="label">操作説明を対戦画面に出す</span><div class="seg" id="helpSeg"></div></div>
-    <div class="field"><span class="label">小さい盤面を描く速さ</span><div class="seg" id="miniFpsSeg"></div></div>
-    <div class="field"><span class="label">計測表示（fps など）</span><div class="seg" id="perfSeg"></div></div>
-    <div class="field"><span class="label">効果音の音色</span><div class="chips" id="instSeg"></div></div>
-    <div class="field"><span class="label">BGM</span><div class="chips" id="bgmSeg"></div></div>
-    <div class="vols">
-      <label class="vol"><span>BGMの音量<output id="bgmOut">40</output></span><input type="range" id="bgmVol" min="0" max="100" step="5"></label>
-      <label class="vol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
-      <label class="vol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
-    </div>
-    <details class="sfxList"><summary id="sfxSummary">効果音を試聴</summary><div class="chips" id="sfxGrid"></div></details>
-    <div class="field"><span class="label">操作（スマホ）</span>
-      <ul class="howto">
-        <li><span class="ico">👆</span><span class="tx">盤面をタップ<b>回転</b>（左半分は左回り、右半分は右回り）</span></li>
-        <li><span class="ico">↔</span><span class="tx">左右にスワイプ<b>移動</b></span></li>
-        <li><span class="ico">⤓</span><span class="tx">下へ素早くはらう<b>一気に落下</b></span></li>
-        <li><span class="ico">⤒</span><span class="tx">上へはらう<b>HOLD</b>（HOLDの枠をタップすると、その枠と入れ替え）</span></li>
-      </ul>
-    </div>
-    <div class="field"><span class="label">操作（キーボード）</span>
-      <ul class="howto">
-        <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span class="tx"><b>移動</b></span></li>
-        <li><span class="keys"><kbd>↓</kbd></span><span class="tx"><b>1段ずつ落とす</b></span></li>
-        <li><span class="keys"><kbd>↑</kbd><kbd>X</kbd></span><span class="tx"><b>右回り</b></span></li>
-        <li><span class="keys"><kbd>Z</kbd></span><span class="tx"><b>左回り</b></span></li>
-        <li><span class="keys"><kbd>Space</kbd></span><span class="tx"><b>一気に落下</b></span></li>
-        <li><span class="keys"><kbd>C</kbd><kbd>Shift</kbd></span><span class="tx"><b>HOLD</b></span></li>
-      </ul>
-    </div>
-    <div class="field"><span class="label">ルール</span>
-      <ul class="rules">
-        <li>ブロックを置いて、横一列をそろえると消える。</li>
-        <li>2列以上まとめて消すと、ほかの誰か1人の下から、ブロック（おじゃま）がせり上がる。</li>
-        <li>受け取ったおじゃまは、消すと打ち消せる。「遅れ」の間は、まだせり上がらない。</li>
-        <li>連続して消すほど、送る段数が増える。</li>
-        <li>対戦が長引くと、全員に自動でせり上がりが始まる（開始の時間と間隔は、おじゃまの設定で変えられる）。</li>
-        <li>積み上がって新しいブロックが出せなくなったら負け。最後まで残った人が勝ち。</li>
-      </ul>
-    </div>
+    <details class="fold" id="lookFold"><summary>見た目・演出・音の設定</summary>
+      <div class="field"><span class="label">色</span><div class="swatches" id="themeSeg"></div></div>
+      <div class="field"><span class="label">背景</span><div class="swatches bgs" id="bgSeg"></div></div>
+      <div class="field"><span class="label">4マスのブロックの見た目</span><div class="skins" id="skinSeg"></div></div>
+      <div class="field" id="skin5Field"><span class="label">5マスのブロックの見た目</span><div class="skins" id="skin5Seg"></div></div>
+      <div class="field"><span class="label">演出</span><div class="chips" id="fxSeg"></div></div>
+      <div class="field"><span class="label">おじゃまを送ったときの演出</span><div class="chips" id="atkSeg"></div></div>
+      <div class="field"><span class="label">おじゃまのときの画面の揺れ</span><div class="seg" id="atkShakeSeg"></div></div>
+      <div class="field"><span class="label">操作説明を対戦画面に出す</span><div class="seg" id="helpSeg"></div></div>
+      <div class="field"><span class="label">小さい盤面を描く速さ</span><div class="seg" id="miniFpsSeg"></div></div>
+      <div class="field"><span class="label">計測表示（fps など）</span><div class="seg" id="perfSeg"></div></div>
+      <div class="field"><span class="label">効果音の音色</span><div class="chips" id="instSeg"></div></div>
+      <div class="field"><span class="label">BGM</span><div class="chips" id="bgmSeg"></div></div>
+      <div class="vols">
+        <label class="vol"><span>BGMの音量<output id="bgmOut">40</output></span><input type="range" id="bgmVol" min="0" max="100" step="5"></label>
+        <label class="vol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
+        <label class="vol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
+      </div>
+      <details class="sfxList"><summary id="sfxSummary">効果音を試聴</summary><div class="chips" id="sfxGrid"></div></details>
+    </details>
+    <details class="fold" id="howtoFold"><summary>操作方法</summary>
+      <div class="field"><span class="label">操作（スマホ）</span>
+        <ul class="howto">
+          <li><span class="ico">👆</span><span class="tx">盤面をタップ<b>回転</b>（左半分は左回り、右半分は右回り）</span></li>
+          <li><span class="ico">↔</span><span class="tx">左右にスワイプ<b>移動</b></span></li>
+          <li><span class="ico">⤓</span><span class="tx">下へ素早くはらう<b>一気に落下</b></span></li>
+          <li><span class="ico">⤒</span><span class="tx">上へはらう<b>HOLD</b>（HOLDの枠をタップすると、その枠と入れ替え）</span></li>
+        </ul>
+      </div>
+      <div class="field"><span class="label">操作（キーボード）</span>
+        <ul class="howto">
+          <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span class="tx"><b>移動</b></span></li>
+          <li><span class="keys"><kbd>↓</kbd></span><span class="tx"><b>1段ずつ落とす</b></span></li>
+          <li><span class="keys"><kbd>↑</kbd><kbd>X</kbd></span><span class="tx"><b>右回り</b></span></li>
+          <li><span class="keys"><kbd>Z</kbd></span><span class="tx"><b>左回り</b></span></li>
+          <li><span class="keys"><kbd>Space</kbd></span><span class="tx"><b>一気に落下</b></span></li>
+          <li><span class="keys"><kbd>C</kbd><kbd>Shift</kbd></span><span class="tx"><b>HOLD</b></span></li>
+        </ul>
+      </div>
+    </details>
+    <details class="fold" id="rulesFold"><summary>ルール説明</summary>
+      <div class="field">
+        <ul class="rules">
+          <li>ブロックを置いて、横一列をそろえると消える。</li>
+          <li>2列以上まとめて消すと、ほかの誰か1人の下から、ブロック（おじゃま）がせり上がる。</li>
+          <li>受け取ったおじゃまは、消すと打ち消せる。「遅れ」の間は、まだせり上がらない。</li>
+          <li>連続して消すほど、送る段数が増える。</li>
+          <li>対戦が長引くと、全員に自動でせり上がりが始まる（開始の時間と間隔は、おじゃまの設定で変えられる）。</li>
+          <li>積み上がって新しいブロックが出せなくなったら負け。最後まで残った人が勝ち。</li>
+        </ul>
+      </div>
+    </details>
   </div>
 
   <!-- ニューラルネットCPUの学習 -->
@@ -170,6 +180,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my2xjm1i"></script>
+<script type="module" src="dist/app.js?v=my2xmp29"></script>
 </body>
 </html>
