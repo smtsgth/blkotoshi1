@@ -11,6 +11,7 @@ module Blk.Train
   , benchmark
   , survival
   , epsFor
+  , evenRate
   , workerMain
   ) where
 
@@ -268,16 +269,20 @@ progressEvery = 1000.0
 epsFor :: Config -> Int -> Number
 epsFor c games = max epsMin (c.eps * pow epsDecay (toNumber games))
 
+-- | P1 の勝率が五分のときの値（人数ぶんの1）。勝率の初めの値と、引き分けの数え方に使う
+evenRate :: Int -> Number
+evenRate players = 1.0 / toNumber (max 1 players)
+
 -- | 学習ワーカーの入口：start・stop・setw・bench を受けて、sliceMs ずつ学習し、progressEvery ごとに知らせる
 workerMain :: Effect Unit
 workerMain = do
   st <- Ref.new
-    { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: 0.5
+    { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
   onCommand \m -> case m.cmd of
     "start" -> do
       t <- now
-      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = 0.5, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
+      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       postBench s.cfg s.w
       trainLoop st s.gen
@@ -324,7 +329,8 @@ trainLoop st gen = do
           { games = x.games + 1, moves = x.moves + r.moves
           , avgMoves = if x.games == 0 then toNumber r.moves else ema x.avgMoves (toNumber r.moves)
           , avgLines = if x.games == 0 then toNumber r.lines else ema x.avgLines (toNumber r.lines)
-          , wins1 = ema x.wins1 (if r.winner == 1 then 1.0 else if r.winner == 2 then 0.0 else 0.5)
+          -- 引き分けは、全員で分け合ったことにする
+          , wins1 = ema x.wins1 (if r.winner == 1 then 1.0 else if r.winner == 0 then evenRate x.cfg.players else 0.0)
           }
       )
       st
