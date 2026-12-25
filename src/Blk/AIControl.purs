@@ -59,7 +59,7 @@ slider s get set = { key: s.key, label: s.label, hint: s.hint, group: s.group, k
 toggle :: AD.ToggleSpec -> (AIParams -> Boolean) -> (Boolean -> AIParams -> AIParams) -> Param
 toggle s get set = { key: s.key, label: s.label, hint: s.hint, group: s.group, kind: Toggle { get, set } }
 
--- | 調整できる項目の一覧（名前や範囲は Blk.Data.AI）。画面のスライダーはこの表から作る
+-- | 調整できる項目の一覧（名前や範囲は Blk.Data.AI）。画面のスライダーとスイッチはこの表から作る
 params :: Array Param
 params =
   [ slider AD.stepSpec _.step (\v c -> c { step = v })
@@ -98,7 +98,7 @@ presetName c = fromMaybe Tx.common.custom (presetOf c >>= \id -> _.name <$> A.fi
 
 -- ===== 操作 =====
 
--- | AI が盤面を動かすための窓口（画面側が用意する。動かすと演出や音もつく）
+-- | AI が盤面を動かすための窓口（画面側が用意する：Blk.Main の handleOf。置いたあとの演出や音は画面側がつける）
 type Handle =
   { game :: Effect Game
   , move :: Int -> Effect Boolean
@@ -114,7 +114,8 @@ foreign import postAsk :: Worker -> Int -> AI.Request -> Effect Unit
 foreign import onAnswer :: Worker -> (Int -> AI.Result -> Effect Unit) -> Effect Unit -> Effect Unit
 foreign import terminate :: Worker -> Effect Unit
 
--- | forId：置き場所を決め終えたブロック、asked：ワーカーに問い合わせ中のブロック、
+-- | forId：置き場所を決め終えたブロック、asked：ワーカーに問い合わせ中のブロック、askedAt：考え始めた時刻、
+-- | plan：決めた置き場所（r：向き、x：列）、t：次の操作までにたまった時間(ms)、steps：このブロックで操作した回数、
 -- | waitSince：画面側で考える場合の順番待ち（公平に回すため）、pace：このブロックで急ぐ倍率（1＝いつもの速さ）
 type CtlState =
   { forId :: Int, asked :: Int, askedAt :: Number, plan :: Maybe { r :: Int, x :: Int }
@@ -217,7 +218,7 @@ learnFrom ctl c res = do
         Ref.modify_ (_ { prev = Just next.f }) ctl.st
       Nothing -> pure unit
 
--- | この人のゲームが終わった（負けた）。前の盤面の価値を「ゲームオーバー」に近づける
+-- | この CPU のゲームが終わった（負けた）。遊びながら学習しているときは、前の盤面の価値を「ゲームオーバー」に近づける
 died :: Ctl -> Effect Unit
 died ctl = do
   on <- Ref.read N.learnOn
@@ -259,6 +260,7 @@ update ctl dt canThink = do
                   g' <- ctl.h.game
                   s' <- Ref.read ctl.st
                   if s'.forId /= g'.pieceId then pure false
+                  -- dt は手が決まる前の時間なので数えない（すぐ下で足すぶんを、先に引いておく）
                   else Ref.modify_ (\x -> x { t = x.t - dt * x.pace }) ctl.st *> pure true
       else pure true
     when go do
@@ -284,7 +286,7 @@ update ctl dt canThink = do
       step ctl
       slow stepMs
 
--- | AI のワーカーを止める（残さないため、ゲームの終わりに必ず呼ぶ）
+-- | AI のワーカーを止める（止めないと残り続ける。前のゲームを片づけるときに、Blk.Screen の clearPlayers が呼ぶ）
 stop :: Ctl -> Effect Unit
 stop ctl = do
   Ref.read ctl.worker >>= for_ <@> terminate
@@ -319,10 +321,11 @@ rehearseFrames = 600
 instantPace :: Number
 instantPace = 1.0e6
 
--- | 急ぐ倍率の候補（小さい順に試す）と、いちばん速い倍率（最初のフレームで全部操作するのと同じ）
+-- | 急ぐ倍率の候補（小さい順に試す）
 paces :: Array Number
 paces = [ 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 10.0 ]
 
+-- | いちばん速い倍率（最初のフレームで全部操作するのと同じ）。候補のどれでも届かないときに使う
 fastest :: Number
 fastest = 100.0
 
@@ -368,7 +371,8 @@ paceFor stepMs t0 g plan =
   in
     fromMaybe fastest (A.find arrives paces)
 
--- | 人間と同じ操作で1つ進める（HOLD→回転→横移動→落下）
+-- | 人間と同じ操作で1つ進める（回転→横移動→落下。HOLD は、手が決まったときに receive がする）。
+-- | 回せない・動けないときは、いまの向き・列のままでよいことにして進む。操作が maxSteps 回を超えたら、そこで落とす
 step :: Ctl -> Effect Unit
 step ctl = do
   Ref.modify_ (\s -> s { steps = s.steps + 1 }) ctl.st

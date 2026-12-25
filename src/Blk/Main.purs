@@ -39,7 +39,7 @@ import Blk.Settings (el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClic
 import Blk.Sound as Snd
 import Blk.Stats as S
 
--- ===== 調整できる値 =====
+-- ===== 進行の内部の値（手ざわりや見た目の値は Blk.Data） =====
 
 -- | 1フレームで進める時間の上限(ms)。タブを離れたあとに、一気に進まないように
 maxFrameMs :: Number
@@ -79,7 +79,7 @@ tryStep p f = do
 -- | エンジンが知らせた「起きたこと」に応じた反応：
 -- |  Locked＝着地（演出・効果音。消した行数・連続で音を変える）、Garbage＝おじゃまがせり上がった、
 -- |  LevelUp＝レベルが上がった、Cleared＝行を消した（振動）、Attack＝攻撃を送る（attack へ）。
--- |  効果音は heard（その盤面の音を鳴らしてよいか。人の盤面か、AI だけの観戦のとき）で絞る
+-- |  効果音は、着地とレベルアップは人の盤面だけ、ほかは heard（人の盤面。全員 AI なら、拡大中の盤面か P1）のときに鳴らす
 onEvent :: App -> Player -> Event -> Effect Unit
 onEvent app p = case _ of
   Locked info -> do
@@ -119,7 +119,7 @@ attack app p lines = do
       to <- boardRect app t.i
       F.sendShot app.attack s.attackFx from to lines (F.hit t.fx lines)
 
--- | AI が盤面を動かすときの窓口（人の操作と違って音は鳴らさない）
+-- | AI が盤面を動かすときの窓口（人の操作と違って、動かしたときの音は鳴らさない。置いたあとの演出や音は runStep でつく）
 handleOf :: App -> Player -> AC.Handle
 handleOf app p =
   { game: Ref.read p.game
@@ -177,7 +177,7 @@ start app = do
   D.perfNow >>= flip Ref.write app.last
   D.raf (loop app)
 
--- | 描いたフレームの数（小さい盤面を30fpsにするため、奇数・偶数を見る）
+-- | 進めたフレームの数（小さい盤面を何フレームかに1回だけ描くとき、どのフレームで描くかを決める）
 frameCount :: Ref Int
 frameCount = unsafePerformEffect (Ref.new 0)
 
@@ -246,7 +246,8 @@ rankOut app ps = do
     unless p.human (sfx app "out")
     Ref.read p.ai >>= traverse_ AC.died
 
--- | 終わり（一人用の目標・全員脱落・自分が脱落）なら finish、そうでなければ次のフレームを予約する
+-- | 終わりなら finish、そうでなければ次のフレームを予約する。
+-- | 終わり：一人用は、目標まで遊んだか詰まったとき。対戦は、残りが1人以下になったか、人が脱落したとき
 nextFrame :: App -> Array Player -> Effect Unit
 nextFrame app ps = do
   let n = A.length ps
@@ -371,7 +372,8 @@ finishSolo app me done = do
   vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
 
--- | 結果の数字（数字と決まった文字だけ）
+-- | 結果の画面の数字の表（数字と決まった文字だけ。打った文字は入らない）。solo：一人用か、
+-- | res：新記録かとベスト（記録しなかったとき、対戦のときは Nothing）
 showResultStats :: App -> Player -> Boolean -> Maybe { isNew :: Boolean, best :: Maybe Number } -> Effect Unit
 showResultStats app p solo res = do
   g <- Ref.read p.game
@@ -479,7 +481,7 @@ main = do
   bindAppHeight app
   showFirst app
 
--- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑える）、計測表示、ニューラルネットの重みの読み込み
+-- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑え、作り置きの絵を ImageBitmap にする）、計測表示、ニューラルネットの重みの読み込み
 prepare :: Effect Unit
 prepare = do
   ua <- D.userAgent

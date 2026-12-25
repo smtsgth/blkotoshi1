@@ -42,7 +42,6 @@ export const setValue = el => v => () => { el.value = v; };
 export const getChecked = el => () => el.checked;
 export const setDisabled = el => b => () => { el.disabled = b; };
 export const isOpen = el => () => !!el.open;
-// アニメーションを最初からやり直すために、いまの見た目を計算させる
 // 中身が前と同じなら書き換えない（数字の欄は毎フレーム描き直すため）。書き換えたら true
 export const setHtmlCached = el => s => () => { if (el._html === s) return false; el._html = s; el.innerHTML = s; return true; };
 export const clearCache = el => () => { el._html = null; };
@@ -52,7 +51,7 @@ export const toCanvas = el => el;
 export const on = el => ev => f => () => { el.addEventListener(ev, e => f(e)()); };
 export const onPassive = el => ev => f => () => { el.addEventListener(ev, e => f(e)(), { passive: true }); };
 export const onDoc = ev => f => () => { document.addEventListener(ev, e => f(e)()); };
-// 一度だけ（f が true を返したら外す）。捕捉の段階で受け取る
+// f が true を返すまで、起きるたびに呼ぶ（true が返ったら外す）。捕捉の段階で受け取る
 export const onDocCaptureUntil = ev => f => () => {
   const h = e => { if (f(e)()) document.removeEventListener(ev, h, true); };
   document.addEventListener(ev, h, true);
@@ -104,6 +103,9 @@ export const fontsReady = f => () => { document.fonts && document.fonts.ready.th
 // ===== 端末への保存（blk- で始まるキー。使えない環境でも動くように） =====
 export const storeGetImpl = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても続行 */ } };
+
+// ===== そのほか =====
+// 無いかもしれない要素（無ければ null）
 export const byIdN = id => () => document.getElementById(id);
 // 同じもの（同じ参照）か。描き直しが要るかを見るのに使う
 export const same = a => b => a === b;

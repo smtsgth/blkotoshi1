@@ -49,9 +49,11 @@ import Foreign.Object as O
 modeOf :: String -> Mode
 modeOf id = fromMaybe endless (A.find (\m -> m.id == id) modes)
 
+-- | id のモードの名前（知らない id なら空）
 modeName :: String -> String
 modeName id = fromMaybe "" (_.name <$> A.find (\m -> m.id == id) modes)
 
+-- | モードの表示名（目標があれば数を前に付ける：「40ライン」「2分間」）
 modeLabel :: String -> Int -> String
 modeLabel mode target = if mode == "endless" then modeName "endless" else show target <> modeName mode
 
@@ -65,6 +67,7 @@ minuteMs = 60000.0
 ultraLimit :: Int -> Number
 ultraLimit target = toNumber target * minuteMs
 
+-- | 文字の頭に c を足して、n 文字にそろえる
 padStart :: Int -> String -> String -> String
 padStart n c s = if S.length s >= n then s else padStart n c (c <> s)
 
@@ -86,9 +89,11 @@ num n
       where
       go s = if S.length s <= 3 then s else go (S.take (S.length s - 3) s) <> "," <> S.drop (S.length s - 3) s
 
+-- | num と同じ（小数は四捨五入する）
 numN :: Number -> String
 numN = num <<< round
 
+-- | 長い時間(ms)の表示（1時間以上なら「○時間○分」、それより短ければ「○分」）
 fmtLong :: Number -> String
 fmtLong ms =
   let
@@ -96,7 +101,6 @@ fmtLong ms =
     m = floor (ms / minuteMs) `mod` 60
   in
     if h > 0 then Tx.stats.hoursMinutes h m else Tx.stats.minutes m
-
 
 -- ===== ルール =====
 
@@ -107,16 +111,18 @@ type Rule = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Int }
 ruleKey :: Rule -> String
 ruleKey r = show r.cols <> "x" <> show r.rows <> "|" <> r.pieces <> (if r.pieces == "mix" then ":" <> show r.pentoRatio else "")
 
+-- | 画面に出すルールの名前（盤面の大きさ・ブロックの種類。混ぜるときは5マスの割合も）
 ruleName :: Rule -> String
 ruleName r = Tx.stats.ruleName r.cols r.rows (pieceSetName r.pieces)
   <> (if r.pieces == "mix" then Tx.stats.pentoShare r.pentoRatio else "")
 
 -- ===== 記録の形 =====
 
--- | best：エンドレス・時間制限は得点、ライン消しはタイム(ms)。lines：エンドレスの最多ライン
+-- | 一人用の記録（モード・目標・ルールごと）。best：エンドレス・時間制限は得点、ライン消しはタイム(ms)、plays：遊んだ数、
+-- | done：ライン消しで消しきった数、at：best を出した時刻、lines：エンドレスの最多ライン
 type Solo = { best :: Nullable Number, plays :: Int, done :: Int, at :: Nullable Number, lines :: Nullable Int }
 
--- | 対戦の成績（人数ごと）。games：遊んだ数、win：1位になった数、ranks：順位ごとの回数（添字＝順位-1）
+-- | 対戦の成績（人数ごと）。games：遊んだ数、win：1人で1位になった数（引き分けは入れない）、ranks：順位ごとの回数（添字＝順位-1）
 type Vs = { games :: Int, win :: Int, ranks :: Array Int }
 
 -- | 全体の合計：ゲーム数・プレイ時間・消したライン・置いたブロック・4行消し・5行消しの回数・最大の連続
@@ -131,9 +137,11 @@ type Data = { solo :: O.Object Solo, vs :: O.Object Vs, total :: Total, recent :
 -- | 記録に使う、1ゲームの結果
 type GameInfo = { score :: Int, lines :: Int, placed :: Int, quads :: Int, pentas :: Int, maxCombo :: Int }
 
+-- | まだ何も遊んでいないときの合計
 total0 :: Total
 total0 = { games: 0, time: 0.0, lines: 0, placed: 0, quads: 0, pentas: 0, maxCombo: 0 }
 
+-- | 空の成績（初めてのときと、「成績をすべて消す」で使う）
 empty :: Data
 empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 0, games: 0 } }
 
@@ -143,6 +151,7 @@ empty = { solo: O.empty, vs: O.empty, total: total0, recent: [], legacy: { win: 
 legacyKey :: String
 legacyKey = "endless|10x20|tetro"
 
+-- | 無ければ d にする
 or :: forall a. a -> Nullable a -> a
 or d x = fromMaybe d (toMaybe x)
 
@@ -177,14 +186,17 @@ load raw old = case raw >>= D.asObject of
     Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString) }
     Nothing -> Nothing
 
+-- | まだ遊んでいない、一人用の記録
 solo0 :: Solo
 solo0 = { best: toNullable Nothing, plays: 0, done: 0, at: toNullable Nothing, lines: toNullable Nothing }
 
+-- | まだ遊んでいない、対戦の記録
 vs0 :: Vs
 vs0 = { games: 0, win: 0, ranks: A.replicate maxPlayers 0 }
 
 -- ===== 記録する =====
 
+-- | 1ゲームぶん（結果 g と、プレイ時間 ms）を全体の合計に足す
 addTotal :: GameInfo -> Number -> Total -> Total
 addTotal g ms t = t
   { games = t.games + 1
@@ -196,6 +208,7 @@ addTotal g ms t = t
   , maxCombo = max t.maxCombo g.maxCombo
   }
 
+-- | 「最近の結果」の先頭に1件足す（recentMax 件まで）
 addRecent :: Number -> String -> String -> Array Recent -> Array Recent
 addRecent now text rule xs = A.take recentMax (A.cons { t: now, text, rule } xs)
 
@@ -209,7 +222,8 @@ soloBest d mode target rule = O.lookup (soloKey mode target rule) d.solo
 
 -- | 一人用の結果を記録する。ベストの決め方：ライン消し（sprint）は、消しきったときだけタイム（短いほど良い）、
 -- | それ以外は得点（高いほど良い）。エンドレスは最多ラインも残す。全体の合計と「最近」にも追加する。
--- | done：目標を達成したか（40ラインを消しきった、時間まで続けた）。now：いまの時刻(ms)
+-- | done：目標を達成したか（40ラインを消しきった、時間まで続けた）。now：いまの時刻(ms)。
+-- | 返す値：新しい成績・ベストを更新したか・そのモードの記録
 recordSolo
   :: Number
   -> { mode :: String, target :: Int, rule :: Rule, game :: GameInfo, ms :: Number, done :: Boolean }

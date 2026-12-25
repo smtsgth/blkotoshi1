@@ -60,12 +60,14 @@ orientationDelay = 300
 
 -- ===== 状態 =====
 
+-- | 1人ぶん：番号 i（0 が P1）・盤面の状態・人か・演出・CPU の操作（人なら Nothing）・順位（決まるまで Nothing）
 type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int) }
 
--- | 盤面ごとのキャンバス
+-- | 盤面ごとのキャンバス。cv・ctx：盤面、side・sctx：HOLD・NEXT の帯、cell：盤面の1マスの大きさ(px)、u：帯の寸法の単位(px)、
 -- | layer：盤面の止まっている部分の作り置き（R.drawBoard が使う）
 type View = { cv :: D.Element, side :: D.Element, ctx :: Maybe D.Ctx, sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
 
+-- | 拡大表示用のキャンバス（中身は View と同じ。要素は持たない）
 type ZView = { ctx :: D.Ctx, sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) }
 
 -- | 前に描いたときの様子。変わっていなければ描き直さない（描くのがいちばん重いため）
@@ -84,7 +86,7 @@ type App =
   , theme :: Ref Theme -- 今の色のテーマ
   , sound :: Snd.Sound -- 音を鳴らす部品
   , attack :: F.AttackFx -- おじゃまを送る演出
-  , players :: Ref (Array Player) -- 今のゲームのプレイヤー（ゲーム中以外は空）
+  , players :: Ref (Array Player) -- 今のゲームのプレイヤー（始める前は空。結果の画面では、終わったゲームのものが残っている）
   , views :: Ref (Array View) -- 盤面ごとのキャンバス（人数ぶん）
   , zoomIdx :: Ref (Maybe Int) -- 拡大表示している盤面の番号（出していなければ Nothing）
   , zoomViews :: Ref (Array ZView) -- 拡大表示用のキャンバス
@@ -405,7 +407,7 @@ layout app = do
   layoutZoom app
   draw app
 
--- | 枠の大きさや名前欄の高さが変わったら（画面の向き、文字の読み込みや文字の大きさの設定）配置し直す
+-- | 枠や名前欄の大きさが変わったら（画面の向き、文字の読み込みや文字の大きさの設定）配置し直す
 watchLayout :: App -> Effect Unit
 watchLayout app = do
   el "arena" >>= \arena -> D.onResizeObs arena (layout app)
@@ -433,6 +435,7 @@ snapToPixel dpr e = do
 
 -- ===== 拡大表示：全員の盤面を横に並べ、左右にスクロールして切り替える =====
 
+-- | 拡大表示の中身（全員ぶんの盤面と名前欄）を HTML で作る
 buildZoom :: App -> Effect Unit
 buildZoom app = do
   ps <- Ref.read app.players
@@ -450,6 +453,7 @@ buildZoom app = do
     )
     ps
 
+-- | 拡大表示のキャンバスの大きさを決め、見ている盤面の位置まで横スクロールする（拡大表示を出していなければ何もしない）
 layoutZoom :: App -> Effect Unit
 layoutZoom app = Ref.read app.zoomIdx >>= case _ of
   Nothing -> pure unit
@@ -525,7 +529,7 @@ goZoom app d = do
 
 -- | 拡大表示の操作：観戦のとき、盤面のタップで開き、拡大中はタップで戻る。
 -- | 人が遊ぶゲームでは開かない（拡大すると自分の盤面が隠れたまま、ゲームが進むため）。
--- | 前へ・次への矢印、横スクロール、左右キーと Esc で切り替える
+-- | 前へ・次への矢印、横スクロール、左右キーで切り替え、「閉じる」と Esc で戻る
 bindZoom :: App -> Effect Unit
 bindZoom app = do
   -- 盤面をタップすると拡大（観戦のときだけ）
@@ -569,9 +573,10 @@ bindZoom app = do
         _ -> pure unit
 
 -- ===== 画面の高さ =====
--- | アプリの中の表示では、ページを入れる枠が「実際に見えている範囲」より高いことがある
--- | （窓の高さを測っても枠の高さしか分からない）。そこで、ページ全体を覆う見えない目印を置き、
--- | 画面に実際に映っている部分の大きさを調べて、ゲームをその範囲に収める
+-- アプリの中の表示では、ページを入れる枠が「実際に見えている範囲」より高いことがある
+-- （窓の高さを測っても枠の高さしか分からない）。そこで、ページ全体を覆う見えない目印を置き（D.watchVisible）、
+-- 画面に実際に映っている部分の大きさを調べて、ゲームをその範囲に収める
+
 -- | 見えている範囲の高さ（--app-h）と上の位置（--app-top）を CSS の変数に入れる。画面の配置はこの変数で決まる
 applyAppHeight :: App -> Effect Unit
 applyAppHeight app = do
@@ -607,7 +612,7 @@ bindAppHeight app = do
 fontFor :: FontSizes -> Boolean -> Boolean -> Int
 fontFor f big mini = if big then f.big else if mini then f.mini else f.normal
 
--- | 数字が枠からはみ出すときは、入るまで文字を小さくする
+-- | 名前を入れる。枠からはみ出すときは、入るまで文字を小さくする（mx から lo まで。measuring のときは縮めず mx のまま）
 fitText :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
 fitText measuring e text mx lo = do
   D.setData e "fit" "1"
@@ -618,6 +623,7 @@ fitText measuring e text mx lo = do
       D.setText e text
       shrink e mx lo
 
+-- | 数字の欄の中身（HTML）を入れて、枠に入るまで文字を小さくする（mx・lo・measuring は fitText と同じ）。
 -- | 数字だけが変わったときは測り直さない（数字はどれも同じ幅（tabular-nums）なので、はみ出し方は変わらない。
 -- | 測ると画面の配置計算が毎回走って重い。得点は落とすたびに変わるため）
 fitHTML :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
@@ -637,6 +643,7 @@ fitHTML measuring e html mx lo = do
 digitShape :: String -> String
 digitShape = Str.fromCodePointArray <<< map (\c -> if c >= Str.codePointFromChar '0' && c <= Str.codePointFromChar '9' then Str.codePointFromChar '0' else c) <<< Str.toCodePointArray
 
+-- | 文字の大きさを size(px) から1ずつ下げて、枠に入る大きさにする（lo より小さくはしない）
 shrink :: D.Element -> Int -> Int -> Effect Unit
 shrink e size lo = do
   D.setStyle e "fontSize" (show size <> "px")
@@ -644,6 +651,7 @@ shrink e size lo = do
   cw <- D.clientWidth e
   when (sw > cw && size > lo) (shrink e (size - 1) lo)
 
+-- | i 番目の名前欄を書き直す（big：拡大表示の名前欄のほう）
 setTagFor :: App -> Int -> Boolean -> Effect Unit
 setTagFor app i big = do
   let pre = if big then "z" else ""
@@ -652,7 +660,8 @@ setTagFor app i big = do
   lv <- el (pre <> "lv" <> show i)
   setTag app i who sub big lv
 
--- | 盤面の上の表示：1行目に名前と AI の強さ（右にレベルと落ちる速さ）、2行目に得点、3行目に行数（順位が決まったら得点の前に順位）
+-- | 盤面の上の表示：1行目に名前と AI の強さ（右にレベルと落ちる速さ）、2行目に得点、3行目に行数（順位が決まったら得点の前に順位）。
+-- | 一人用のモードでは2・3行目が変わる（下の html）
 setTag :: App -> Int -> D.Element -> D.Element -> Boolean -> D.Element -> Effect Unit
 setTag app i who sub big lvEl = do
   ps <- Ref.read app.players
@@ -668,7 +677,7 @@ setTag app i who sub big lvEl = do
   pt <- Ref.read app.playTime
   m <- viewMode app
   -- 中身は数字と決まった文字だけ（入力された文字は入らない）。始まる前は 0 を出して、名前欄の高さを変えない
-  -- 一人用のモードでは、ライン：タイムと残りの行数、時間：得点と残り時間
+  -- 一人用のモードでは、ライン消し：タイムと、消した行数／目標、時間制限：得点と残り時間
   let
     -- 1行：項目の名前と値（before は名前の前に置く順位）
     line before name v = "<div class=\"r\">" <> before <> "<span>" <> name <> "</span><b>" <> v <> "</b></div>"
@@ -701,8 +710,9 @@ boardRect app i = do
       maybe (pure { left: 0.0, top: 0.0, width: 0.0, height: 0.0 }) (\v -> D.rect v.cv) (A.index vs i)
 
 -- ===== 消した行数と連続回数 =====
--- | 消したときだけ、盤面の右下（HOLD・NEXT と同じ列、同じ幅）に演出つきで出す。HOLD・NEXT が無いときは出さない
 
+-- | 消した行数（cleared）と連続回数（combo）の枠を、盤面の右下（HOLD・NEXT と同じ列、同じ幅）に演出つきで出す。
+-- | 消したときだけ呼ばれる。HOLD・NEXT が無いときは出さない
 callout :: Int -> Int -> Int -> Effect Unit
 callout i cleared combo = do
   let
@@ -719,6 +729,7 @@ callout i cleared combo = do
       D.toggleClass e "show" (not a)
       D.toggleClass e "show2" a
 
+-- | 消した行数と連続回数の枠の、置き場所と大きさを決める（盤面の右下。HOLD・NEXT の帯が無いときは隠す）
 placeCallout :: App -> Maybe D.Element -> Number -> Number -> Boolean -> Effect Unit
 placeCallout app me cell u hasSide = for_ me \e -> do
   par <- D.parent e
@@ -735,6 +746,7 @@ placeCallout app me cell u hasSide = for_ me \e -> do
     D.setStyle e "bottom" (px (ph - (ot + toNumber sz.rows * cell))) -- 盤面の下端にそろえる
     D.setStyle e "width" (px (R.sideWidth u))
 
+-- | 消した行数と連続回数の表示を、全員ぶん消す（ゲームを始めるとき）
 resetCallouts :: Effect Unit
 resetCallouts = D.queryAll ".callout" >>= traverse_ \e -> D.setHtml e "" *> D.toggleClass e "show" false *> D.toggleClass e "show2" false
 
@@ -837,6 +849,7 @@ clearPlayers app = do
   Ref.write [] app.players
   Ref.write Nothing app.match
 
+-- | 盤面の大きさを決める（選べる範囲に収める。画面に出すには、このあと layout を呼ぶ）
 setSize :: App -> Int -> Int -> Effect Unit
 setSize app c r = Ref.write (E.clampSize c r) app.size
 

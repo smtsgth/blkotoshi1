@@ -1,7 +1,7 @@
 -- | ニューラルネットの学習用の自己対戦。画面には何も描かず、盤面をビットの並びで持って、
 -- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
--- | 2人が同じ重みで対戦し、消したラインで相手におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
--- | 1人だけで積み上げる練習もできる。重みは配列のままその場で書き換える
+-- | 1〜4人が同じ重みで順番に打ち、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
+-- | 1人のときは、ただ積み上げる練習になる。重みは配列のままその場で書き換える
 -- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Train.js）
 module Blk.Train
   ( module Blk.Data.AI -- 学習の条件（Config・defaultConfig）など
@@ -31,13 +31,14 @@ import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tet
 import Blk.Net (Weights)
 import Blk.Net as N
 
--- ===== 自己対戦と腕前の測定 =====
+-- ===== 自己対戦の状態 =====
 
 -- | 待機中のおじゃま：n＝段数、age＝何手待ったか（delay 手たつとせり上がれる）
 type Garb = { n :: Int, age :: Int }
 
 -- | 自己対戦の1人ぶんの状態。bits＝盤面、bag＝これから出るブロック（先頭が今のブロック）、hold＝HOLD のブロック、
--- | incoming＝待機中のおじゃま、combo＝連続消去の数、prev＝1手前の盤面の特徴（TD 学習の「前の状態」）
+-- | incoming＝待機中のおじゃま、combo＝連続消去の数、prev＝前の手を置いたあとの盤面の特徴（TD 学習の「前の状態」）、
+-- | alive＝まだ負けていないか、lines・moves＝消したラインと置いた手の数
 type Side =
   { bits :: Array Int, bag :: Array String, hold :: String, incoming :: Array Garb, combo :: Int
   , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
@@ -54,7 +55,7 @@ shuffle xs = do
   keyed <- foldM (\acc x -> random <#> \u -> A.snoc acc (Tuple u x)) [] xs
   pure (map (\(Tuple _ x) -> x) (A.sortBy (\(Tuple a _) (Tuple b _) -> compare a b) keyed))
 
--- 1袋ぶん（エンジンと同じ：4マスは7個、5マスは18個、混ぜるときは mixBagSize 個のうち割合ぶんを5マス）
+-- | 1袋ぶん（エンジンと同じ：4マスは7個、5マスは18個、混ぜるときは mixBagSize 個のうち割合ぶんを5マス）
 newBag :: Config -> Effect (Array String)
 newBag c = case c.pieces of
   "pento" -> shuffle pento
@@ -82,10 +83,11 @@ fill c s
 
 -- ===== 1手 =====
 
--- | 1手：①今のブロック（と、HOLD できるなら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
+-- | 1手：①今のブロック（と、HOLD を使う設定なら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
--- | 置ける場所がなければ負け：前の盤面の目標を deathValue にして学習する。戻り値は自分の次の状態と、相手に送る段数
+-- | 置ける場所がないか、せり上がりで積み上がりきったら負け：最後に置いたあとの盤面の目標を deathValue にして学習する。
+-- | 戻り値は自分の次の状態と、相手に送る段数
 move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
 move c env w s0 = do
   s <- fill c s0
@@ -142,9 +144,11 @@ move c env w s0 = do
         pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left }
       Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left }
   where
+  -- cands は空でないので、Nothing のほうは通らない（型を合わせるための値）
   unsafeHead xs = case A.head xs of
     Just x -> x
     Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0, o: { kind: "I", next: "", hold: "", used: 1 } }
+  -- 前の盤面の価値を target に近づける
   learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
@@ -159,12 +163,12 @@ playGame c0 w = do
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players
     stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
-    -- 1人のとき、決まった手数ごとにおじゃまを降らせる（n：いまの手の前までの手数）
+    -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
       Just me | c.selfGarbage > 0 && (me.moves `mod` c.selfGarbage) == 0 && me.moves > 0 ->
         fromMaybe sides (A.updateAt 0 (me { incoming = A.snoc me.incoming { n: c.selfGarbageLines, age: 0 } }) sides)
       _ -> sides
-    -- i 番目の人の手。n：これまでの手数
+    -- i 番目の人の手。n：これまでの手数（全員の合計）
     turn sides i n
       | n >= c.maxPieces * np = pure (stat sides 0)
       | otherwise = case A.index sides i of
@@ -189,7 +193,7 @@ playGame c0 w = do
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
   turn (A.replicate np (newSide env)) 0 0
 
--- 出てくるブロックが "any" のときは、ゲームごとに4マス・4＋5マス・5マスのどれかにする（どれでも通じる重みにするため）
+-- | 出てくるブロックが "any" のときは、4マス・4＋5マス・5マスのどれかと、5マスの割合を、ゲームごとに引く（どれでも通じる重みにするため）
 resolve :: Config -> Effect Config
 resolve c
   | c.pieces == "any" = do
@@ -210,7 +214,7 @@ resolve c
 -- | 腕前の測定結果：ゲーム数・平均ライン・平均手数・最大手数（maxPieces）まで積み続けたゲームの割合
 type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived :: Number }
 
--- | 学習なし・ランダムなし・おじゃまなしで1人で積み上げて、平均の消したライン数と手数を測る
+-- | 学習なし・ランダムなしで1人で積み上げて、平均の消したライン数と手数を測る（条件の selfGarbage が 0 なら、おじゃまも降らない）
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
   let c = c0 { eps = 0.0, lr = 0.0, players = 1, maxPieces = c0.maxPieces }
@@ -221,7 +225,8 @@ benchmark c0 w games = do
   pure { games, avgLines: toNumber (sum (map _.lines rs)) / n, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: surv }
 
 -- | おじゃまを降らせながら1人で積んで、生き残った平均の手数を測る（学習なし・ランダムなし）。
--- | 4マス・5マスで腕前が頭打ちになりにくい測り方。every 手ごとに lines 段、最大 maxPieces 手
+-- | benchmark は、強い重みだと上限の手数まで積み続けて差が出ないので、比べるときはこちらを使う。
+-- | every 手ごとに lines 段、最大 maxPieces 手
 survival :: Config -> Weights -> Int -> Int -> Int -> Effect { games :: Int, avgMoves :: Number, survived :: Number }
 survival c0 w games every lines = do
   let c = c0 { eps = 0.0, lr = 0.0, players = 1, selfGarbage = every, selfGarbageLines = lines }
@@ -230,12 +235,11 @@ survival c0 w games every lines = do
   pure { games, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: toNumber (A.length (A.filter (\r -> r.moves >= c.maxPieces) rs)) / n }
 
 -- ===== 学習ワーカー =====
+-- ニューラルネットの学習を、画面とは別の処理（ワーカー）で続ける。画面には何も描かない。
+-- 少しずつ（1回 sliceMs ほど）自己対戦を進めては、progressEvery ごとに進み具合と重みを画面側へ知らせる。
 
--- | ニューラルネットの学習を、画面とは別の処理（ワーカー）で続ける。画面には何も描かない。
--- | 少しずつ（1回 sliceMs ほど）自己対戦を進めては、progressEvery ごとに進み具合と重みを画面側へ知らせる。
--- | 画面側からの命令：start（重みと設定を受け取って始める）、stop（止めて重みを返す）、bench（腕前を測る）
-
--- | cmd のほか、start のときだけ w（重み）と cfg（設定）が入る。
+-- | 画面側からの命令。cmd：start（重み w と条件 cfg を受け取って始める）、setw（重みを w に置き換える）、
+-- | stop（止めて重みを返す）、bench（渡された w と cfg で腕前だけ測る）。それぞれ、要る項目だけが入る。
 -- | 並列で学習するときは、画面側が各ワーカーの重みを平均して setw で配り直す。
 -- | periodic：学習中に腕前を測るか（並列のうち1つだけ）、k：並列の数（ためしの割合を下げる速さをそろえる）
 type Cmd = { cmd :: String, w :: Weights, cfg :: Config, periodic :: Boolean, k :: Int }
@@ -245,7 +249,8 @@ foreign import postToPage :: forall a. a -> Effect Unit
 foreign import later :: Effect Unit -> Effect Unit
 foreign import now :: Effect Number
 
--- | 学習ワーカーの状態
+-- | 学習ワーカーの状態。avg○○・wins1：1ゲームごとの値をならした平均（emaRate）、lastPost・lastBench：前に知らせた・測った時刻、
+-- | gen：start のたびに増える番号（止めてすぐ始めたとき、前の続きを捨てるため）
 type St =
   { running :: Boolean, w :: Weights, cfg :: Config, games :: Int, moves :: Int
   , avgMoves :: Number, avgLines :: Number, wins1 :: Number
@@ -286,13 +291,13 @@ workerMain = do
       postBench m.cfg m.w
     _ -> pure unit
 
--- 腕前（1人で積み上げて、平均のライン数・手数・最後まで生き残った割合）を測って知らせる
+-- | 腕前（1人で積み上げて、平均のライン数・手数・最後まで生き残った割合）を測って知らせる
 postBench :: Config -> Weights -> Effect Unit
 postBench cfg w = do
   b <- benchmark cfg w benchGames
   postToPage { type: "bench", avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
 
--- 少し遊んで、知らせて、また続ける（止められたら終わり。世代 gen が変わったら古い続きは捨てる）
+-- | 少し遊んで、知らせて、また続ける（止められたら終わり。世代 gen が変わったら古い続きは捨てる）
 trainLoop :: Ref.Ref St -> Int -> Effect Unit
 trainLoop st gen = do
   s0 <- Ref.read st

@@ -6,7 +6,7 @@
 -- | 前半は Web Audio の薄い橋渡し（Sound.js）と音の部品（tone・noise・note・bell・arp）、後半が効果音と BGM の組み立て。
 -- | 音色・効果音の楽譜・BGM の曲と伴奏は Blk.Data.Sound にある
 module Blk.Sound
-  ( module Blk.Data.Sound -- 音色・効果音・曲の表（instruments・sfxList・tracks）
+  ( module Blk.Data.Sound -- 音色・効果音・曲の表（instruments・sfxList・tracks）など
   , Opts
   , Sound
   , Bgm
@@ -52,7 +52,7 @@ import Effect.Ref as Ref
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 
--- ===== Web Audio と音の部品 =====
+-- ===== Web Audio の橋渡し =====
 
 foreign import data Ctx :: Type
 foreign import data Node :: Type
@@ -157,7 +157,7 @@ expTo = runEffectFn3 expToImpl
 targetAt :: Param -> Number -> Number -> Number -> Effect Unit
 targetAt = runEffectFn4 targetAtImpl
 
--- | 指定した時刻に鳴らし始め、止める
+-- | 鳴らし始める時刻と、止める時刻を決める
 startStop :: Node -> Number -> Number -> Effect Unit
 startStop = runEffectFn3 startStopImpl
 
@@ -169,7 +169,7 @@ impulse = runEffectFn3 impulseImpl
 newNoise :: Ctx -> Effect Buffer
 newNoise = runEffectFn1 noiseImpl
 
--- | 一定の間隔(ms)で処理を行う（BGM の拍用）
+-- | 一定の間隔(ms)で処理を行う（BGM の音を少しずつ予約していくため）
 setInterval :: Int -> Effect Unit -> Effect Timer
 setInterval = runEffectFn2 setIntervalImpl
 
@@ -180,16 +180,16 @@ clearInterval = runEffectFn1 clearIntervalImpl
 -- | 鳴らす先。sfx は効果音の流れ（やわらかさが効く）
 type Bus = { node :: Node, sfx :: Boolean }
 
--- | 音の配線の全体：本線・残響・効果音とBGMそれぞれの通り道と残響への送り・ノイズの素
+-- | 音の配線の全体：本線（out）・残響（verb）・効果音の通り道と残響への送り（やわらかさで量を変える）・BGM の通り道・ノイズの素
 type Graph =
   { ac :: Ctx, out :: Node, verb :: Node, sfxBus :: Bus, sfxSend :: Node, bgmBus :: Bus, noiseBuf :: Buffer }
 
 -- ===== 音の部品 =====
 
--- | 鳴らすときの道具（効果音の表から使う）
+-- | 鳴らすときの道具：音の配線・効果音のやわらかさ（0〜1）・効果音の音色の id（BGM も同じ形で使う）
 type Kit = { g :: Graph, soft :: Number, inst :: String }
 
--- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを先にする時間(秒)
+-- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを今より少しあとにする時間(秒)
 sfxTiming :: { minGap :: Number, lead :: Number }
 sfxTiming = { minGap: 0.06, lead: 0.005 }
 
@@ -252,7 +252,7 @@ noise kit b o = do
 timbreOf :: String -> Timbre
 timbreOf id = _.timbre (fromMaybe windInst (Arr.find (\i -> i.id == id) instruments))
 
--- | 高さのある効果音の1音。音色が「そのまま」ならそのまま、ほかは音色の表に合わせて倍音・立ち上がり・余韻を作る。
+-- | 高さのある効果音の1音。音色が「ベル」（Original）なら tone でそのまま、ほかは音色の表に合わせて倍音・立ち上がり・余韻を作る。
 -- | 効果音の流れ（b.sfx）だけに効き、BGM には効かない。o.decay > 0 は「はじく音」、0 は「のばす音」
 note :: Kit -> Bus -> ToneOpts -> Effect Unit
 note kit b o
@@ -300,16 +300,16 @@ arp kit notes t gap amp decay =
 
 -- ===== 効果音と BGM =====
 
--- | 音量など（0〜1）。画面側の設定をそのつど読む
+-- | 音量とやわらかさ（0〜1）、音色の id。画面側の設定をそのつど読む
 type Opts = { sfx :: Number, bgm :: Number, soft :: Number, inst :: String }
 
--- | 曲のメロディ（1拍ごとの音の度数。Nothing は休み）。曲の seed から決まった並びで作る（composeSong）
+-- | 曲のメロディ（8分音符1つごとの音の度数。Nothing は休み）。曲の seed から決まった並びで作る（composeSong）
 type Song = { melody :: Array (Maybe Int) }
 
--- | いま流れている BGM：曲の設定（track）・メロディ・何拍目か・次の拍を鳴らす時刻
+-- | いま流れている BGM：曲の設定（track）・メロディ・何番目の8分音符か・それを鳴らす時刻
 type Bgm = { track :: Track, song :: Song, step :: Int, next :: Number }
 
--- | 音の全体：設定の読み出し、Web Audio の部品（最初に音を出すときに作る）、効果音ごとの前回の時刻（間引き用）、BGM を下げる量（duck）、BGM の状態とタイマー
+-- | 音の全体：設定の読み出し、Web Audio の部品（最初に音を出すときに作る）、効果音ごとの前回の時刻（間引き用）、BGM の大きさの倍率（duck。1 でふだんどおり）、BGM の状態とタイマー
 type Sound =
   { opts :: Effect Opts
   , graph :: Ref.Ref (Maybe Graph)
@@ -333,7 +333,8 @@ newSound opts = do
 softOf :: Sound -> Effect Number
 softOf s = s.opts <#> \o -> max 0.0 (min 1.0 o.soft)
 
--- | ブラウザの決まりで、音はタップなどの操作のあとでないと鳴らせない
+-- | 音を使えるようにする：初めてなら Web Audio の部品を作り、止まっていれば動かす。使えないブラウザなら false。
+-- | ブラウザの決まりで、音はタップなどの操作のあとでないと鳴らせないので、操作のときに呼ぶ
 unlock :: Sound -> Effect Boolean
 unlock s = do
   g0 <- Ref.read s.graph
@@ -362,7 +363,7 @@ unlock s = do
       when (st == "suspended") (resumeCtx g'.ac)
       pure true
 
--- | 音の通り道を作る：本線（out）と残響（verb）に、amount の量で分けて送る
+-- | 音の通り道を作る：本線（out）へはそのまま、残響（verb）へは amount の量で送る
 bus :: Ctx -> Node -> Node -> Number -> Effect { g :: Node, send :: Node }
 bus ac out verb amount = do
   g <- gain ac
@@ -373,7 +374,7 @@ bus ac out verb amount = do
   connect send verb
   pure { g, send }
 
--- | 設定の音量を、本線・残響・BGM の大きさに反映する（BGM は duck で下げる）
+-- | 設定の音量とやわらかさを、効果音・効果音の残響・BGM の大きさに反映する（BGM には duck を掛ける）
 applyVolume :: Sound -> Effect Unit
 applyVolume s = Ref.read s.graph >>= case _ of
   Nothing -> pure unit
@@ -386,15 +387,15 @@ applyVolume s = Ref.read s.graph >>= case _ of
     targetAt (gainParam g.sfxSend) (reverbSend.sfx + reverbSend.sfxSoft * k) t masterGain.sfxTime -- やわらかいほど残響を深く
     targetAt (gainParam g.bgmBus.node) (o.bgm * masterGain.bgm * d) t masterGain.bgmTime
 
--- | BGM を一時的に下げる割合を決める（効果音を聞こえやすくするため）
+-- | BGM の大きさの倍率を決める（メニューや結果の画面を出している間、小さくするため。1 で元どおり）
 setDuck :: Sound -> Number -> Effect Unit
 setDuck s v = Ref.write v s.duck *> applyVolume s
 
--- | 音を止める（一時停止中など）
+-- | 音を止める（ページが裏に回ったとき）
 suspend :: Sound -> Effect Unit
 suspend s = Ref.read s.graph >>= for_ <@> \g -> suspendCtx g.ac
 
--- | 音を再開する
+-- | 音を再開する（ページに戻ったとき）
 resume :: Sound -> Effect Unit
 resume s = Ref.read s.graph >>= for_ <@> \g -> resumeCtx g.ac
 
@@ -495,7 +496,8 @@ composeSong tr =
                 loop (s + 1) cur' r2.seed (Arr.snoc out (Just cur'))
   absI x = if x < 0 then -x else x
 
--- | BGM の1拍を鳴らす：パッド（小節の頭）・ベース・分散和音・ハイハット・メロディ（音の形は bgmParts）
+-- | BGM の8分音符1つぶんを鳴らす：パッド（小節の頭）・ベース・分散和音・ハイハット・メロディ（音の形は bgmParts）。
+-- | step：何番目の8分音符か、t：鳴らす時刻、sd：8分音符の長さ(秒)
 playStep :: Kit -> Track -> Song -> Int -> Number -> Number -> Effect Unit
 playStep kit tr song step t sd = do
   let
@@ -519,7 +521,7 @@ playStep kit tr song step t sd = do
     tone kit b bgmParts.pluck { f = mtofI chordNote, t = t }
   else when (st `mod` bgmParts.bell.every == 0) (bell kit b (toNumber (chordNote + bgmParts.bell.up)) t bgmParts.bell.amp bgmParts.bell.decay)
   when (tr.hat && st `mod` 2 == 1) (noise kit b bgmParts.hat { t = t })
-  case noteAt step of -- メロディ（次の音まで、最大 melody.hold 拍のばす）
+  case noteAt step of -- メロディ（次の音まで、最大で8分音符 melody.hold 個ぶんのばす）
     Nothing -> pure unit
     Just m -> do
       let

@@ -40,7 +40,7 @@ import Blk.Stats as S
 -- ===== テーマ =====
 
 -- | 色のテーマを反映する：テーマの色を CSS の変数（--bg・--panel・--acc など）に入れ、ブラウザの上部の色も変えて、
--- | メニューと盤面を描き直す。選んだテーマは保存する（localStorage の theme）
+-- | メニューと盤面を描き直す。選んだテーマは保存する（localStorage の blk-theme）
 applyTheme :: App -> String -> Effect Unit
 applyTheme app id = do
   let t = fromMaybe Look.sodaTheme (A.find (\x -> x.id == id) Look.themes)
@@ -63,9 +63,10 @@ seg xs f = A.foldMap f xs
 yesNo :: String -> Boolean -> String
 yesNo key on = segBtn key "1" on Tx.common.yes <> segBtn key "0" (not on) Tx.common.no
 
--- | メニューの中身を、今の設定・状態から作り直す。人数・モード・ブロックの種類・見た目・演出・音・プレイヤー欄など、
+-- | メニューの中身を、今の設定・状態から作り直す。人数・モード・ブロックの種類・見た目・演出・プレイヤー欄など、
 -- | 選んでいる項目に aria-pressed="true" を付ける（ボタンは bindMenu が、この HTML の data-○○ 属性で見分ける）。
--- | 盤面の大きさを変えてゲーム中のときは「次のゲームから」の注意書き（sizeNote）を出し、操作ボタンの表示も切り替える
+-- | ゲーム中に盤面の大きさを変えていたら、「最初から」で反映するという注意書き（sizeNote）を出し、操作ボタンの表示も切り替える。
+-- | 音とおじゃまの欄は、起動のときと値が変わったときに、別に直す（renderSound・renderGarbage）
 renderMenu :: App -> Effect Unit
 renderMenu app = do
   renderRules app
@@ -168,7 +169,7 @@ renderLooks app = do
   samples "sample5" R.drawSample5
   el "skin5Field" >>= flip D.setHidden (s.pieces == "tetro")
 
--- | ブロックの見た目のボタン（中の canvas に、data-<sample> を付けて、あとで見本を描く）
+-- | ブロックの見た目のボタン（data-<key> に id を持たせ、中の canvas には data-<sample> を付けて、あとで見本を描く）
 skinBtn :: String -> String -> Look.Skin -> Boolean -> String
 skinBtn key sample k on =
   "\n    " <> button (attr "class" "skin" <> attr ("data-" <> key) k.id <> pressed on)
@@ -192,6 +193,8 @@ renderSwitches app = do
   el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
+-- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。
+-- | title・text は上に出す題名と説明（text が空なら出さない）。順位と結果の数字はいったん隠し、結果のときは Blk.Main がこのあとで出す
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
   closeZoom app -- 拡大表示はメニューより手前に出るので、閉じる（一時停止や結果が隠れていた）
@@ -211,6 +214,7 @@ showOverlay app kind title text = do
   el "menuView" >>= flip D.setScrollTop 0.0 -- 前にスクロールした位置のままだと、結果や題名が見えないため
   Snd.setDuck app.sound menuDuck
 
+-- | メニューの枠をしまい、小さくしていた BGM を元の大きさに戻す
 hideOverlay :: App -> Effect Unit
 hideOverlay app = do
   ov <- el "overlay"
@@ -247,6 +251,7 @@ choices =
   , { key: "fx", act: toggleFx }
   ]
 
+-- | メニューのボタン：押したボタンの data-○○ を choices の上から順に見て、最初に合った処理をする
 bindMenu :: App -> Effect Unit
 bindMenu app = do
   bindSliderScroll
@@ -380,7 +385,7 @@ renderPresets app = do
   el "presetSeg" >>= flip D.setHtml (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) p.name)
     <> button (disabledIf true <> pressed (isNothing cur)) Tx.common.custom)
 
--- | AI 調整画面を、AIControl.params の表から作る（表に1行足すだけでスライダーやスイッチが増える）。
+-- | AI 調整画面を、AIControl.params の表から作る（項目を足すときは、値と範囲を Blk.Data.AI に書いて、この表に1行足す）。
 -- | 見出し（group）が変わるところに小見出しを入れる
 renderAI :: App -> Effect Unit
 renderAI app = do
@@ -421,7 +426,7 @@ closeAI app = do
   renderMenu app
   draw app
 
--- | 全 CPU の設定を端末（localStorage の ais）に保存する
+-- | 全 CPU の設定を端末（localStorage の blk-ais）に保存する
 saveAIs :: App -> Effect Unit
 saveAIs app = Ref.read app.ais >>= D.storeSet "ais"
 
@@ -473,6 +478,7 @@ openLearn = do
   el "learnView" >>= flip D.setHidden false
   el "learnView" >>= flip D.setScrollTop 0.0
 
+-- | 学習の画面を閉じてメニューに戻る
 closeLearn :: App -> Effect Unit
 closeLearn app = do
   el "learnView" >>= flip D.setHidden true
@@ -541,7 +547,7 @@ bindStats app = do
 
 -- ===== 音 =====
 
--- | 音の設定を端末（localStorage の sound）に保存する
+-- | 音の設定を端末（localStorage の blk-sound）に保存する
 saveSound :: App -> Effect Unit
 saveSound app = Ref.read app.snd >>= D.storeSet "sound"
 
@@ -606,7 +612,7 @@ bindSound app = do
   -- やわらかさ・効果音の音量を決めたら、試しに鳴らす
   for_ [ "softVol", "sfxVol" ] \id -> el id >>= \input -> D.on input "change" \_ ->
     withSound app (for_ previewSounds.volume \x -> Snd.play app.sound x true 0)
-  -- メニューのボタンを押したときの音（スタート・再開はそれぞれの音を鳴らす）
+  -- メニューのボタンを押したときの音（スタート・再開・効果音の試聴は、それぞれの音を鳴らすので除く）
   overlay <- el "overlay"
   D.on overlay "click" \e -> do
     b <- closestN (D.target e) "button"
@@ -615,7 +621,7 @@ bindSound app = do
       unless skip (sfx app "tap")
   renderSound app
 
--- ===== おじゃまのルール（次のゲームから） =====
+-- ===== おじゃまの調整（遅れ・倍率は次のゲームから、自動せり上がりはすぐ効く） =====
 
 -- | スライダーと −／＋ボタンの HTML（表から作る）
 garbageHtml :: GarbageRule -> String
@@ -653,7 +659,8 @@ adjust app r d = do
   s <- Ref.read app.set
   setGarbage app r (N.round (min r.hi (max r.lo (r.get s + d)) * 100.0) / 100.0)
 
--- | おじゃまのルール：Settings.garbageRules の表から、スライダーと −／＋ボタンの部品を作る（項目を足すときは表に1行足すだけ）
+-- | おじゃまの調整：Settings.garbageRules の表から、スライダーと −／＋ボタンの部品を作る
+-- | （項目を足すときは、値を Blk.Data.Game に、設定の項目を Blk.Data.Ui の Settings と loadSettings に足して、表に1行足す）
 bindGarbage :: App -> Effect Unit
 bindGarbage app = do
   el "garbageVols" >>= flip D.setHtml (A.foldMap garbageHtml garbageRules)

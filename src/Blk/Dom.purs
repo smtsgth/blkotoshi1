@@ -166,7 +166,7 @@ mergeTyped def saved = case saved >>= asObject of
     _ -> d
   sameType v d = typeOf v == typeOf d && (typeOf v /= "number" || isJust (asNumber v))
 
-
+-- | 日時の表示（12/05 09:03 の形。端末の時刻で）
 foreign import fmtDate :: Number -> String
 
 -- ===== キャンバスに描く命令 =====
@@ -227,6 +227,8 @@ foreign import sizeCanvasImpl :: EffectFn5 Canvas Number Number Boolean Number C
 foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
 
 -- ===== PureScript から使う形 =====
+
+-- | 塗る色にする
 fillStyle :: Ctx -> String -> Effect Unit
 fillStyle = runEffectFn2 fillStyleImpl
 
@@ -370,7 +372,6 @@ sizeCanvas cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h false
 sizeOpaque :: Canvas -> Number -> Number -> Effect Ctx
 sizeOpaque cv w h = pixelRatio >>= runEffectFn5 sizeCanvasImpl cv w h true
 
-
 -- | ブロック1マスの絵を作り置きする、画面に出さない正方形のキャンバス（s：表示の大きさ、d：画素の倍率）
 sprite :: Number -> Number -> Effect { img :: Image, ctx :: Ctx }
 sprite = runEffectFn2 spriteImpl
@@ -378,8 +379,6 @@ sprite = runEffectFn2 spriteImpl
 -- | 太い丸文字（字体は Blk.Data.Look の fontFamily）の指定
 roundedFont :: Number -> String
 roundedFont px = "800 " <> show px <> "px " <> fontFamily
-
-
 
 foreign import layerImpl :: EffectFn3 Number Number Number { img :: Image, ctx :: Ctx }
 foreign import pasteImpl :: EffectFn2 Ctx Image Unit

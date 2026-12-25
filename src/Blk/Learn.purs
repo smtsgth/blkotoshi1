@@ -1,7 +1,7 @@
 -- | ニューラルネットCPUの学習（メニューの「ニューラルネットCPUの学習」）。
 -- |  ・遊びながら学習：ふつうのゲームで、ニューラルネットCPUが自分の手から学ぶ（Blk.AIControl が行う。ここではオン・オフと保存）
 -- |  ・画面なしの自己対戦：ワーカー（dist/trainworker.js）が盤面を描かずに高速で対戦して学ぶ
--- | 重みは「blk-net」に保存する。最初の重みは Blk.NetInit（無ければ乱数）
+-- | 重みは「blk-net」に、名前を付けて残した重み（保存枠）は「blk-netslots」に保存する。最初の重みは Blk.NetInit（形が合わなければ乱数）
 module Blk.Learn
   ( init
   , render
@@ -62,10 +62,11 @@ autoSaveMs = 10000.0
 fmtOr :: String -> String
 fmtOr v = if A.any (\f -> f.id == v) formats then v else defaultFmt
 
--- | 書き出すファイル名の頭と、形式ごとの拡張子
+-- | 書き出すファイル名の頭
 filePrefix :: String
 filePrefix = "blk-net-"
 
+-- | 形式ごとの拡張子
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
@@ -94,9 +95,11 @@ saveToNew = -1
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
--- | 保存しておく重み（blk-netslots）。名前は保存した日時と学習したゲーム数、腕前（分かれば）
+-- | 保存しておく重み（blk-netslots）。t は保存した時刻。名前は、打った名前と日時（空なら、日時と学習したゲーム数・腕前）。
+-- | 読み込んだものはファイルの中の名前（無ければファイル名など）、学習の結果を新しく保存したものは「学習 日時」
 type Slot = { name :: String, t :: Number, w :: Array Number }
 
+-- | 腕前の測定結果のうち、画面に出すもの（平均ライン・平均手数・上限の手数まで続いた割合）
 type Bench = { avgLines :: Number, avgMoves :: Number, survived :: Number }
 
 -- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
@@ -107,7 +110,7 @@ type St =
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, msg :: String
   , fileErr :: String -- 読み込めなかったときの文。画面の上の msg は下の方を開いていると見えないので、読み込みのボタンの下にも出す
-  , wasOnline :: Boolean, lastSave :: Number
+  , wasOnline :: Boolean, lastSave :: Number -- 学習を始める前に「遊びながら学習」がオンだったか（終わったら戻す）・前に自動で保存した時刻
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
@@ -116,7 +119,7 @@ type St =
   , slotName :: String -- 名前の欄に打っている文字
   , saveTo :: Int -- 「今の重みを保存」の保存先（saveToNew：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（destSame：学習する重みと同じ、destCurrent：今の重み、destNew：新しく保存、i：保存した i 番目）
-  , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み）
+  , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み、Just i：保存した i 番目）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   }
 
@@ -127,7 +130,7 @@ st = unsafePerformEffect do
     { workers: [], reports: [], stops: [], running: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: 0.5
     , total: 0, bench: Nothing, msg: "", fileErr: "", wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
--- | 起動時：保存してある重み・設定を読む（なければ、最初から入れてある重み、それも無ければ乱数）
+-- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
 init = do
   saved <- D.storeGet "net"
@@ -155,11 +158,11 @@ init = do
       name <- D.field j "name" >>= D.asString
       t <- D.field j "t" >>= D.asNumber
       w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
-      w' <- N.upgrade w -- 特徴が13個だったころの保存も、足した入力を0にして使う
+      w' <- N.upgrade w -- 昔の形（入力や隠れのユニットが少なかったころ）の保存も、今の形に直して使う
       Just { name, t, w: w' }
   Ref.modify_ (_ { total = total, fmt = maybe defaultFmt fmtOr fmtSaved, players = (if pl >= 1 && pl <= maxPlayers then pl else T.defaultConfig.players), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
 
--- | 重みと学習したゲーム数を保存する（保存した重みを学習しているときは、その重みも）
+-- | 重みと学習したゲーム数を保存する（学習する重みか書き戻し先が保存枠のときは、保存枠も）
 save :: Effect Unit
 save = do
   w <- N.current
@@ -174,7 +177,7 @@ targetWeights s = case s.target >>= A.index s.slots of
   Just sl -> pure sl.w
   Nothing -> N.current
 
--- | 学習した重みの書き戻し先（outTo の保存枠、なければ今の重み）に入れる
+-- | 学習した重みを、書き戻し先（outTo の保存枠。Nothing なら今の重み）に入れる
 putWeights :: Array Number -> Effect Unit
 putWeights w = do
   s <- Ref.read st
@@ -190,11 +193,11 @@ finished = do
     save
     Ref.write 0 N.updates
 
--- 小数1けたの文字
+-- | 小数1けたの文字
 fix1 :: Number -> String
 fix1 x = show (toNumber (round (x * 10.0)) / 10.0)
 
--- 割合を % の文字にする
+-- | 割合を % の文字にする
 pct :: Number -> String
 pct x = show (round (x * 100.0)) <> "%"
 
@@ -286,11 +289,11 @@ lab key title = "<span class=\"llabel\">" <> title <> "</span><p class=\"ldesc\"
 field :: String -> String -> String -> String -> String
 field key title box inner = "<div class=\"field\">" <> lab key title <> "<div class=\"" <> box <> "\">" <> inner <> "</div></div>"
 
--- | 保存枠を選ぶボタン（学習中は押せない。名前は入力された文字なので esc する）
+-- | 重みや保存先を選ぶボタン（学習中は押せない。枠の名前には打った文字が入るので esc する）
 slotChip :: St -> String -> Boolean -> String -> String
 slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabledIf s.running) (esc name)
 
--- | 「結果の保存先」の選択ボタン
+-- | 「結果の保存先」の選択ボタン（i は destSame・destCurrent・destNew か、枠の番号）
 destChip :: St -> Int -> String -> String
 destChip s i name = slotChip s ("dest:" <> show i) (s.dest == i) name
 
@@ -334,7 +337,9 @@ slotsHtml cur s =
           else learnBtn ("slot-del:" <> show i) (attr "class" "chip") Tx.learn.delete)
       <> "</li>"
 
--- | 重みを保存枠に入れる（保存先が枠なら上書き、そうでなければ新しい枠）。keepName：上書きのとき名前を変えない
+-- | 重みを保存枠に入れる：「今の重みを保存」で選んだ枠（saveTo）に上書きするか、新しい枠を先頭に足す。学習中はいつも新しい枠にする。
+-- | 枠が slotMax を超えたら、いちばん後ろの（古い）枠が消える。keepName：上書きのとき名前を変えない、msg：新しい枠に入れたときの知らせ
+-- | （先頭に足すと、ほかの枠の番号が1つずつずれる。選んでいる番号 target・dest・outTo は、まだ合わせていない）
 putSlot :: String -> Boolean -> Array Number -> String -> Effect Unit
 putSlot name keepName w msg = do
   s <- Ref.read st
@@ -367,11 +372,11 @@ writeFile fmt t name w
   | fmt == "safetensors" = downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
   | otherwise = downloadText (fileName t extensions.json) (toFile name w)
 
--- 保存枠の一覧を端末（localStorage の netslots）に保存する
+-- | 保存枠の一覧を端末（localStorage の blk-netslots）に保存する
 saveSlots :: Array Slot -> Effect Unit
 saveSlots = D.storeSet "netslots"
 
--- | 学習の条件
+-- | 学習の条件（おじゃまの遅れは、1手を learnConfig.moveMs として手数に直す）
 configOf :: Int -> TrainSettings -> T.Config
 configOf players ts =
   T.defaultConfig
@@ -396,7 +401,8 @@ poolOf = do
     pure ws
 
 -- | ワーカーからの知らせ。type は progress（学習中の1秒ごと）・stopped（止めた）・bench（腕前の測定結果）。
--- | w は学習中の重み、games・moves・avg○○ は、そのワーカーが今回の学習で遊んだ数と平均
+-- | progress と stopped の w・games・moves は、そのワーカーが学習した重みと、今回の学習で遊んだ数。avg○○・win1 は最近の平均と P1 の勝率。
+-- | bench では、games が測ったゲーム数、avg○○・survived が結果（種類ごとに、要る項目だけが入る）
 type Msg = { type :: String, w :: Array Number, games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number, survived :: Number }
 
 -- | i 番目のワーカーからの知らせを、種類ごとに処理する（progress は gather、stopped は全員そろったら finish）
@@ -416,7 +422,7 @@ onWorker i m = do
       render
     _ -> pure unit
 
--- 並列のワーカーの重みを平均する。各ワーカーは別々に学習した重みを持ち、平均して配り直すことで1本の重みに合わせる（同じ形の配列を前提）
+-- | 並列のワーカーの重みを平均する。各ワーカーは別々に学習した重みを持ち、平均して配り直すことで1本の重みに合わせる（同じ形の配列を前提）
 averageW :: Array Msg -> Array Number
 averageW ms = case A.uncons ms of
   Nothing -> []
@@ -424,7 +430,7 @@ averageW ms = case A.uncons ms of
     let n = toNumber (1 + A.length tail)
     in A.mapWithIndex (\k x -> (x + sum (map (\m -> fromMaybe 0.0 (A.index m.w k)) tail)) / n) head.w
 
--- 知らせの数字の平均
+-- | 知らせの数字の平均
 mean :: (Msg -> Number) -> Array Msg -> Number
 mean f ms = sum (map f ms) / toNumber (max 1 (A.length ms))
 
@@ -464,7 +470,7 @@ finish ms = do
   Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
   render
 
--- 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
+-- | 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
 restoreOnline :: Effect Unit
 restoreOnline = do
   s <- Ref.read st
@@ -563,7 +569,7 @@ copyWeights = do
 cannotRead :: String -> Effect Unit
 cannotRead text = Ref.modify_ (_ { msg = text, fileErr = text }) st
 
--- | 欄に貼り付けた base64 の文字を読み込む
+-- | 欄に貼り付けた base64 の文字を読み込んで、保存枠に入れる（今の重みは変わらない）
 pasteWeights :: Effect Unit
 pasteWeights = do
   typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
@@ -573,7 +579,7 @@ pasteWeights = do
       Ref.modify_ (_ { b64 = "" }) st
     Nothing -> cannotRead Tx.learn.badText
 
--- | ファイルを選んで読み込む（選ぶのはあとになるので、読めたら・読めなければ、そのとき render する）
+-- | ファイルを選んで読み込み、保存枠に入れる（ファイルを選ぶのはあとになるので、読めたか読めなかったかが分かったときに render する）
 importFile :: Effect Unit
 importFile =
   pickBytes \fname bytes -> case fromBytes bytes of
@@ -593,7 +599,8 @@ loadSlot sl = do
     Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = Tx.learn.using sl.name }) st
     save
 
--- | 保存枠の削除：押し間違えないよう、2回目で消す（選んでいた枠の番号は、ずれを直す）
+-- | 保存枠の削除：押し間違えないよう、2回目で消す。後ろの枠の番号がずれるので、選んでいた保存先（dest・saveTo）の番号も合わせる
+-- | （学習する重み target と、学習中の書き戻し先 outTo の番号は、まだ合わせていない）
 deleteSlot :: St -> Int -> Effect Unit
 deleteSlot s i =
   if s.delAsk == Just i then do

@@ -94,7 +94,7 @@ defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text
 textCacheMax :: Int
 textCacheMax = 60
 
--- | 同時に出す演出の上限（重くならないように）
+-- | 出ている演出がこの数以上なら、粒・きらめき・紙吹雪は足さない（重くならないように）
 maxItems :: Int
 maxItems = 700
 
@@ -113,7 +113,7 @@ data Kind
 -- | 演出1つ分。t：経過時間、life：寿命、k：種類。t が life に達したら消える
 type Item = { t :: Number, life :: Number, k :: Kind }
 
--- | 演出の状態：いま出ているもの（items）と、画面のゆれの残り時間・強さ
+-- | 演出の状態：いま出ているもの（items）と、盤面のゆれの残り時間・強さ
 type State = { items :: Array Item, shakeT :: Number, shakeMag :: Number }
 
 -- | 盤面1つぶんの演出の入れ物。opts：設定、st：状態、callout：消した行数・連続を知らせる先
@@ -219,7 +219,8 @@ onGarbage fx n = do
   kick fx (shakeKicks.rise * o.atkShake)
   when o.text $ say fx (Tx.board.garbage n) true textScale.garbage false
 
--- | 文字。重ならないよう、前の文字を上へずらす。同時に出す数は textStack.max まで
+-- | 文字を出す。acc：テーマの強調色にするか、size：文字の大きさの倍率、pop：弾ませるか。
+-- | 重ならないよう、前の文字を上へずらす。同時に出す数は textStack.max まで（超えたら古いものから消す）
 say :: Fx -> String -> Boolean -> Number -> Boolean -> Effect Unit
 say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
   Ref.modify_
@@ -270,7 +271,7 @@ update fx dt = Ref.modify_ step fx.st
 busy :: Fx -> Effect Boolean
 busy fx = Ref.read fx.st <#> \s -> not (A.null s.items) || s.shakeT > 0.0
 
--- | 画面のゆれ（ピクセル）
+-- | ゆれで盤面をずらす量(px)
 offset :: Fx -> Number -> Effect { x :: Number, y :: Number }
 offset fx cell = do
   s <- Ref.read fx.st
@@ -282,7 +283,7 @@ offset fx cell = do
     b <- random
     pure { x: (a - 0.5) * 2.0 * m, y: (b - 0.5) * 2.0 * m }
 
--- | 描く
+-- | いま出ている演出を盤面の上に描く（cell：1マスの大きさ(px)、colsI・rowsI：盤面のマス数）
 draw :: Fx -> D.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
 draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
@@ -314,7 +315,7 @@ draw fx c cell theme colsI rowsI = do
       D.fillGradient c g
       D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
     Ring y big -> do
-      -- 消えた行の中心から広がる衝撃波
+      -- 消えた行の中心（おじゃまが届いたときは盤面の真ん中）から広がる衝撃波
       let r = (ringLook.from + p * cols * (if big then ringLook.growBig else ringLook.grow)) * cell
       D.alpha c (1.0 - p)
       D.strokeStyle c theme.acc
@@ -447,11 +448,10 @@ textSprite text px color = do
       pure s
 
 -- ===== おじゃまを送る演出 =====
-
--- | おじゃまを送ったときの演出。送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
--- | 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
--- | 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
--- | 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
+-- 送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
+-- 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
+-- 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
+-- 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
 
 -- | 同時に飛ばす数の上限（重くならないように）
 maxShots :: Int
@@ -508,7 +508,7 @@ newParts layer style size = do
   beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
   pure { head, trail, ring, beam }
 
--- | 送る。onHit は届いたときに呼ばれる
+-- | おじゃまを送る演出を始める。onHit は届いたときに呼ぶ（飛ばすものがない "text" のときと、飛んでいる数が上限のときは、すぐ呼ぶ）
 sendShot :: AttackFx -> String -> D.Rect -> D.Rect -> Int -> Effect Unit -> Effect Unit
 sendShot fx style from to n onHit = do
   shots <- Ref.read fx.shots
@@ -615,11 +615,11 @@ beamLine e a x y w alpha = do
 hidePart :: D.Element -> Effect Unit
 hidePart e = D.setStyle e "opacity" "0"
 
--- | 数を CSS の cssPx にする
+-- | 数を CSS の px の長さにする
 cssPx :: Number -> String
 cssPx n = show n <> "px"
 
--- | CSS の cssTranslate の文字を作る
+-- | CSS の translate(…) の文字を作る
 cssTranslate :: Number -> Number -> String
 cssTranslate x y = "translate(" <> cssPx x <> "," <> cssPx y <> ")"
 

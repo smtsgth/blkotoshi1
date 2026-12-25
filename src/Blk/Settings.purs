@@ -1,5 +1,6 @@
 -- | メニューの設定（端末に「blk-」のキーで保存するもの）の読み込み。項目と初期値は Blk.Data.Ui。
--- | おじゃまの調整の表（garbageRules。値は Blk.Data.Game）、AI 設定の読み込み、一人用モードの目標もここ
+-- | おじゃまの調整の表（garbageRules。値は Blk.Data.Game）、AI 設定の読み込み、一人用モードの目標、
+-- | 画面まわりの小さな道具（数の書き方・ボタンの HTML の組み立て・data-○○ の読み取り）もここ
 module Blk.Settings where
 
 import Prelude
@@ -33,7 +34,7 @@ type GarbageRule =
   , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
   }
 
--- | おじゃまの調整の表（画面のスライダーも、保存・読み込みもこの表から作る）
+-- | おじゃまの調整の表（画面のスライダーと、保存のキーはこの表から。読み込みは loadSettings）
 garbageRules :: Array GarbageRule
 garbageRules =
   [ rule delayRule _.garbageDelay (\v s -> s { garbageDelay = v }) \v -> Tx.common.seconds (fixed2 (v / 1000.0))
@@ -42,14 +43,14 @@ garbageRules =
   , rule rushEveryRule _.rushEvery (\v s -> s { rushEvery = v }) \v -> Tx.common.seconds (fixed2 (v / 1000.0))
   ]
 
+-- | 表の1行を作る：値（Blk.Data.Game の○○Rule）に、設定の読み方 get・書き方 set・値の表し方 fmt を足す
 rule :: GarbageRuleSpec -> (Settings -> Number) -> (Number -> Settings -> Settings) -> (Number -> String) -> GarbageRule
 rule r get set fmt =
   { key: r.key, id: r.id, label: r.label, aria: r.aria, lo: r.lo, hi: r.hi, step: r.step, fine: r.fine, fineName: r.fineName, def: r.def, desc: r.desc
   , get, set, fmt
   }
 
-
--- ===== 端末に保存 =====
+-- ===== 保存してある設定の読み込み =====
 
 -- | 保存してある数を読む（なければ既定値 d）
 getN :: String -> Number -> Effect Number
@@ -67,7 +68,7 @@ getS k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asString)
 getB :: String -> Boolean -> Effect Boolean
 getB k d = D.storeGet k <#> \v -> fromMaybe d (v >>= D.asBool)
 
--- | AI 設定は4人分を持つ（P1 が AI のときは0番を使う）
+-- | 保存してある CPU の設定を、人数の上限（E.maxPlayers）ぶん読む（P1 から順。P1 を AI にしたときは0番を使う）。無い人は、初めのプリセット（AC.defaultPreset）
 loadAIs :: Effect (Array AIParams)
 loadAIs = do
   saved <- D.storeGet "ais"
@@ -83,7 +84,7 @@ loadAIs = do
       cfg1 = case D.field raw "look" >>= D.asBool of
         Just look | not (has raw "depth") -> cfg0 { depth = if look then 1.0 else 0.0 }
         _ -> cfg0
-      -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため）
+      -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため。合うプリセットが無ければ 0）
       added = A.filter (not <<< has raw) [ "wTetris", "wPenta" ]
       match = A.find (\pr -> all (\p -> A.elem p.key added || AC.sameParam pr.cfg cfg1 p) AC.params) AC.presets
       fill c k = case k of
@@ -118,7 +119,7 @@ loadSettings = do
   attackFx <- getS "attackFx" defaults.attackFx
   miniFps0 <- getI "miniFps" defaults.miniFps
   help <- getB "help" defaults.help
-  -- 古い保存データや、表に無い値になっていたら初期値に戻す
+  -- 古い保存データなどで、表に無い値になっていたら初期値に戻す
   let
     -- メニューで選べる範囲（人数 1〜E.maxPlayers、NEXT 0〜maxNext、HOLD 0〜maxHold）に収める（壊れた保存値で配列が作れなくなるのを避ける）
     count = clamp 1 E.maxPlayers count0
@@ -138,8 +139,7 @@ modeDef = _.def <<< S.modeOf
 modeTargets :: String -> Array Int
 modeTargets = _.targets <<< S.modeOf
 
-
--- | いま選んでいる一人用モードの目標（エンドレスは 0）
+-- | 一人用のモード（id）の、いま選んでいる目標（ライン消しは行数、時間制限は分、エンドレスは 0）
 targetOf :: Settings -> String -> Int
 targetOf s = case _ of
   "sprint" -> s.sprintLines
@@ -179,6 +179,7 @@ attrBool b = if b then "true" else "false"
 -- ===== ボタンの HTML（メニューと学習の画面） =====
 
 -- | <button type="button">。attrs は attr などで作った属性を並べたもの、inner は中身
+-- | （どちらもそのまま HTML になる。打った文字を入れるときは、先に記号を直す：Blk.Learn の esc）
 button :: String -> String -> String
 button attrs inner = "<button type=\"button\"" <> attrs <> ">" <> inner <> "</button>"
 
@@ -186,11 +187,11 @@ button attrs inner = "<button type=\"button\"" <> attrs <> ">" <> inner <> "</bu
 attr :: String -> String -> String
 attr name v = " " <> name <> "=\"" <> v <> "\""
 
--- | 選ぶボタンの、選んでいるかどうか
+-- | 選んでいるかを表す属性（aria-pressed）
 pressed :: Boolean -> String
 pressed on = attr "aria-pressed" (attrBool on)
 
--- | d のときは押せなくする
+-- | d のとき押せなくする属性（disabled）
 disabledIf :: Boolean -> String
 disabledIf d = if d then " disabled" else ""
 
@@ -202,7 +203,9 @@ segBtn key v on label = button (attr ("data-" <> key) v <> pressed on) label
 chipBtn :: String -> String -> Boolean -> String -> String
 chipBtn key v on label = button (attr "class" "chip" <> attr ("data-" <> key) v <> pressed on) label
 
--- | ボタンの data-○○ を読む（無ければ Nothing）
+-- ===== 画面からの読み取りと、押したときの処理 =====
+
+-- | 要素の data-○○ を読む（無いか、空なら Nothing）
 dataOf :: D.Element -> String -> Effect (Maybe String)
 dataOf e k = D.getData e k <#> \v -> case toMaybe v of
   Just "" -> Nothing
