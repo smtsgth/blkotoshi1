@@ -88,17 +88,17 @@ shown = Ref.read shownRef
 shownRef :: Ref.Ref Boolean
 shownRef = unsafePerformEffect (Ref.new false)
 
--- | 計測表示を出す／消す（部品は最初に出すときに作る）
+-- | 計測表示を出す／消す（部品は最初に出すときに作る。中身が空の間は見えないので、
+-- | 測る数字がない最初の画面には何も出ない）
 setShown :: Boolean -> Effect Unit
 setShown on = do
   Ref.write on shownRef
   cur <- Ref.read hud
   case cur, on of
-    Just e, _ -> D.setHidden e (not on)
+    Just e, _ -> D.setHidden e (not on) *> unless on (D.setText e "") -- 次に出すときに、古い数字を見せない
     Nothing, true -> do
       b <- D.body
       e <- D.appendDiv b "perfhud"
-      D.setText e Tx.perf.measuring
       Ref.write (Just e) hud
       D.perfNow >>= \t -> Ref.write (empty t) acc
     Nothing, false -> pure unit

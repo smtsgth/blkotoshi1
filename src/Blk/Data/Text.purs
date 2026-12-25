@@ -252,15 +252,13 @@ learnTips =
 -- ===== 計測表示 =====
 
 type Perf =
-  { measuring :: String
-  , frames :: String -> String -> String -> String, work :: String -> String -> String -> String
+  { frames :: String -> String -> String -> String, work :: String -> String -> String -> String
   , ai :: String -> String -> String -> String, aiTime :: String -> String -> String
   }
 
 perf :: Perf
 perf =
-  { measuring: "計測中…"
-  , frames: \fps late worst -> fps <> "fps　遅れ " <> late <> "回（最長 " <> worst <> "ms）"
+  { frames: \fps late worst -> fps <> "fps　遅れ " <> late <> "回（最長 " <> worst <> "ms）"
   , work: \average paint worst -> "処理 平均 " <> average <> "ms（うち描画 " <> paint <> "）最大 " <> worst <> "ms"
   , ai: \time ratio device -> "AI 1手 " <> time <> "　倍率 " <> ratio <> "/" <> device
   , aiTime: \average worst -> average <> "ms（最大" <> worst <> "）"

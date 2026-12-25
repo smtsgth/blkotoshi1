@@ -19,6 +19,7 @@ import Foreign.Object as O
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
 import Blk.Data.Game (comboRule, maxHold, maxNext)
+import Blk.Data.Look (titleColors)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
@@ -30,7 +31,7 @@ import Blk.Learn as Learn
 import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx)
+import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
   ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick
   , pressed, ruleNow, segBtn, targetOf, upTo )
@@ -79,6 +80,7 @@ renderMenu app = do
   game <- inGame app
   pads <- el "pads"
   D.toggleClass pads "off" (if game then not (maybe false _.human (A.head ps)) else s.p1 /= "human")
+  renderHero app
 
 -- | 遊び方：人数、一人用のモードと目標、盤面の大きさ、ブロックの種類、NEXT・HOLD の数
 renderRules :: App -> Effect Unit
@@ -169,6 +171,23 @@ renderLooks app = do
   samples "sample5" R.drawSample5
   el "skin5Field" >>= flip D.setHidden (s.pieces == "tetro")
 
+-- | 最初の画面の飾り（menuView が hero のとき）：題名の上の絵と、題名の1文字ずつの色。テーマや見た目を変えたら描き直す
+renderHero :: App -> Effect Unit
+renderHero app = do
+  view <- el "menuView"
+  hero <- D.hasClass view "hero"
+  when hero do
+    th <- Ref.read app.theme
+    sk <- skinNow app
+    el "titleArt" >>= \c -> R.drawTitle (D.toCanvas c) sk th
+    let
+      letter i ch =
+        let
+          color = A.index titleColors (i `mod` A.length titleColors) >>= \t -> O.lookup t th.blocks
+        in
+          "<span aria-hidden=\"true\" style=\"color:" <> fromMaybe th.ink color <> "\">" <> Str.singleton ch <> "</span>"
+    el "ovTitle" >>= flip D.setHtml (A.fold (A.mapWithIndex letter (Str.toCodePointArray Tx.appName)))
+
 -- | ブロックの見た目のボタン（data-<key> に id を持たせ、中の canvas には data-<sample> を付けて、あとで見本を描く）
 skinBtn :: String -> String -> Look.Skin -> Boolean -> String
 skinBtn key sample k on =
@@ -199,6 +218,8 @@ showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
   closeZoom app -- 拡大表示はメニューより手前に出るので、閉じる（一時停止や結果が隠れていた）
   el "ovTitle" >>= flip D.setText title
+  el "ovTitle" >>= \h -> D.setAttr h "aria-label" title -- 1文字ずつ分けて色を付けても、読み上げは1つの題名
+  el "menuView" >>= \v -> D.toggleClass v "hero" (kind == "menu") -- 最初の画面だけ、題名を飾って絵を出す
   el "ovText" >>= flip D.setText text
   el "ovText" >>= flip D.setHidden (text == "")
   el "ranking" >>= flip D.setHidden true

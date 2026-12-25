@@ -149,6 +149,15 @@ body:not(.watch) .pane { cursor: default; }
 }
 .card h1 { margin: 0; font-size: 32px; font-weight: 800; line-height: 1.05; text-wrap: balance; }
 .lead { margin: -4px 0 0; color: var(--dim); }
+
+/* 最初の画面：題名の上の絵と、中央に寄せた色とりどりの題名 */
+.card #titleArt { display: none; }
+.card.hero #titleArt { display: block; flex: none; max-width: 100%; margin: 0 auto -8px; }
+@media (max-height: 500px) { .card.hero #titleArt { width: auto !important; height: 56px !important; } } /* 横向き：絵を小さくして、下の設定を見せる（大きさは JS が style に書くので important） */
+.card.hero h1 { text-align: center; font-size: min(36px, 8.4vw); white-space: nowrap; }
+.card.hero h1::before, .card.hero h1::after { content: "✦"; color: var(--acc); font-size: .55em; vertical-align: middle; margin: 0 .35em; }
+.card.hero h1 span { display: inline-block; text-shadow: 0 3px 0 rgba(0, 0, 0, .14); transform: rotate(-5deg); }
+.card.hero h1 span:nth-of-type(even) { transform: translateY(3px) rotate(5deg); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field[hidden] { display: none; }
 .label { font-size: 13px; color: var(--dim-d); }
@@ -322,6 +331,7 @@ body.wide .pane.mini .tag { width: 96px; }
 
 /* 計測表示（アドレスに ?perf を付けたときだけ出る） */
 .perfhud { position: fixed; left: 4px; top: calc(var(--app-top, 0px) + 4px); z-index: 60; pointer-events: none; white-space: pre; font: 11px/1.35 monospace; color: #fff; background: rgba(0,0,0,.65); padding: 3px 6px; border-radius: 6px; }
+.perfhud:empty { display: none; }
 body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 
 /* おじゃまの設定：縦に並べ、説明は吹き出し（項目名や値を触ると出る） */

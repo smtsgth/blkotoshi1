@@ -10,6 +10,7 @@ module Blk.Render
   , holdSlotAt
   , drawSample
   , drawSample5
+  , drawTitle
   ) where
 
 import Prelude
@@ -29,7 +30,7 @@ import Blk.Dom (same)
 import Blk.Data.Look (boxH, boxW, labelH, sepH) as Exports
 import Blk.Data.Look
   ( boxGap, boxH, boxW, ghostAlpha, gridInk, labelFont, labelH, miniFit, miniRadius, overVeil, pendingBar, sample, sample5, sampleCell
-  , sepH, usedHoldAlpha )
+  , sepH, titleArt, titleCell, usedHoldAlpha )
 import Blk.Data.Text as Tx
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
@@ -337,6 +338,26 @@ drawSample5 cv skin theme = do
   for_ sample5.cells \p -> do
     col <- colorOf theme p.t
     skin.draw ctx (p.x * sampleCell) (p.y * sampleCell) sampleCell col
+
+-- | 最初の画面の題名の上の絵（値は Blk.Data.Look の titleArt）
+drawTitle :: D.Canvas -> Skin -> Theme -> Effect Unit
+drawTitle cv skin theme = do
+  let c = titleCell
+  ctx <- D.sizeCanvas cv (c * titleArt.w) (c * titleArt.h)
+  for_ titleArt.cells \p -> skin.draw ctx (p.x * c) (p.y * c) c (fromMaybe unknownColor (O.lookup p.t theme.blocks))
+  D.fillStyle ctx theme.acc
+  for_ titleArt.stars \s -> do
+    let
+      x = s.x * c
+      y = s.y * c
+      r = s.r * c
+    D.beginPath ctx
+    D.moveTo ctx x (y - r)
+    D.quadTo ctx x y (x + r) y
+    D.quadTo ctx x y x (y + r)
+    D.quadTo ctx x y (x - r) y
+    D.quadTo ctx x y x (y - r)
+    D.fill ctx
 
 -- | HOLD・NEXT の見出しの文字の大きさ（帯の幅ごと）と、そのときの幅
 labelFits :: Ref.Ref (O.Object { fs :: Number, m :: Number })
