@@ -40,14 +40,14 @@
 | `src/Blk/Menu.purs` | メニュー：テーマの反映、表示、ボタン（押したときの処理は `choices` の表）、AI の調整画面、学習・成績の画面、音、おじゃま・盤面の大きさ。画面ごとの `bind〜` を Main が呼ぶ |
 | `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D、ワーカー（画面側と中の側）・画面の点灯・ファイル・クリップボードを使うための薄い橋渡し（`*.js` をほかに持つのは、音の `Sound` と、速さが要る計算の `Bits`・`Net` だけ）と、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Engine.purs` | ルール（ブロックの色・回転、ライン消去、HOLD、おじゃま、乱数。形と決まりの数は `Data/Game`）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
-| `src/Blk/AI.purs`| AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ |
+| `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
 | `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（層の大きさや昔の形は `output/` の `Blk.Net` の値を使う。`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
 | `src/Blk/NetInit.purs` | 最初から入れておく重み（`tools/mkinit.mjs` が書き出す。手で直さない） |
-| `src/Blk/Train.purs`| 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。橋渡しの `Dom.js` は `tools/` の Node やワーカーからも読むので、`MessageChannel` や `document` は使うときだけ触る |
-| `src/Blk/Learn.purs`| 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。保存枠を足す・消すときは `addSlot`・`dropSlot` を通す（ほかの枠の番号がずれるので、選んでいる番号も合わせる）。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
+| `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。橋渡しの `Dom.js` は `tools/` の Node やワーカーからも読むので、`MessageChannel` や `document` は使うときだけ触る |
+| `src/Blk/Learn.purs` | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。保存枠を足す・消すときは `addSlot`・`dropSlot` を通す（ほかの枠の番号がずれるので、選んでいる番号も合わせる）。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）など） |
-| `src/Blk/AIControl.purs`| AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作 |
+| `src/Blk/AIControl.purs` | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作 |
 | `src/Blk/Stats.purs` | 成績の記録・表示（保存は `blk-stats`。モードの表は `Data/Game`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
