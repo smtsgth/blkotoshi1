@@ -31,6 +31,7 @@ import Blk.Learn as Learn
 import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
+import Blk.Replay as Rp
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
   ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick
@@ -530,7 +531,9 @@ renderRecord app = do
   el "record" >>= flip D.setText (if s.p1 /= "human" then "" else S.summary d { count: s.count, mode: s.mode, target: targetOf s s.mode, rule: ruleNow s })
   box <- el "statsBox"
   open <- D.isOpen box
-  when open (el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s)))
+  when open do
+    busy <- inGame app
+    el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy))
 
 -- | 成績を端末（localStorage の blk-stats）に保存する
 saveStats :: App -> Effect Unit
@@ -545,7 +548,8 @@ bindStats app = do
     when open do
       s <- Ref.read app.set
       d <- Ref.read app.stats
-      el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s))
+      busy <- inGame app
+      el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy))
   statsClear <- el "statsClear"
   clearLabel <- D.getText statsClear -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on statsClear "click" \_ -> do
@@ -562,6 +566,7 @@ bindStats app = do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
       saveStats app
+      Rp.prune []
       D.setText statsClear Tx.menu.cleared
       void (D.setTimeout_ doneMs (D.setText statsClear clearLabel))
       renderMenu app

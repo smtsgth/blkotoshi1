@@ -1,4 +1,4 @@
--- | 全体のつなぎ役：ゲームの進行（毎フレームの処理）、プレイヤー間の攻撃、順位と結果、
+-- | 全体のつなぎ役：ゲームの進行（毎フレームの処理）、プレイヤー間の攻撃、順位と結果、リプレイの再生、
 -- | 起動（保存してある設定を読み、ボタンなどの結びつけを呼び出して、最初の画面を出す）、
 -- | ボタン・タッチ・キーボードの入力
 module Blk.Main (main) where
@@ -12,6 +12,7 @@ import Data.Int.Bits ((.|.))
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (toMaybe)
 import Data.Number as N
+import Data.Number.Format (toString)
 import Data.String as Str
 import Data.Traversable (for)
 import Effect (Effect)
@@ -20,10 +21,10 @@ import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.AIControl as AC
-import Blk.Data.Game (rushRampMs)
+import Blk.Data.Game (replayVersion, rushRampMs, stepMs)
 import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (buzz, defaultSound, defaults, holdRepeat, keys, pauseKeys, repeats, swipe, vibes)
+import Blk.Data.Ui (buzz, defaultSound, defaults, holdRepeat, keys, pauseKeys, repeats, replaySpeeds, replayTailMs, swipe, vibes)
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
@@ -34,8 +35,9 @@ import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
-import Blk.Settings (el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
+import Blk.Replay as Rp
+import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -68,13 +70,37 @@ runStep app p st = do
   Ref.write st.game p.game
   for_ st.events (onEvent app p)
 
--- | 移動・回転・HOLD のような「できないこともある」操作。成功したら状態を入れ替えて true、できなければ何もせず false
-tryStep :: Player -> (Game -> Maybe Game) -> Effect Boolean
-tryStep p f = do
+-- | 盤面への操作（移動・回転・HOLD・落下・おじゃまの受け取り）は、すべてここを通して、リプレイ用に記録する。
+-- | できないことをしようとしたときは、何もせず false
+doOp :: App -> Player -> Rp.Op -> Effect Boolean
+doOp app p op = do
   g <- Ref.read p.game
-  case f g of
-    Just g' -> Ref.write g' p.game *> pure true
+  case Rp.run op g of
+    Just st -> do
+      Ref.modify_ (Rp.note op) p.rec
+      runStep app p st
+      pure true
     Nothing -> pure false
+
+-- | 盤面を stepMs だけ進める（詰まった盤面は進めない）
+tickBoard :: App -> Player -> Effect Unit
+tickBoard app p = do
+  g <- Ref.read p.game
+  unless g.over do
+    Ref.modify_ Rp.advanced p.rec
+    runStep app p (E.update stepMs g)
+
+-- | 経った時間 dt を stepMs ごとに区切って、盤面を何回進めるかを返す（余りは次に回す）
+ticks :: App -> Number -> Effect Int
+ticks app dt = do
+  total <- (_ + dt) <$> Ref.read app.acc
+  let n = floor (total / stepMs)
+  Ref.write (total - toNumber n * stepMs) app.acc
+  pure n
+
+-- | n 回くり返す
+times :: Int -> Effect Unit -> Effect Unit
+times n f = when (n > 0) (for_ (A.range 1 n) \_ -> f) -- range 1 0 は [1, 0] になるので、when で除く
 
 -- | エンジンが知らせた「起きたこと」に応じた反応：
 -- |  Locked＝着地（演出・効果音。消した行数・連続で音を変える）、Garbage＝おじゃまがせり上がった、
@@ -96,10 +122,12 @@ onEvent app p = case _ of
   LevelUp _ -> when p.human (sfx app "levelup")
   -- 振動も消した行数で変える
   Cleared n -> when (p.human && p.i == 0) (vibrate app (fromMaybe [ 0 ] (A.index buzz (min n (A.length buzz - 1)))))
-  Attack lines -> attack app p lines
+  Attack lines -> do
+    watching <- isJust <$> Ref.read app.replay
+    unless watching (attack app p lines) -- リプレイでは、受け取った側の記録から出す
 
 -- | 攻撃（lines 段のおじゃま）を、まだ残っているほかのプレイヤーからランダムに1人へ送る。
--- | 受け取った側の game に E.receive で待機おじゃまを足し、送る演出（AttackFx）を出す
+-- | 受け取った側の game に待機おじゃまを足し、送る演出（showShot）を出す
 attack :: App -> Player -> Int -> Effect Unit
 attack app p lines = do
   ps <- Ref.read app.players
@@ -107,27 +135,31 @@ attack app p lines = do
   unless (A.null targets) do
     r <- random
     let t = fromMaybe p (A.index targets (floor (r * toNumber (A.length targets))))
-    Ref.modify_ (E.receive lines) t.game
-    hd <- heard app p
-    when hd (sfx app "attack")
-    -- 送った演出：送った側に「P3へ +2」、受け取る盤面へ飛ばし、届いたら受け取った側がはじける
-    s <- Ref.read app.set
-    unless (s.attackFx == "none") do
-      o <- Ref.read app.fxo
-      when o.text (nameOf app t.i >>= F.sent p.fx lines)
-      from <- boardRect app p.i
-      to <- boardRect app t.i
-      F.sendShot app.attack s.attackFx from to lines (F.hit t.fx lines)
+    void (doOp app t (Rp.Receive lines (Just p.i)))
+    showShot app p t lines
 
--- | AI が盤面を動かすときの窓口（人の操作と違って、動かしたときの音は鳴らさない。置いたあとの演出や音は runStep でつく）
+-- | おじゃまを送った演出：送った側に「P3へ +2」、受け取る盤面へ飛ばし、届いたら受け取った側がはじける
+showShot :: App -> Player -> Player -> Int -> Effect Unit
+showShot app p t lines = do
+  hd <- heard app p
+  when hd (sfx app "attack")
+  s <- Ref.read app.set
+  unless (s.attackFx == "none") do
+    o <- Ref.read app.fxo
+    when o.text (nameOf app t.i >>= F.sent p.fx lines)
+    from <- boardRect app p.i
+    to <- boardRect app t.i
+    F.sendShot app.attack s.attackFx from to lines (F.hit t.fx lines)
+
+-- | AI が盤面を動かすときの窓口（人の操作と違って、動かしたときの音は鳴らさない。置いたあとの演出や音は onEvent でつく）
 handleOf :: App -> Player -> AC.Handle
 handleOf app p =
   { game: Ref.read p.game
-  , move: \dx -> tryStep p (E.move dx)
-  , rotate: tryStep p E.rotate
-  , hold: tryStep p (E.hold E.anySlot)
-  , hardDrop: Ref.read p.game >>= runStep app p <<< E.hardDrop
-  , softDrop: Ref.read p.game >>= runStep app p <<< E.softDrop
+  , move: \dx -> doOp app p (Rp.Move dx)
+  , rotate: doOp app p Rp.Rotate
+  , hold: doOp app p (Rp.Hold E.anySlot)
+  , hardDrop: void (doOp app p Rp.Hard)
+  , softDrop: void (doOp app p Rp.Soft)
   }
 
 -- | ゲームを始める：設定（人数・ブロックの種類・盤面の大きさ・おじゃま）から、人数ぶんの Player を作る。
@@ -136,13 +168,13 @@ handleOf app p =
 start :: App -> Effect Unit
 start app = do
   clearPlayers app -- 前のゲームのワーカーを止める
+  Ref.write Nothing app.replay
   s <- Ref.read app.set
   let rule = ruleNow s
   setSize app rule.cols rule.rows
   sz <- Ref.read app.size
   let n = s.count
   Ref.write (Just { n, mode: if n == 1 then s.mode else "vs", target: if n == 1 then targetOf s s.mode else 0, rule }) app.match
-  Ref.write 0.0 app.playTime
   let
     cfg =
       { cols: sz.cols, rows: sz.rows, holdCount: s.hold, garbageDelay: s.garbageDelay, comboRate: s.comboRate
@@ -151,21 +183,34 @@ start app = do
       }
   ps <- for (upTo 0 (n - 1)) \i -> do
     r <- random
-    game <- Ref.new (E.newGame cfg (floor (r * 2147483648.0) .|. 1))
-    fx <- F.newFx app.fxo
-    ai <- Ref.new Nothing
-    rank <- Ref.new Nothing
-    let p = { i, game, human: isHumanSlot s i, fx, ai, rank }
+    p <- newPlayer app cfg i (floor (r * 2147483648.0) .|. 1) (isHumanSlot s i)
     unless p.human do
       ctl <- AC.newCtl (handleOf app p) (aiCfg app i) true
-      Ref.write (Just ctl) ai
-    F.setOnCallout fx (callout i)
+      Ref.write (Just ctl) p.ai
     pure p
   Ref.write ps app.players
+  begin app ps
+
+-- | 1人ぶんの部品を作る（seed：乱数のたね）
+newPlayer :: App -> E.Cfg -> Int -> Int -> Boolean -> Effect Player
+newPlayer app cfg i seed human = do
+  game <- Ref.new (E.newGame cfg seed)
+  fx <- F.newFx app.fxo
+  ai <- Ref.new Nothing
+  rank <- Ref.new Nothing
+  rec <- Ref.new (Rp.newRec seed)
+  F.setOnCallout fx (callout i)
+  pure { i, game, human, fx, ai, rank, rec }
+
+-- | プレイヤーがそろったら（遊ぶときもリプレイも）、盤面を出して動かし始める
+begin :: App -> Array Player -> Effect Unit
+begin app ps = do
   Ref.write true app.running
   Ref.write false app.paused
   Ref.write 0.0 app.elapsed
   Ref.write 0.0 app.rushT
+  Ref.write 0.0 app.playTime
+  Ref.write (stepMs / 2.0) app.acc -- 画面の描き換えの間隔が揺れても、1フレームに1回ずつ進むように
   closeZoom app
   F.clearShots app.attack
   resetCallouts
@@ -173,9 +218,18 @@ start app = do
   hideOverlay app
   pads <- el "pads"
   D.toggleClass pads "off" (not (maybe false _.human (A.head ps)))
+  watching <- isJust <$> Ref.read app.replay
+  watchMode watching
+  when watching (updateReplayBar app)
   layout app
+  run app
+
+-- | 毎フレームの処理を動かし始める（動かし直す）
+run :: App -> Effect Unit
+run app = do
+  gen <- Ref.modify (_ + 1) app.loopGen
   D.perfNow >>= flip Ref.write app.last
-  D.raf (loop app)
+  D.raf (loop app gen)
 
 -- | 進めたフレームの数（小さい盤面を何フレームかに1回だけ描くとき、どのフレームで描くかを決める）
 frameCount :: Ref Int
@@ -185,20 +239,25 @@ frameCount = unsafePerformEffect (Ref.new 0)
 -- |  ①前のフレームからの経過時間 dt を出す（maxFrameMs まで）
 -- |  ②攻撃の演出を進める ③各プレイヤーを進める（stepPlayers） ④対戦なら自動せり上がり（rush）
 -- |  ⑤脱落した人に順位をつける（rankOut） ⑥盤面を描く（変わったところだけ） ⑦終わりか、次のフレームを予約するか（nextFrame）
-loop :: App -> Number -> Effect Unit
-loop app now = do
+loop :: App -> Int -> Number -> Effect Unit
+loop app gen now = do
   live <- playing app
-  when live do
+  cur <- Ref.read app.loopGen
+  when (live && gen == cur) do
     t0f <- D.perfNow
     last <- Ref.read app.last
     let dt = min maxFrameMs (now - last)
     Ref.write now app.last
-    Ref.modify_ (_ + dt) app.playTime
     F.updateShots app.attack dt
     F.drawShots app.attack
     ps <- Ref.read app.players
-    stepPlayers app dt ps
-    when (A.length ps > 1) (rush app dt)
+    pb <- Ref.read app.replay
+    case pb of
+      Just x -> replayStep app dt ps x
+      Nothing -> do
+        Ref.modify_ (_ + dt) app.playTime
+        stepPlayers app dt ps
+        when (A.length ps > 1) (rush app dt)
     rankOut app ps
     p0 <- D.perfNow
     -- 小さい盤面は、設定の速さが画面の描き換えより遅いぶん、描くのを飛ばす（30fps なら2フレームに1回。見た目はほとんど変わらず、描く量が減る）
@@ -207,13 +266,15 @@ loop app now = do
     paint app (frame `mod` max 1 (screenFps / fps) /= 0)
     p1 <- D.perfNow
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
-    nextFrame app ps
+    again <- if isJust pb then replayNext app dt ps else nextFrame app ps
+    when again (D.raf (loop app gen))
 
--- | 各プレイヤーの演出を進め、AI に考えさせ、ゲームを dt 進める。
+-- | 各プレイヤーの演出を進め、AI に考えさせ、ゲームを dt ぶん（stepMs ごとに区切って）進める。
 -- | AI は普段はワーカーで同時に考える。ワーカーが使えない環境では画面側で考え、
 -- | 1フレームで考えすぎないよう、長く待っている AI から順に考える（必ず1人は考える）
 stepPlayers :: App -> Number -> Array Player -> Effect Unit
 stepPlayers app dt ps = do
+  n <- ticks app dt
   t0 <- D.perfNow
   thought <- Ref.new false
   keyed <- for ps \p -> do
@@ -234,7 +295,7 @@ stepPlayers app dt ps = do
           canThink = not th' || t1 - t0 < aiBudget
         AC.update ai dt canThink
         when (mustThink && canThink) (Ref.write true thought)
-      Ref.read p.game >>= runStep app p <<< E.update dt
+      times n (tickBoard app p)
 
 -- | 脱落した人に順位をつける（同時なら同じ順位）
 rankOut :: App -> Array Player -> Effect Unit
@@ -246,9 +307,9 @@ rankOut app ps = do
     unless p.human (sfx app "out")
     Ref.read p.ai >>= traverse_ AC.died
 
--- | 終わりなら finish、そうでなければ次のフレームを予約する。
+-- | 終わりなら finish、そうでなければ true（次のフレームも動かす）。
 -- | 終わり：一人用は、目標まで遊んだか詰まったとき。対戦は、残りが1人以下になったか、人が脱落したとき
-nextFrame :: App -> Array Player -> Effect Unit
+nextFrame :: App -> Array Player -> Effect Boolean
 nextFrame app ps = do
   let n = A.length ps
   left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
@@ -265,10 +326,10 @@ nextFrame app ps = do
         else Nothing
       _, _ -> Nothing
   case solo of
-    Just fix -> fix *> finish app true
+    Just fix -> fix *> finish app true $> false
     Nothing ->
-      if (n == 1 && meOver) || (n > 1 && A.length left <= 1) || (n > 1 && maybe false (\q -> q.p.human && isJust q.r) me) then finish app false
-      else D.raf (loop app)
+      if (n == 1 && meOver) || (n > 1 && A.length left <= 1) || (n > 1 && maybe false (\q -> q.p.human && isJust q.r) me) then finish app false $> false
+      else pure true
 
 -- | 自動せり上がり（長引いた対戦の決着用）。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ
 -- | rows 段を送る。rows は rushRampMs ごとに1段ずつ増える。最初の1回だけ「おじゃまタイム！」を出す。rushStart が 0 なら何もしない
@@ -292,7 +353,7 @@ rush app dt = do
       let rows = 1 + floor ((elapsed - rushStart) / rushRampMs)
       for_ ps \p -> do
         g <- Ref.read p.game
-        unless g.over (Ref.write (E.receive rows g) p.game)
+        unless g.over (void (doOp app p (Rp.Receive rows Nothing)))
 
 -- | 成績に記録する、1ゲームぶんの数字
 gameInfo :: Game -> S.GameInfo
@@ -326,8 +387,9 @@ finish app done = do
           pt <- Ref.read app.playTime
           now <- D.dateNow
           for_ m \x -> do
-            Ref.modify_ (S.recordVs now { n, rank: myRank, tie: tie && myRank == 1, game: gameInfo g, ms: pt, rule: x.rule }) app.stats
-            saveStats app
+            replay <- saveReplay app ps
+            Ref.modify_ (S.recordVs now { n, rank: myRank, tie: tie && myRank == 1, game: gameInfo g, ms: pt, rule: x.rule, replay }) app.stats
+            keepStats app
           vibrate app (if myRank == 1 then vibes.win else vibes.lose)
           sfx app (if myRank == 1 then "win" else "lose")
           pure if myRank == 1 then (if tie then Tx.common.tie else Tx.result.youWin) else Tx.result.youRank myRank
@@ -359,10 +421,11 @@ finishSolo app me done = do
     if me.human then case m of
       Just x -> do
         now <- D.dateNow
+        replay <- saveReplay app [ me ]
         d <- Ref.read app.stats
-        let r = S.recordSolo now { mode, target, rule: x.rule, game: gameInfo g, ms: pt, done } d
+        let r = S.recordSolo now { mode, target, rule: x.rule, game: gameInfo g, ms: pt, done, replay } d
         Ref.write r.data app.stats
-        saveStats app
+        keepStats app
         pure (Just { isNew: r.isNew, best: toMaybe r.rec.best })
       Nothing -> pure Nothing
     else pure Nothing
@@ -371,6 +434,30 @@ finishSolo app me done = do
   showResultStats app me true res
   vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
+
+-- | 今のゲームをリプレイとして保存して、その名前を返す（保存できなければ Nothing）
+saveReplay :: App -> Array Player -> Effect (Maybe String)
+saveReplay app ps = do
+  m <- Ref.read app.match
+  pt <- Ref.read app.playTime
+  now <- D.dateNow
+  cfg <- for (A.head ps) \me -> _.cfg <$> Ref.read me.game
+  boards <- for ps \p -> do
+    r <- Ref.read p.rec
+    label <- if p.human then pure "" else aiLabel app p.i
+    pure { seed: r.seed, human: p.human, label, log: r.log, end: r.tick }
+  case m, cfg of
+    Just x, Just c -> do
+      let id = toString now
+      ok <- Rp.save id { v: replayVersion, cfg: c, mode: x.mode, target: x.target, time: pt, boards }
+      pure (if ok then Just id else Nothing)
+    _, _ -> pure Nothing
+
+-- | 成績を保存して、成績から使わなくなったリプレイを消す
+keepStats :: App -> Effect Unit
+keepStats app = do
+  saveStats app
+  Ref.read app.stats >>= Rp.prune <<< S.replays
 
 -- | 結果の画面の数字の表（数字と決まった文字だけ。打った文字は入らない）。solo：一人用か、
 -- | res：新記録かとベスト（記録しなかったとき、対戦のときは Nothing）
@@ -414,49 +501,211 @@ showRanking app = do
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
   D.setHidden e false
 
--- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、メニューを出す
+-- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、メニューを出す。リプレイでは、その場で止めるだけ
 pause :: App -> Effect Unit
 pause app = do
   live <- playing app
   when live do
     Ref.write true app.paused
-    sfx app "pause"
-    showOverlay app "pause" Tx.menu.pauseTitle Tx.menu.pauseNote
+    Ref.read app.replay >>= case _ of
+      Just _ -> draw app *> updateReplayBar app
+      Nothing -> do
+        sfx app "pause"
+        showOverlay app "pause" Tx.menu.pauseTitle Tx.menu.pauseNote
 
--- | 再開：時間の基準（last）を今にそろえて、loop を動かし直す（止めていた間が経過時間にならないように）
+-- | 再開：時間の基準（last）を今にそろえて、loop を動かし直す（止めていた間が経過時間にならないように）。
+-- | 最後まで見たリプレイは、始めから再生する
 resume :: App -> Effect Unit
 resume app = do
   running <- Ref.read app.running
   paused <- Ref.read app.paused
   when (running && paused) do
-    Ref.write false app.paused
-    sfx app "resume"
-    hideOverlay app
-    D.perfNow >>= flip Ref.write app.last
-    D.raf (loop app)
+    Ref.read app.replay >>= case _ of
+      Just x | x.ended -> startReplay app x.tape x.speed
+      x -> do
+        Ref.write false app.paused
+        if isJust x then updateReplayBar app
+        else sfx app "resume" *> hideOverlay app
+        run app
 
 -- | 人の操作。slot は HOLD の枠（E.anySlot なら空いている枠か先頭）
 act :: App -> String -> Int -> Effect Unit
 act app a slot = do
   live <- playing app
+  watching <- isJust <$> Ref.read app.replay
   ps <- Ref.read app.players
   for_ (A.head ps) \me -> do
     g <- Ref.read me.game
-    when (live && me.human && not g.over) do
-      case a of
-        "left" -> tryStep me (E.move (-1)) >>= flip when (sfx app "move")
-        "right" -> tryStep me (E.move 1) >>= flip when (sfx app "move")
-        "down" -> do
-          runStep app me (E.softDrop g)
-          g' <- Ref.read me.game
-          when (g'.pieceId == g.pieceId && g'.piece.y > g.piece.y) (sfx app "soft")
-        "rotate" -> tryStep me E.rotate >>= flip when (sfx app "rotate")
-        "rotateLeft" -> tryStep me E.rotateLeft >>= flip when (sfx app "rotate")
-        "drop" -> runStep app me (E.hardDrop g)
-        "hold" -> tryStep me (E.hold slot) >>= flip when (sfx app "hold")
-        _ -> pure unit
+    when (live && not watching && me.human && not g.over) do
+      let
+        op = case a of
+          "left" -> Just (Rp.Move (-1))
+          "right" -> Just (Rp.Move 1)
+          "down" -> Just Rp.Soft
+          "rotate" -> Just Rp.Rotate
+          "rotateLeft" -> Just Rp.RotateLeft
+          "drop" -> Just Rp.Hard
+          "hold" -> Just (Rp.Hold slot)
+          _ -> Nothing
+      for_ op \o -> do
+        done <- doOp app me o
+        when done (opSound app me o g)
       -- 描くのは毎フレームの paint に任せる（キャンバスは次のフレームで画面に出るので、ここで描いても早くならない。
       -- 前はここで全部描き直していて、ソフトドロップの連打などで重かった）
+
+-- | 人の操作の音。before は操作する前の盤面（1段下げは、下がったときだけ鳴らす。一気に落とす音は着地で鳴る）
+opSound :: App -> Player -> Rp.Op -> Game -> Effect Unit
+opSound app p op before = case op of
+  Rp.Move _ -> sfx app "move"
+  Rp.Rotate -> sfx app "rotate"
+  Rp.RotateLeft -> sfx app "rotate"
+  Rp.Hold _ -> sfx app "hold"
+  Rp.Soft -> do
+    g <- Ref.read p.game
+    when (g.pieceId == before.pieceId && g.piece.y > before.piece.y) (sfx app "soft")
+  _ -> pure unit
+
+-- ===== リプレイ =====
+-- 成績の ▶ で startReplay。盤面は遊んだときと同じ Player で、AI は付けず、記録した操作を同じ回数だけ進めたところで行う
+
+-- | 成績の ▶（data-replay）と、リプレイ中の下のボタン
+bindReplay :: App -> Effect Unit
+bindReplay app = do
+  body <- el "statsBody"
+  D.on body "click" \e -> do
+    button <- closestN (D.target e) "[data-replay]"
+    for_ button \b -> do
+      name <- dataOf b "replay"
+      busy <- inGame app
+      unless busy do
+        maybe (pure Nothing) Rp.load name >>= case _ of
+          Just tape -> startReplay app tape (fromMaybe 1 (A.head replaySpeeds))
+          Nothing -> el "replayMsg" >>= flip D.setText Tx.stats.replayGone
+  onClick "repPlay" do
+    paused <- Ref.read app.paused
+    if paused then resume app else pause app
+  onClick "repSpeed" do
+    Ref.modify_ (map \x -> x { speed = fromMaybe 1 (A.index replaySpeeds ((fromMaybe 0 (A.elemIndex x.speed replaySpeeds) + 1) `mod` A.length replaySpeeds)) }) app.replay
+    updateReplayBar app
+  onClick "repRestart" (Ref.read app.replay >>= traverse_ \x -> startReplay app x.tape x.speed)
+  onClick "repClose" (closeReplay app)
+
+-- | リプレイを始めから再生する
+startReplay :: App -> Rp.Tape -> Int -> Effect Unit
+startReplay app tape speed = do
+  clearPlayers app
+  s <- Ref.read app.set
+  setSize app tape.cfg.cols tape.cfg.rows
+  Ref.write (Just { n: A.length tape.boards, mode: tape.mode, target: tape.target, rule: ruleNow s }) app.match
+  Ref.write (Just (Rp.playback speed tape)) app.replay
+  ps <- for (A.mapWithIndex (\i b -> { i, b }) tape.boards) \x -> newPlayer app tape.cfg x.i x.b.seed x.b.human
+  Ref.write ps app.players
+  begin app ps
+
+-- | リプレイを閉じて、メニューの成績に戻る
+closeReplay :: App -> Effect Unit
+closeReplay app = do
+  Ref.write false app.running
+  Ref.write false app.paused
+  Ref.write Nothing app.replay
+  clearPlayers app
+  s <- Ref.read app.set
+  setSize app s.cols s.rows
+  F.clearShots app.attack
+  closeZoom app
+  resetCallouts
+  watchMode false
+  showOverlay app "menu" Tx.appName ""
+  layout app
+  el "statsBox" >>= D.scrollIntoView
+
+-- | 操作ボタンと、リプレイのボタンを入れ替える
+watchMode :: Boolean -> Effect Unit
+watchMode on = do
+  body <- D.body
+  D.toggleClass body "replay" on
+  el "pads" >>= flip D.setHidden on
+  el "replayBar" >>= flip D.setHidden (not on)
+
+-- | 再生／一時停止と速さのボタンの文字
+updateReplayBar :: App -> Effect Unit
+updateReplayBar app = do
+  paused <- Ref.read app.paused
+  Ref.read app.replay >>= traverse_ \x -> do
+    play <- el "repPlay"
+    D.setText play (if paused then Tx.replay.play else Tx.replay.pause)
+    D.setAttr play "aria-label" (if paused then Tx.replay.playLabel else Tx.replay.pauseLabel)
+    el "repSpeed" >>= flip D.setText (Tx.replay.speed x.speed)
+
+-- | リプレイの1フレーム：速さのぶんだけ、盤面を進める
+replayStep :: App -> Number -> Array Player -> Rp.Playback -> Effect Unit
+replayStep app dt ps x = do
+  for_ ps \p -> F.update p.fx dt
+  n <- ticks app dt
+  times (n * x.speed) do
+    Ref.modify_ (map \y -> y { tick = y.tick + 1 }) app.replay
+    for_ ps (replayBoard app)
+  Ref.read app.replay >>= traverse_ \y -> Ref.write (min y.tape.time (toNumber y.tick * stepMs)) app.playTime
+
+-- | 盤面を1回ぶん再生する：今の回数までに記録した操作をして、盤面を進める
+replayBoard :: App -> Player -> Effect Unit
+replayBoard app p = do
+  replayOps app p
+  r <- Ref.read p.rec
+  Ref.read app.replay >>= traverse_ \x -> for_ (A.index x.tape.boards p.i) \b ->
+    when (r.tick < b.end) (tickBoard app p)
+
+-- | 今の回数までに記録した操作を、順にする
+replayOps :: App -> Player -> Effect Unit
+replayOps app p = do
+  r <- Ref.read p.rec
+  Ref.read app.replay >>= traverse_ \x -> do
+    let k = fromMaybe 0 (A.index x.next p.i)
+    for_ (A.index x.entries p.i >>= flip A.index k) \entry -> when (entry.t <= r.tick) do
+      Ref.modify_ (map \y -> y { next = fromMaybe y.next (A.updateAt p.i (k + 1) y.next) }) app.replay
+      replayOp app p entry.op
+      replayOps app p
+
+-- | 記録した操作を1つする（遊んだときと同じ音と演出を出す）
+replayOp :: App -> Player -> Rp.Op -> Effect Unit
+replayOp app p op = do
+  g <- Ref.read p.game
+  for_ (Rp.run op g) \st -> do
+    runStep app p st
+    when p.human (opSound app p op g)
+  case op of
+    Rp.Receive n (Just from) -> do
+      ps <- Ref.read app.players
+      for_ (A.index ps from) \sender -> showShot app sender p n
+    Rp.Receive _ Nothing -> do
+      x <- Ref.read app.replay
+      unless (maybe true _.rushed x) do -- 最初の自動せり上がりで「おじゃまタイム！」
+        Ref.modify_ (map _ { rushed = true }) app.replay
+        Ref.read app.players >>= traverse_ \q -> F.say q.fx Tx.board.rush true textScale.rush false
+        sfx app "rush"
+    _ -> pure unit
+
+-- | 記録をすべて再生し終えたら、少し待って（演出が終わるまで）止める。そうでなければ true（次のフレームも動かす）
+replayNext :: App -> Number -> Array Player -> Effect Boolean
+replayNext app dt ps = Ref.read app.replay >>= case _ of
+  Nothing -> pure false
+  Just x -> do
+    done <- for ps \p -> do
+      g <- Ref.read p.game
+      r <- Ref.read p.rec
+      pure (g.over || maybe true (\b -> r.tick >= b.end) (A.index x.tape.boards p.i)
+        && fromMaybe 0 (A.index x.next p.i) >= maybe 0 A.length (A.index x.entries p.i))
+    if not (A.all identity done) then pure true
+    else if x.tail < replayTailMs then Ref.write (Just x { tail = x.tail + dt }) app.replay $> true
+    else do
+      left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+      when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
+      Ref.write x.tape.time app.playTime
+      Ref.write (Just x { ended = true }) app.replay
+      Ref.write true app.paused
+      draw app
+      updateReplayBar app
+      pure false
 
 -- ===== 起動 =====
 
@@ -471,6 +720,7 @@ main = do
   onClick "startBtn" (start app)
   Menu.bindLearn app
   Menu.bindStats app
+  bindReplay app
   bindPause app
   Menu.bindSound app
   bindHoldTap app
@@ -529,9 +779,13 @@ newApp = do
   lastTag <- Ref.new ""
   measuring <- Ref.new false
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
+  replay <- Ref.new Nothing
+  acc <- Ref.new 0.0
+  loopGen <- Ref.new 0
   pure
     { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, painted, zpainted, running, paused, last
-    , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis }
+    , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis
+    , replay, acc, loopGen }
 
 -- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める
 bindPause :: App -> Effect Unit

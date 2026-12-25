@@ -175,6 +175,16 @@ modes = [ endless, sprint, ultra ]
 recentMax :: Int
 recentMax = 10
 
+-- ===== 進み方とリプレイ =====
+
+-- | 盤面を1回進める時間(ms)。経った時間をこの長さに区切って進める（リプレイで同じように再現できるように）
+stepMs :: Number
+stepMs = 1000.0 / 60.0
+
+-- | リプレイの記録の版。ルール（Engine やこのファイルの表）を変えて、前の記録を同じように再現できなくなったら上げる
+replayVersion :: Int
+replayVersion = 1
+
 -- ===== おじゃまの調整 =====
 
 -- | おじゃまの項目。key：保存のキー、id：画面の部品の名前の頭、label：項目名、aria：スライダーの読み上げ名、

@@ -32,6 +32,7 @@ import Blk.Engine (Game, Size)
 import Blk.Engine as E
 import Blk.Settings (closestN, dataOf, el, fixed2, intOf, jsNum, onClick, px, targetOf, upTo)
 import Blk.Perf as Perf
+import Blk.Replay as Rp
 import Blk.Look as Look
 import Blk.Render as R
 import Blk.Sound as Snd
@@ -60,8 +61,8 @@ orientationDelay = 300
 
 -- ===== 状態 =====
 
--- | 1人ぶん：番号 i（0 が P1）・盤面の状態・人か・演出・CPU の操作（人なら Nothing）・順位（決まるまで Nothing）
-type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int) }
+-- | 1人ぶん：番号 i（0 が P1）・盤面の状態・人か・演出・CPU の操作（人と、リプレイでは Nothing）・順位（決まるまで Nothing）・リプレイ用の記録
+type Player = { i :: Int, game :: Ref Game, human :: Boolean, fx :: Fx, ai :: Ref (Maybe Ctl), rank :: Ref (Maybe Int), rec :: Ref Rp.Rec }
 
 -- | 盤面ごとのキャンバス。cv・ctx：盤面、side・sctx：HOLD・NEXT の帯、cell：盤面の1マスの大きさ(px)、u：帯の寸法の単位(px)、
 -- | layer：盤面の止まっている部分の作り置き（R.drawBoard が使う）
@@ -105,6 +106,9 @@ type App =
   , lastTag :: Ref String -- 前に測った P1 の名前欄の幅×高さ（変わったときだけ配置し直す）
   -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
   , measuring :: Ref Boolean
+  , replay :: Ref (Maybe Rp.Playback) -- リプレイを見ているときの状態
+  , acc :: Ref Number -- 経った時間のうち、まだ盤面を進めていないぶん(ms)（stepMs ごとに進める）
+  , loopGen :: Ref Int -- 毎フレームの処理の世代（動かし直すたびに増やして、古いくり返しを止める）
   -- | 窓の高さ（winH）と、見えている範囲の上の位置・高さ（アプリ内表示の調整用。applyAppHeight が読む）
   , vis :: Ref { winH :: Number, top :: Number, h :: Number }
   }
@@ -117,7 +121,9 @@ aiCfg app i = Ref.read app.ais <#> \a -> fromMaybe (AC.makeConfig AC.defaultPres
 
 -- | i 番目の CPU の強さの名前（プリセット名か「カスタム」）
 aiLabel :: App -> Int -> Effect String
-aiLabel app i = AC.presetName <$> aiCfg app i
+aiLabel app i = Ref.read app.replay >>= case _ of
+  Just pb -> pure (maybe "" _.label (A.index pb.tape.boards i)) -- リプレイは、そのときの強さの名前
+  Nothing -> AC.presetName <$> aiCfg app i
 
 -- | i 番目の枠が人か（P1 だけ人にできる）
 isHumanSlot :: Settings -> Int -> Boolean
@@ -184,11 +190,12 @@ applySkin5 app = do
 sfx :: App -> String -> Effect Unit
 sfx app name = Snd.play app.sound name false 0
 
--- | 振動（設定でオンのときだけ）
+-- | 振動（設定でオンのときだけ。リプレイでは震えない）
 vibrate :: App -> Array Int -> Effect Unit
 vibrate app p = do
   o <- Ref.read app.fxo
-  when o.vibe (D.vibrate p)
+  watching <- isJust <$> Ref.read app.replay
+  when (o.vibe && not watching) (D.vibrate p)
 
 -- | 音を鳴らす相手：人が操作する盤面。全員 AI のときは拡大中の盤面（なければ P1）
 heard :: App -> Player -> Effect Boolean
@@ -350,7 +357,9 @@ layout app = do
   D.toggleClass bodyEl "multi" (n > 1)
   vm <- viewMode app
   subEl <- el "subtitle"
-  D.setText subEl (if not human then Tx.board.watchHint else if n > 1 then Tx.common.versus n else S.modeLabel vm.mode vm.target)
+  watching <- isJust <$> Ref.read app.replay
+  let modeName = if n > 1 then Tx.common.versus n else S.modeLabel vm.mode vm.target
+  D.setText subEl (if watching then Tx.replay.title <> Tx.common.dot <> modeName else if not human then Tx.board.watchHint else modeName)
   arena <- el "arena"
   w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
   h <- (_ - arenaPad.h) <$> D.clientHeight arena

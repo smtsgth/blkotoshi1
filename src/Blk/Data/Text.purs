@@ -141,6 +141,7 @@ type Stats =
   , playCount :: String, playTime :: String, clearedLines :: String
   , clearsOf :: Int -> Int -> String, playsOf :: Int -> String, mostLines :: String -> String
   , winRate :: Int -> String, beforeByCount :: String
+  , replayMark :: String, replayLabel :: String, replayHint :: String, replayBusy :: String, replayGone :: String
   }
 
 stats :: Stats
@@ -159,7 +160,18 @@ stats =
   , mostLines: \n -> "・最多 " <> n <> "ライン"
   , winRate: \rate -> "（勝率" <> show rate <> "%）"
   , beforeByCount: "人数別になる前" -- 人数ごとに分ける前の古い対戦の記録
+  , replayMark: "▶", replayLabel: "リプレイを見る"
+  , replayHint: "▶ でリプレイを見られます（これから遊ぶゲームに付きます）。"
+  , replayBusy: "対戦中は、リプレイを見られません。"
+  , replayGone: "このリプレイは再生できません。"
   }
+
+-- ===== リプレイの画面 =====
+
+type Replay = { title :: String, play :: String, pause :: String, playLabel :: String, pauseLabel :: String, speed :: Int -> String }
+
+replay :: Replay
+replay = { title: "リプレイ", play: "▶", pause: "Ⅱ", playLabel: "再生", pauseLabel: "一時停止", speed: \n -> "×" <> show n }
 
 -- ===== 学習の画面 =====
 

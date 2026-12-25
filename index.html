@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my2xs2gw">
+<link rel="stylesheet" href="css/style.css?v=my2y1ezs">
 </head>
 <body>
 <div class="app">
@@ -53,6 +53,13 @@
     <button data-act="drop" aria-label="一気に落とす">⤓</button>
     <button data-act="right" aria-label="右">▶</button>
     <button data-act="rotate" class="rot" aria-label="右回り">↻</button>
+  </nav>
+  <!-- リプレイを見ているときは、操作ボタンの代わりにこれを出す -->
+  <nav class="pads replaybar" id="replayBar" aria-label="リプレイの操作" hidden>
+    <button type="button" id="repPlay" class="rot" aria-label="一時停止">Ⅱ</button>
+    <button type="button" id="repSpeed" aria-label="速さ">×1</button>
+    <button type="button" id="repRestart">最初から</button>
+    <button type="button" id="repClose">閉じる</button>
   </nav>
 </div>
 
@@ -181,6 +188,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my2xs2gw"></script>
+<script type="module" src="dist/app.js?v=my2y1ezs"></script>
 </body>
 </html>

@@ -39,7 +39,7 @@ button:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 .title { margin: 0; padding: 0 4px; font-size: 24px; font-weight: 800; line-height: 1.1; display: flex; flex-direction: column; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title small { font-size: 13px; font-weight: 500; color: var(--dim); margin-top: 2px; }
 .title small:empty { display: none; }
-body.watch .pads { display: none; }
+body.watch .pads:not(.replaybar), .pads[hidden], body.replay .helpbar { display: none; }
 .icon { background: var(--panel); border-radius: 14px; font-size: 18px; font-weight: 800; min-height: 48px; }
 
 /* 盤面エリア（サイズは Screen.purs の layout が計算） */
@@ -128,6 +128,8 @@ body:not(.watch) .pane { cursor: default; }
 }
 .pads .rot { background: var(--acc); color: #fff; }
 .pads.off { opacity: .35; pointer-events: none; }
+.pads.replaybar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pads.replaybar button { font-size: 16px; font-weight: 800; white-space: nowrap; } /* 文字が折れると、操作ボタンより高くなって盤面が縮む */
 .pads button:active, .pads button.hold { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0,0,0,.14); }
 
 /* メニュー・一時停止・結果 */
@@ -309,13 +311,16 @@ body.wide .pane.mini .tag { width: 96px; }
 .stats h3:first-child { margin-top: 4px; }
 .stats .srow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-variant-numeric: tabular-nums; }
 .stats .srow > span { color: var(--dim); white-space: nowrap; }
-.stats .srow b { font-weight: 800; text-align: right; }
+.stats .srow b { font-weight: 800; text-align: right; margin-left: auto; }
+.stats .replayBtn { flex: none; align-self: center; border: 0; border-radius: 10px; padding: 4px 10px; background: var(--btn); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.stats .replayBtn:active { transform: translateY(1px); }
+.stats .replayBtn:disabled { opacity: .4; }
 .stats .srow small { font-size: 13px; color: var(--dim); font-weight: 500; }
 .stats .srow.hot { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
 .stats .srow.hot b { color: var(--acc); }
 .stats .hint.sr { text-align: right; margin: -2px 4px 2px; font-size: 13px; }
 .stats .recent { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
+.stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
 .stats .recent .dt { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
 .stats .recent small { display: block; font-size: 12px; color: var(--dim); }
 .statsBox summary { font-size: 16px; }

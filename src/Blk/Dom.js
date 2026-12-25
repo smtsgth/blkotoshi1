@@ -104,6 +104,10 @@ export const fontsReady = f => () => { document.fonts && document.fonts.ready.th
 // ===== 端末への保存（blk- で始まるキー。使えない環境でも動くように） =====
 export const storeGetImpl = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても続行 */ } };
+export const storeTry = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+export const storeRemove = k => () => { try { localStorage.removeItem('blk-' + k); } catch (e) { /* 消せなくても続行 */ } };
+export const storeKeys = prefix => () => { try { return Object.keys(localStorage).filter(k => k.startsWith('blk-' + prefix)).map(k => k.slice(4)); } catch (e) { return []; } };
+export const scrollIntoView = el => () => { el.scrollIntoView({ block: 'start' }); };
 
 // ===== そのほか =====
 // 無いかもしれない要素（無ければ null）

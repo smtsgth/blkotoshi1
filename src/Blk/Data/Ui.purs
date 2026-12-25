@@ -93,6 +93,14 @@ holdRepeat = { delay: 170, every: 55 }
 swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
 swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 
+-- | リプレイの再生の速さ(倍)。押すたびに次の値になる
+replaySpeeds :: Array Int
+replaySpeeds = [ 1, 2, 4 ]
+
+-- | 再生が最後まで来てから、演出が終わるのを待つ時間(ms)
+replayTailMs :: Number
+replayTailMs = 1500.0
+
 -- | 一時停止のキー
 pauseKeys :: Array String
 pauseKeys = [ "p", "P", "Escape" ]

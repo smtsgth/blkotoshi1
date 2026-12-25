@@ -24,6 +24,7 @@ module Blk.Stats
   , soloBest
   , recordSolo
   , recordVs
+  , replays
   , summary
   , html
   ) where
@@ -43,6 +44,7 @@ import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Number ((%))
 import Data.Number.Format (fixed, toStringWith)
 import Data.String as S
+import Data.String.CodeUnits as CU
 import Foreign.Object as O
 
 -- | id の一人用モード（知らない id ならエンドレス）
@@ -119,8 +121,8 @@ ruleName r = Tx.stats.ruleName r.cols r.rows (pieceSetName r.pieces)
 -- ===== 記録の形 =====
 
 -- | 一人用の記録（モード・目標・ルールごと）。best：エンドレス・時間制限は得点、ライン消しはタイム(ms)、plays：遊んだ数、
--- | done：ライン消しで消しきった数、at：best を出した時刻、lines：エンドレスの最多ライン
-type Solo = { best :: Nullable Number, plays :: Int, done :: Int, at :: Nullable Number, lines :: Nullable Int }
+-- | done：ライン消しで消しきった数、at：best を出した時刻、lines：エンドレスの最多ライン、replay：best のゲームのリプレイの名前
+type Solo = { best :: Nullable Number, plays :: Int, done :: Int, at :: Nullable Number, lines :: Nullable Int, replay :: Nullable String }
 
 -- | 対戦の成績（人数ごと）。games：遊んだ数、win：1人で1位になった数（引き分けは入れない）、ranks：順位ごとの回数（添字＝順位-1）
 type Vs = { games :: Int, win :: Int, ranks :: Array Int }
@@ -128,8 +130,8 @@ type Vs = { games :: Int, win :: Int, ranks :: Array Int }
 -- | 全体の合計：ゲーム数・プレイ時間・消したライン・置いたブロック・4行消し・5行消しの回数・最大の連続
 type Total = { games :: Int, time :: Number, lines :: Int, placed :: Int, quads :: Int, pentas :: Int, maxCombo :: Int }
 
--- | 最近の記録の1行（t：時刻、text：表示する文、rule：そのときのルールの名前）
-type Recent = { t :: Number, text :: String, rule :: String }
+-- | 最近の記録の1行（t：時刻、text：表示する文、rule：そのときのルールの名前、replay：リプレイの名前）
+type Recent = { t :: Number, text :: String, rule :: String, replay :: Nullable String }
 
 -- | legacy：人数別に分ける前の対戦の勝敗
 type Data = { solo :: O.Object Solo, vs :: O.Object Vs, total :: Total, recent :: Array Recent, legacy :: { win :: Int, games :: Int } }
@@ -176,19 +178,23 @@ load raw old = case raw >>= D.asObject of
   -- 保存してあった値は型を確かめて読む。合わない項目は初期値にする（壊れた保存値で止まらないように）
   numAt j k = D.field j k >>= D.asNumber
   intAt j k = fromMaybe 0 (floor <$> numAt j k)
-  fixSolo j = { best: toNullable (numAt j "best"), plays: intAt j "plays", done: intAt j "done", at: toNullable (numAt j "at"), lines: toNullable (floor <$> numAt j "lines") }
+  fixSolo j = { best: toNullable (numAt j "best"), plays: intAt j "plays", done: intAt j "done", at: toNullable (numAt j "at"), lines: toNullable (floor <$> numAt j "lines"), replay: replayAt j }
   fixVs j =
     let
       rs = A.mapMaybe (map floor <<< D.asNumber) (fromMaybe [] (D.field j "ranks" >>= D.asArray))
     in
       { games: intAt j "games", win: intAt j "win", ranks: rs <> A.replicate (maxPlayers - A.length rs) 0 }
+  -- リプレイの名前は数字だけ（画面の HTML に入れるため）
+  replayAt j = toNullable do
+    name <- D.field j "replay" >>= D.asString
+    if name /= "" && A.all (\c -> c >= '0' && c <= '9') (CU.toCharArray name) then Just name else Nothing
   fixRecent j = case D.field j "text" >>= D.asString of
-    Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString) }
+    Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString), replay: replayAt j }
     Nothing -> Nothing
 
 -- | まだ遊んでいない、一人用の記録
 solo0 :: Solo
-solo0 = { best: toNullable Nothing, plays: 0, done: 0, at: toNullable Nothing, lines: toNullable Nothing }
+solo0 = { best: toNullable Nothing, plays: 0, done: 0, at: toNullable Nothing, lines: toNullable Nothing, replay: toNullable Nothing }
 
 -- | まだ遊んでいない、対戦の記録
 vs0 :: Vs
@@ -209,8 +215,8 @@ addTotal g ms t = t
   }
 
 -- | 「最近の結果」の先頭に1件足す（recentMax 件まで）
-addRecent :: Number -> String -> String -> Array Recent -> Array Recent
-addRecent now text rule xs = A.take recentMax (A.cons { t: now, text, rule } xs)
+addRecent :: Number -> String -> String -> Maybe String -> Array Recent -> Array Recent
+addRecent now text rule replay xs = A.take recentMax (A.cons { t: now, text, rule, replay: toNullable replay } xs)
 
 -- | 一人用の記録の鍵（モード・目標・ルールの組。ルールが違うと別の記録にする）
 soloKey :: String -> Int -> Rule -> String
@@ -226,10 +232,10 @@ soloBest d mode target rule = O.lookup (soloKey mode target rule) d.solo
 -- | 返す値：新しい成績・ベストを更新したか・そのモードの記録
 recordSolo
   :: Number
-  -> { mode :: String, target :: Int, rule :: Rule, game :: GameInfo, ms :: Number, done :: Boolean }
+  -> { mode :: String, target :: Int, rule :: Rule, game :: GameInfo, ms :: Number, done :: Boolean, replay :: Maybe String }
   -> Data
   -> { data :: Data, isNew :: Boolean, rec :: Solo }
-recordSolo now { mode, target, rule, game, ms, done } d =
+recordSolo now { mode, target, rule, game, ms, done, replay } d =
   let
     key = soloKey mode target rule
     old = fromMaybe solo0 (O.lookup key d.solo)
@@ -244,9 +250,9 @@ recordSolo now { mode, target, rule, game, ms, done } d =
           let
             r = r1 { done = r1.done + 1 }
           in
-            if sprintNew then { rec: r { best = toNullable (Just (toNumber (round ms))), at = toNullable (Just now) }, isNew: true } else { rec: r, isNew: false }
+            if sprintNew then { rec: r { best = toNullable (Just (toNumber (round ms))), at = toNullable (Just now), replay = toNullable replay }, isNew: true } else { rec: r, isNew: false }
         else { rec: r1, isNew: false }
-      else if scoreNew then { rec: r1 { best = toNullable (Just (toNumber game.score)), at = toNullable (Just now) }, isNew: true }
+      else if scoreNew then { rec: r1 { best = toNullable (Just (toNumber game.score)), at = toNullable (Just now), replay = toNullable replay }, isNew: true }
       else { rec: r1, isNew: false }
     rec =
       if mode == "endless" then r2 { lines = toNullable (Just (max (or 0 r2.lines) game.lines)) }
@@ -260,15 +266,15 @@ recordSolo now { mode, target, rule, game, ms, done } d =
     { data: d
         { solo = O.insert key rec d.solo
         , total = addTotal game ms d.total
-        , recent = addRecent now text (ruleName rule) d.recent
+        , recent = addRecent now text (ruleName rule) replay d.recent
         }
     , isNew
     , rec
     }
 
 -- | 対戦の結果を記録する（人数ごと）
-recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule } -> Data -> Data
-recordVs now { n, rank, tie, game, ms, rule } d =
+recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule, replay :: Maybe String } -> Data -> Data
+recordVs now { n, rank, tie, game, ms, rule, replay } d =
   let
     key = show n
     v = fromMaybe vs0 (O.lookup key d.vs)
@@ -283,8 +289,12 @@ recordVs now { n, rank, tie, game, ms, rule } d =
     d
       { vs = O.insert key v' d.vs
       , total = addTotal game ms d.total
-      , recent = addRecent now text (ruleName rule) d.recent
+      , recent = addRecent now text (ruleName rule) replay d.recent
       }
+
+-- | 成績から使っているリプレイの名前（これ以外は消してよい）
+replays :: Data -> Array String
+replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (toMaybe <<< _.replay) d.recent
 
 -- ===== 表示 =====
 
@@ -302,10 +312,12 @@ summary d { count, mode, target, rule }
           Nothing -> label <> " " <> Tx.stats.noRecord
           Just b -> label <> " " <> Tx.common.best <> " " <> (if mode == "sprint" then fmtTime b 2 else Tx.common.points (numN b))
 
--- | 「成績」の中身（数字と決まった文字だけ。入力された文字は入らない）
-html :: Data -> Rule -> String
-html d rule =
-  h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
+-- | 「成績」の中身（数字と決まった文字だけ。入力された文字は入らない）。
+-- | canReplay：リプレイを見られるとき（対戦中でない）。▶ のボタンの data-replay を Blk.Main が読む
+html :: Data -> Rule -> Boolean -> String
+html d rule canReplay =
+  "<p class=\"hint\" id=\"replayMsg\">" <> (if canReplay then Tx.stats.replayHint else Tx.stats.replayBusy) <> "</p>"
+    <> h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
     <> foldMap soloRows modes
     <> h3 Tx.stats.vs
     <> vsPart
@@ -322,7 +334,12 @@ html d rule =
   where
   t = d.total
   h3 text = "<h3>" <> text <> "</h3>"
-  row a b = "<div class=\"srow\"><span>" <> a <> "</span><b>" <> b <> "</b></div>"
+  row a b = rowWith "" a b
+  rowWith button a b = "<div class=\"srow\"><span>" <> a <> "</span><b>" <> b <> "</b>" <> button <> "</div>"
+  replayButton name = case toMaybe name of
+    Just n -> "<button type=\"button\" class=\"replayBtn\" data-replay=\"" <> n <> "\" aria-label=\"" <> Tx.stats.replayLabel <> "\""
+      <> (if canReplay then "" else " disabled") <> ">" <> Tx.stats.replayMark <> "</button>"
+    Nothing -> ""
   small s = "<small>" <> s <> "</small>"
   soloRows m = foldMap (soloRow m.id) (if A.null m.targets then [ 0 ] else m.targets)
   soloRow mode target =
@@ -338,7 +355,7 @@ html d rule =
         Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)
         _ -> Tx.common.dash
     in
-      row (modeLabel mode target) v
+      rowWith (maybe "" (\r -> replayButton r.replay) rec) (modeLabel mode target) v
   vsRows = A.mapMaybe vsRow (A.range 2 maxPlayers)
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
@@ -354,5 +371,5 @@ html d rule =
       if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
   recentPart =
     if A.null d.recent then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
-    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span></li>") d.recent <> "</ol>"
+    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span>" <> replayButton r.replay <> "</li>") d.recent <> "</ol>"
 
