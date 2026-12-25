@@ -1,5 +1,5 @@
 -- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、設定の初期値。
--- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Input・Blk.Learn など）
+-- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Main・Blk.Learn など）
 module Blk.Data.Ui where
 
 import Blk.Data.Game (comboRule, defaultSize, delayRule, rushEveryRule, rushStartRule, sprint, ultra)

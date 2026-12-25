@@ -2,7 +2,7 @@
 -- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
 -- | 1〜4人が同じ重みで順番に打ち、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
 -- | 1人のときは、ただ積み上げる練習になる。重みは配列のままその場で書き換える
--- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Train.js）
+-- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Dom.js）
 module Blk.Train
   ( module Blk.Data.AI -- 学習の条件（Config・defaultConfig）など
   , GameStat
@@ -31,6 +31,7 @@ import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
+import Blk.Dom as D
 
 -- ===== 自己対戦の状態 =====
 
@@ -245,10 +246,6 @@ survival c0 w games every lines = do
 -- | periodic：学習中に腕前を測るか（並列のうち1つだけ）、k：並列の数（ためしの割合を下げる速さをそろえる）
 type Cmd = { cmd :: String, w :: Weights, cfg :: Config, periodic :: Boolean, k :: Int }
 
-foreign import onCommand :: (Cmd -> Effect Unit) -> Effect Unit
-foreign import postToPage :: forall a. a -> Effect Unit
-foreign import later :: Effect Unit -> Effect Unit
-foreign import now :: Effect Number
 
 -- | 学習ワーカーの状態。avg○○・wins1：1ゲームごとの値をならした平均（emaRate）、lastPost・lastBench：前に知らせた・測った時刻、
 -- | gen：start のたびに増える番号（止めてすぐ始めたとき、前の続きを捨てるため）
@@ -279,9 +276,9 @@ workerMain = do
   st <- Ref.new
     { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
-  onCommand \m -> case m.cmd of
+  D.onCommand \m -> case m.cmd of
     "start" -> do
-      t <- now
+      t <- D.perfNow
       Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       postBench s.cfg s.w
@@ -289,7 +286,7 @@ workerMain = do
     "stop" -> do
       Ref.modify_ (_ { running = false }) st
       s <- Ref.read st
-      postToPage { type: "stopped", w: s.w, games: s.games, moves: s.moves }
+      D.postToPage { type: "stopped", w: s.w, games: s.games, moves: s.moves }
     "setw" -> Ref.modify_ (_ { w = m.w }) st -- 平均した重みに置き換える
     "bench" -> do
       -- 動いていないときに、渡された重みの腕前だけ測る
@@ -300,25 +297,25 @@ workerMain = do
 postBench :: Config -> Weights -> Effect Unit
 postBench cfg w = do
   b <- benchmark cfg w benchGames
-  postToPage { type: "bench", w, avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
+  D.postToPage { type: "bench", w, avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
 
 -- | 少し遊んで、知らせて、また続ける（止められたら終わり。世代 gen が変わったら古い続きは捨てる）
 trainLoop :: Ref.Ref St -> Int -> Effect Unit
 trainLoop st gen = do
   s0 <- Ref.read st
   when (s0.running && s0.gen == gen) do
-    t0 <- now
+    t0 <- D.perfNow
     go t0
     s <- Ref.read st
-    t <- now
+    t <- D.perfNow
     when (t - s.lastPost >= progressEvery) do
       Ref.modify_ (_ { lastPost = t }) st
-      postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
-    t2 <- now
+      D.postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
+    t2 <- D.perfNow
     when (s.periodic && t2 - s.lastBench >= benchEvery) do
       Ref.modify_ (_ { lastBench = t2 }) st
       postBench s.cfg s.w
-    later (trainLoop st gen)
+    D.later (trainLoop st gen)
   where
   go t0 = do
     s <- Ref.read st
@@ -334,5 +331,5 @@ trainLoop st gen = do
           }
       )
       st
-    t <- now
+    t <- D.perfNow
     when (t - t0 < sliceMs) (go t0)

@@ -22,14 +22,14 @@ import Data.Tuple (Tuple(..))
 import Data.Int (fromString, round, toNumber)
 import Data.String as Str
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.Nullable (Nullable, toMaybe)
+import Data.Nullable (toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Dom (fmtDate)
 import Blk.Dom as D
 import Blk.Net as N
-import Blk.Net (Bytes, fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
+import Blk.Net (fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Data.AI (learnConfig)
@@ -38,17 +38,6 @@ import Blk.Data.Ui (defaultFmt, formats, maxWorkers, slotMax, slotNameMax)
 import Blk.Settings (attr, button, disabledIf, pressed)
 import Blk.Train as T
 
-foreign import data Worker :: Type
-foreign import newWorkerImpl :: Effect (Nullable Worker)
-foreign import postMsg :: forall a. Worker -> a -> Effect Unit
-foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
-foreign import terminate :: Worker -> Effect Unit
-foreign import setWake :: Boolean -> Effect Unit
-foreign import cores :: Effect Int
-foreign import downloadText :: String -> String -> Effect Unit
-foreign import downloadBytes :: String -> Bytes -> Effect Unit
-foreign import copyText :: String -> Effect Boolean
-foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
 
 -- | 使える処理の数が分からないときの数
 fallbackCores :: Int
@@ -116,7 +105,7 @@ type Bench = { w :: Array Number, avgLines :: Number, avgMoves :: Number, surviv
 
 -- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
 type St =
-  { workers :: Array Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜maxPlayers）
+  { workers :: Array D.Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜maxPlayers）
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
@@ -425,9 +414,9 @@ fileName t ext = filePrefix <> fileStamp t <> ext
 -- | 重みをファイルに書き出す（fmt は formats の id）
 writeFile :: String -> Number -> String -> Array Number -> Effect Unit
 writeFile fmt t name w
-  | fmt == "base64" = downloadText (fileName t extensions.base64) (toBase64 (toSafetensors name w))
-  | fmt == "safetensors" = downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
-  | otherwise = downloadText (fileName t extensions.json) (toFile name w)
+  | fmt == "base64" = D.downloadText (fileName t extensions.base64) (toBase64 (toSafetensors name w))
+  | fmt == "safetensors" = D.downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
+  | otherwise = D.downloadText (fileName t extensions.json) (toFile name w)
 
 -- | 保存枠の一覧を端末（localStorage の blk-netslots）に保存する
 saveSlots :: Array Slot -> Effect Unit
@@ -441,19 +430,19 @@ configOf players ts =
     , players = players, delay = max 0 (round (ts.delayMs / learnConfig.moveMs)), eps = learnConfig.eps }
 
 -- | ワーカーを用意する（なければ作る。並列の数は選んだ数、「自動」なら使える処理の数 − 1 で 1〜maxWorkers）。作れない環境では空
-poolOf :: Effect (Array Worker)
+poolOf :: Effect (Array D.Worker)
 poolOf = do
   s <- Ref.read st
-  found <- cores
+  found <- D.cores
   let
     c = if found > 0 then found else fallbackCores
     n = if s.par > 0 then s.par else max 1 (min maxWorkers (c - 1))
   if A.length s.workers == n then pure s.workers
   else do
     -- 数が変わったときは作り直す（動いていないときだけ呼ばれる）
-    for_ s.workers terminate
-    ws <- A.catMaybes <$> traverse (const (toMaybe <$> newWorkerImpl)) (A.range 1 n)
-    for_ (A.mapWithIndex Tuple ws) \(Tuple i w) -> onMsg w (onWorker i)
+    for_ s.workers D.terminate
+    ws <- A.catMaybes <$> traverse (const (toMaybe <$> D.newTrainWorker)) (A.range 1 n)
+    for_ (A.mapWithIndex Tuple ws) \(Tuple i w) -> D.onMsg w (onWorker i)
     Ref.modify_ (_ { workers = ws }) st
     pure ws
 
@@ -505,7 +494,7 @@ gather i m = do
         avg = averageW ms
         games = sum (map _.games ms)
     putWeights avg
-    for_ s0.workers \w -> postMsg w { cmd: "setw", w: avg }
+    for_ s0.workers \w -> D.postMsg w { cmd: "setw", w: avg }
     now <- D.perfNow
     Ref.modify_ (_ { reports = A.replicate n Nothing, games = games, moves = sum (map _.moves ms), avgMoves = mean _.avgMoves ms, avgLines = mean _.avgLines ms, win1 = mean _.win1 ms, total = s0.total + (games - s0.games) }) st
     -- autoSaveMs ごとに保存（ページを閉じても続きから）
@@ -522,7 +511,7 @@ finish ms = do
   let games = sum (map _.games ms)
   Ref.modify_ (\s -> s { running = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = Tx.learn.trained games }) st
   restoreOnline
-  setWake false
+  D.setWake false
   save
   Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
   render
@@ -549,7 +538,7 @@ action a ts = do
       let on = v == "on"
       Ref.modify_ (_ { awake = on }) st
       D.storeSet "learnawake" on
-      when s.running (setWake on)
+      when s.running (D.setWake on)
     "slot-save" -> saveCurrent s
     "export:cur" -> do
       cur <- N.current
@@ -580,7 +569,7 @@ action a ts = do
     _ | Just n <- idxOf "players:" a -> unless s.running do
       setPlayers (if n >= 1 && n <= maxPlayers then n else T.defaultConfig.players)
     "start" -> unless s.running (startTraining s ts)
-    "stop" -> when s.running (for_ s.workers \w -> postMsg w { cmd: "stop" })
+    "stop" -> when s.running (for_ s.workers \w -> D.postMsg w { cmd: "stop" })
     "bench" -> unless s.running (runBench s ts)
     "initial" -> unless s.running do
       ok <- N.replace initial
@@ -620,7 +609,7 @@ copyWeights :: Effect Unit
 copyWeights = do
   cur <- N.current
   let text = toBase64 (toSafetensors Tx.learn.current cur)
-  ok <- copyText text
+  ok <- D.copyText text
   Ref.modify_ (_ { b64 = text, msg = if ok then Tx.learn.copied (Str.length text) else Tx.learn.copyFailed }) st
 
 -- | できなかったことを、画面の上と、押したボタンの欄（at）に出す
@@ -643,7 +632,7 @@ importFile = do
   s <- Ref.read st
   -- 入れる枠がないときは、ファイルを選ぶ前に知らせる
   if isNothing (overwriting s) && isFull s then cannot errFile (Tx.learn.full slotMax)
-  else pickBytes \fname bytes -> do
+  else D.pickBytes \fname bytes -> do
     case fromBytes bytes of
       Just r -> void (putSlot { at: errFile, name: if Str.trim r.name /= "" then r.name else stripExt fname, keepName: false, w: r.w, done: Tx.learn.loaded })
       Nothing -> cannot errFile Tx.learn.badFile
@@ -690,9 +679,9 @@ startTraining s ts = do
           }
       )
       st
-    setWake s.awake
+    D.setWake s.awake
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-      postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
+      D.postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
 
 -- | 学習の結果を書き戻す枠（Nothing：今の重み）。「結果の保存先」の選び方で決まる
 outOf :: St -> Maybe Int
@@ -707,5 +696,5 @@ runBench s ts = do
   ws <- poolOf
   for_ (A.head ws) \w -> do
     cur <- targetWeights s
-    postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
+    D.postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
     Ref.modify_ (_ { msg = Tx.learn.measuring }) st

@@ -1,5 +1,6 @@
-// ブラウザを使うための薄い橋渡し（ページ・イベント・タイマー・保存・キャンバス）。
-// 何をするかは PureScript で決め、ここはブラウザの呼び出しだけ
+// ブラウザを使うための薄い橋渡し（ページ・イベント・タイマー・保存・キャンバス・ワーカー・ファイルなど）。
+// 何をするかは PureScript で決め、ここはブラウザの呼び出しだけ。
+// ワーカーと tools/ の Node からも読むので、読み込んだだけでは document などに触らない
 
 // ===== ページ =====
 export const byId = id => () => document.getElementById(id);
@@ -206,4 +207,102 @@ export const toBitmapImpl = (img, k) => { if (window.createImageBitmap) createIm
 export const fmtDate = t => {
   const d = new Date(t), p = n => String(n).padStart(2, '0');
   return `${d.getMonth() + 1}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+// ===== ワーカー（画面側）。作れない環境では null =====
+export const newAiWorker = () => {
+  try {
+    return new Worker(new URL('./aiworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
+  } catch (e) {
+    return null;
+  }
+};
+export const newTrainWorker = () => {
+  try {
+    return new Worker(new URL('./trainworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
+  } catch (e) {
+    return null;
+  }
+};
+export const postAsk = w => id => req => () => { w.postMessage({ id, req }); };
+export const onAnswer = w => f => onErr => () => {
+  w.onmessage = e => f(e.data.id)(e.data.res)();
+  w.onerror = () => onErr();
+};
+export const terminate = w => () => { w.terminate(); };
+export const postMsg = w => m => () => { w.postMessage(m); };
+export const onMsg = w => f => () => { w.onmessage = e => f(e.data)(); };
+
+// ===== ワーカー（中の側） =====
+// AI のワーカー：問い合わせを受け取り、答えを返す
+export const onAsk = f => () => { self.onmessage = e => f(e.data.id)(e.data.req)(); };
+export const answer = id => res => () => { self.postMessage({ id, res }); };
+// 学習のワーカー：命令を受け取り、知らせを送り、少しあとにもう一度呼ぶ
+export const onCommand = f => () => { self.onmessage = e => f(e.data)(); };
+export const postToPage = m => () => { self.postMessage(m); };
+// setTimeout はタブが裏に回ると、1秒に1回ほどにまで間引かれる。MessageChannel なら間引かれず、裏でも学習が進む
+// （このファイルは Node の道具からも読まれるので、MessageChannel は使うときに作る）
+let ch = null, next = null;
+export const later = f => () => {
+  if (!ch) {
+    ch = new MessageChannel();
+    ch.port1.onmessage = () => { const g = next; next = null; if (g) g(); };
+  }
+  next = f;
+  ch.port2.postMessage(0);
+};
+
+// ===== 画面の点灯・ファイル・クリップボード =====
+// 画面を消さない（Screen Wake Lock）。使えない環境では何もしない。画面が裏に回ると自動で外れるので、戻ったら取り直す
+let wakeWanted = false;
+let wakeLock = null;
+const wakeTake = () => {
+  if (!wakeWanted || wakeLock || !navigator.wakeLock) return;
+  navigator.wakeLock.request('screen').then(l => {
+    wakeLock = l;
+    l.addEventListener('release', () => { wakeLock = null; });
+    if (!wakeWanted) { l.release(); }
+  }).catch(() => {});
+};
+// 読み込んだだけでは document に触らない（このファイルは Node の道具からも読まれるため）
+let wakeBound = false;
+export const setWake = on => () => {
+  if (!wakeBound) {
+    wakeBound = true;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeTake(); });
+  }
+  wakeWanted = on;
+  if (on) wakeTake(); else if (wakeLock) { wakeLock.release(); }
+};
+// 使える処理の数（分からなければ 0）
+export const cores = () => navigator.hardwareConcurrency || 0;
+// ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを待ってから、作った URL を片づける
+const revokeMs = 1000;
+const download = (name, data, type) => {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), revokeMs);
+};
+export const downloadText = name => text => () => { download(name, text, 'application/json'); };
+// バイト列をファイルに書き出す
+export const downloadBytes = name => bytes => () => { download(name, bytes, 'application/octet-stream'); };
+// ファイルを選んで、名前と中身（バイト列）を渡す
+export const pickBytes = cb => () => {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json,.safetensors,application/json';
+  input.onchange = () => {
+    const f = input.files && input.files[0];
+    if (f) f.arrayBuffer().then(b => cb(f.name)(new Uint8Array(b))());
+  };
+  input.click();
+};
+// 文字をクリップボードにコピーする（使えなければ false）
+export const copyText = text => () => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(() => {}); return true; }
+    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy'); t.remove(); return ok;
+  } catch (e) { return false; }
 };

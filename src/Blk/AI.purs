@@ -29,6 +29,7 @@ import Effect.Random (random)
 import Blk.Data.AI (goalWeights, soon)
 import Blk.Engine (attackTable, pentaLines, tetrisLines)
 import Blk.Net as N
+import Blk.Dom as D
 import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv, placements, sumFrom, topFrom, wellFrom)
 
 -- | 考えるときの設定（AI の調整画面の値と、そのときの状況）
@@ -224,9 +225,7 @@ decide req = do
 
 -- ===== ワーカーの入口 =====
 
-foreign import onAsk :: (Int -> Request -> Effect Unit) -> Effect Unit
-foreign import answer :: Int -> Result -> Effect Unit
 
 -- | ワーカーの入口：問い合わせ（盤面）を受けて AI に考えさせ、答えを返す
 workerMain :: Effect Unit
-workerMain = onAsk \id req -> decide req >>= answer id
+workerMain = D.onAsk \id req -> decide req >>= D.answer id

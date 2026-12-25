@@ -26,7 +26,6 @@ module Blk.Net
   , copyOf
   , updates
   , learnOn
-  , Bytes
   , fileFormat
   , fileVersion
   , toFile
@@ -60,6 +59,7 @@ import Blk.Bits (Env)
 import Blk.Data.AI (attackWeight, deathValue, errorClip, gamma, lineRewards)
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
+import Blk.Dom (Bytes)
 
 -- ===== ネット =====
 
@@ -280,8 +280,6 @@ learnOn = unsafePerformEffect (Ref.new false)
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
 
--- | ファイルの中身（バイト列）
-foreign import data Bytes :: Type
 foreign import encodeSafetensors :: String -> Array Number -> Bytes
 foreign import safetensorsParts :: Bytes -> Nullable { header :: String, base :: Int }
 foreign import dtypeSize :: String -> Int

@@ -1,5 +1,5 @@
--- | ブラウザを使うための薄い橋渡し（中身は Dom.js）：ページ（DOM）・イベント・タイマー・端末への保存と、
--- | キャンバスに描く命令。何をするかは使う側が決め、ここはブラウザの呼び出しと、保存してあった値の型の確かめだけ
+-- | ブラウザを使うための薄い橋渡し（中身は Dom.js）：ページ（DOM）・イベント・タイマー・端末への保存、
+-- | キャンバスに描く命令、ワーカー、画面の点灯・ファイル・クリップボード。何をするかは使う側が決め、ここはブラウザの呼び出しと、保存してあった値の型の確かめだけ
 module Blk.Dom where
 
 import Prelude
@@ -396,3 +396,46 @@ foreign import toBitmapImpl :: EffectFn2 Image (Image -> Effect Unit) Unit
 -- | 絵を ImageBitmap にして、できたら渡す（Firefox ではキャンバスから写すより軽いことがある）
 toBitmap :: Image -> (Image -> Effect Unit) -> Effect Unit
 toBitmap = runEffectFn2 toBitmapImpl
+
+-- ===== ワーカー =====
+
+foreign import data Worker :: Type
+
+-- | AI・学習のワーカーを作る（使えない環境では null）
+foreign import newAiWorker :: Effect (Nullable Worker)
+foreign import newTrainWorker :: Effect (Nullable Worker)
+foreign import terminate :: Worker -> Effect Unit
+
+-- | AI のワーカーへの問い合わせ（番号と中身）と、返事の受け取り（失敗したら onErr）
+foreign import postAsk :: forall req. Worker -> Int -> req -> Effect Unit
+foreign import onAnswer :: forall res. Worker -> (Int -> res -> Effect Unit) -> Effect Unit -> Effect Unit
+
+-- | 学習のワーカーへの命令と、知らせの受け取り
+foreign import postMsg :: forall a. Worker -> a -> Effect Unit
+foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
+
+-- | AI のワーカーの中：問い合わせを受け取り、答えを返す
+foreign import onAsk :: forall req. (Int -> req -> Effect Unit) -> Effect Unit
+foreign import answer :: forall res. Int -> res -> Effect Unit
+
+-- | 学習のワーカーの中：命令を受け取り、知らせを送る。later は少しあとにもう一度呼ぶ
+foreign import onCommand :: forall a. (a -> Effect Unit) -> Effect Unit
+foreign import postToPage :: forall a. a -> Effect Unit
+foreign import later :: Effect Unit -> Effect Unit
+
+-- ===== 画面の点灯・ファイル・クリップボード =====
+
+-- | ファイルの中身などのバイトの並び
+foreign import data Bytes :: Type
+
+-- | 画面を消さない（使えない環境では何もしない）
+foreign import setWake :: Boolean -> Effect Unit
+-- | 使える処理の数（分からなければ 0）
+foreign import cores :: Effect Int
+-- | ファイル名と中身を渡して、ダウンロードさせる
+foreign import downloadText :: String -> String -> Effect Unit
+foreign import downloadBytes :: String -> Bytes -> Effect Unit
+-- | クリップボードにコピーする（使えなければ false）
+foreign import copyText :: String -> Effect Boolean
+-- | ファイルを選んで、名前と中身を渡す
+foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit

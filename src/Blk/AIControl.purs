@@ -12,7 +12,6 @@ module Blk.AIControl
   , Handle
   , Ctl
   , CtlState
-  , Worker
   , newCtl
   , needsPlan
   , hasWorker
@@ -39,7 +38,7 @@ import Data.Array as A
 import Data.Foldable (all, for_)
 import Data.Int (floor)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.Nullable (Nullable, toMaybe, toNullable)
+import Data.Nullable (toMaybe, toNullable)
 import Effect (Effect)
 import Effect.Ref as Ref
 
@@ -108,11 +107,6 @@ type Handle =
   , softDrop :: Effect Unit
   }
 
-foreign import data Worker :: Type
-foreign import newWorker :: Effect (Nullable Worker)
-foreign import postAsk :: Worker -> Int -> AI.Request -> Effect Unit
-foreign import onAnswer :: Worker -> (Int -> AI.Result -> Effect Unit) -> Effect Unit -> Effect Unit
-foreign import terminate :: Worker -> Effect Unit
 
 -- | forId：置き場所を決め終えたブロック、asked：ワーカーに問い合わせ中のブロック、askedAt：考え始めた時刻、
 -- | plan：決めた置き場所（r：向き、x：列）、t：次の操作までにたまった時間(ms)、steps：このブロックで操作した回数、
@@ -123,16 +117,16 @@ type CtlState =
   , prev :: Maybe (Array Number) } -- prev：遊びながら学習するとき、前に置いたあとの盤面の特徴
 
 -- | cfg はそのつど読むので、プレイ中に設定を変えてもすぐ反映される
-type Ctl = { h :: Handle, cfg :: Effect AIParams, worker :: Ref.Ref (Maybe Worker), st :: Ref.Ref CtlState }
+type Ctl = { h :: Handle, cfg :: Effect AIParams, worker :: Ref.Ref (Maybe D.Worker), st :: Ref.Ref CtlState }
 
 -- | AI を1人ぶん作る。useWorker なら専用のワーカーで考える（作れなければ画面側で考える）
 newCtl :: Handle -> Effect AIParams -> Boolean -> Effect Ctl
 newCtl h cfg useWorker = do
   st <- Ref.new { forId: -1, asked: -1, askedAt: 0.0, plan: Nothing, t: 0.0, steps: 0, waitSince: 0.0, pace: 1.0, prev: Nothing }
-  w <- if useWorker then toMaybe <$> newWorker else pure Nothing
+  w <- if useWorker then toMaybe <$> D.newAiWorker else pure Nothing
   worker <- Ref.new w
   let ctl = { h, cfg, worker, st }
-  for_ w \wk -> onAnswer wk (receive ctl) do -- 失敗したら画面側で考える
+  for_ w \wk -> D.onAnswer wk (receive ctl) do -- 失敗したら画面側で考える
     Ref.write Nothing worker
     Ref.modify_ (_ { asked = -1 }) st
   pure ctl
@@ -248,7 +242,7 @@ update ctl dt canThink = do
           case w of
             Just wk -> do
               Ref.modify_ (_ { asked = id }) ctl.st
-              postAsk wk id (request net g c)
+              D.postAsk wk id (request net g c)
               pure false
             Nothing
               | not canThink -> do
@@ -289,7 +283,7 @@ update ctl dt canThink = do
 -- | AI のワーカーを止める（止めないと残り続ける。前のゲームを片づけるときに、Blk.Screen の clearPlayers が呼ぶ）
 stop :: Ctl -> Effect Unit
 stop ctl = do
-  Ref.read ctl.worker >>= for_ <@> terminate
+  Ref.read ctl.worker >>= for_ <@> D.terminate
   Ref.write Nothing ctl.worker
 
 -- ===== 操作の順番と、落下が速いときの急ぎ方 =====
