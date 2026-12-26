@@ -558,8 +558,8 @@ bindZoom app = do
     ps <- Ref.read app.players
     when (isJust zi && not (maybe false _.human (A.head ps))) do
       case D.key e of
-        "ArrowLeft" -> goZoom app (-1)
-        "ArrowRight" -> goZoom app 1
+        "ArrowLeft" -> D.preventDefault e *> goZoom app (-1)
+        "ArrowRight" -> D.preventDefault e *> goZoom app 1
         "Escape" -> closeZoom app *> D.stopImmediate e -- 一時停止まではしない
         _ -> pure unit
 

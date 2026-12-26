@@ -38,7 +38,7 @@ import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -864,15 +864,19 @@ bindKeys app = do
     , piece: Ref.read app.players >>= \ps -> maybe (pure 0) (\me -> _.pieceId <$> Ref.read me.game) (A.head ps)
     , act: \a -> act app a E.anySlot
     , pause: Ref.read app.paused >>= \p -> if p then resume app else pause app
-    -- メニューが開いている間は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
-    , active: not <$> D.hasClass overlay "on"
+    -- メニューが開いている間・リプレイ・観戦中は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
+    , active: do
+        menu <- D.hasClass overlay "on"
+        watching <- isJust <$> Ref.read app.replay
+        human <- hasHuman app
+        pure (not menu && not watching && human)
     }
 
 -- ===== 入力 =====
 -- ボタン・盤面のタッチ・キーボードを「操作名」に変えて act に渡す。くり返しの間隔・スワイプの距離・キーの表は Blk.Data.Ui にある
 
 -- | piece：今落ちているブロックの番号（はらう途中で固定されて、次のブロックに変わったかを見分ける）
--- | active：キーをゲームに使ってよいか（メニューが開いている間は使わない）
+-- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない）
 type Controls =
   { buttons :: Array D.Element
   , surface :: D.Element

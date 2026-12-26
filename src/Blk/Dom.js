@@ -302,11 +302,15 @@ export const pickBytes = accept => cb => () => {
   };
   input.click();
 };
-// 文字をクリップボードにコピーする（使えなければ false。新しい方法では頼むだけで、あとから断られても true のまま）
-export const copyText = text => () => {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(() => {}); return true; }
-    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
-    const ok = document.execCommand('copy'); t.remove(); return ok;
-  } catch (e) { return false; }
+// 文字をクリップボードにコピーして、できたかを cb に渡す（新しい方法が無いか断られたら、昔の方法でやってみる）
+export const copyText = text => cb => () => {
+  const old = () => {
+    try {
+      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+      const ok = document.execCommand('copy'); t.remove(); return ok;
+    } catch (e) { return false; }
+  };
+  const clip = navigator.clipboard;
+  if (clip && clip.writeText) clip.writeText(text).then(() => cb(true)(), () => cb(old())());
+  else cb(old())();
 };

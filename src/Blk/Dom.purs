@@ -442,7 +442,7 @@ foreign import cores :: Effect Int
 -- | ファイル名と中身を渡して、ダウンロードさせる
 foreign import downloadText :: String -> String -> Effect Unit
 foreign import downloadBytes :: String -> Bytes -> Effect Unit
--- | クリップボードにコピーする（使えなければ false）
-foreign import copyText :: String -> Effect Boolean
+-- | クリップボードにコピーして、できたかを渡す
+foreign import copyText :: String -> (Boolean -> Effect Unit) -> Effect Unit
 -- | ファイルを選んで、名前と中身を渡す（accept：選べるものの一覧。HTML の accept と同じ書き方）
 foreign import pickBytes :: String -> (String -> Bytes -> Effect Unit) -> Effect Unit

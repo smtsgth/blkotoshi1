@@ -88,7 +88,9 @@ type Bench = { w :: Array Number, avgLines :: Number, avgMoves :: Number, surviv
 
 -- | 学習画面の状態（1つの Ref st に持つ）。ボタンを押すたびに action がこれを書き換えて、render が画面を作り直す
 type St =
-  { workers :: Array D.Worker, running :: Boolean, players :: Int -- 自己対戦の人数（1〜maxPlayers）
+  { workers :: Array D.Worker, running :: Boolean
+  , stopping :: Boolean -- 「止める」を押して、ワーカーが止まるのを待っているところ
+  , players :: Int -- 自己対戦の人数（1〜maxPlayers）
   , reports :: Array (Maybe Msg), stops :: Array Msg -- 並列の各ワーカーからの、まだ平均していない知らせ
   , games :: Int, moves :: Int, avgMoves :: Number, avgLines :: Number, win1 :: Number
   , total :: Int -- これまでに学習したゲーム数（保存する）
@@ -111,7 +113,7 @@ type St =
 st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
-    { workers: [], reports: [], stops: [], running: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
+    { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
     , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
@@ -220,7 +222,7 @@ render = do
       "<p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
         <> "<p class=\"record sub\" id=\"learnBench\">" <> benchText s <> "</p>"
         <> "<div class=\"actions\">"
-        <> (if s.running then learnBtn "stop" (attr "class" "main") Tx.learn.stop else learnBtn "start" (attr "class" "main") Tx.learn.start)
+        <> (if s.running then learnBtn "stop" (attr "class" "main" <> disabledIf s.stopping) Tx.learn.stop else learnBtn "start" (attr "class" "main") Tx.learn.start)
         <> "</div>"
         <> field "players" Tx.learn.players "seg"
           (A.foldMap (\n -> learnBtn ("players:" <> show n) (pressed (s.players == n) <> disabledIf s.running) (Tx.common.people n)) (A.range 1 maxPlayers))
@@ -447,7 +449,11 @@ onWorker i m = do
       Ref.modify_ (_ { stops = stops }) st
       when (A.length stops >= A.length s.workers) (finish stops)
     "bench" -> do
-      Ref.modify_ (\s -> s { bench = Just { w: m.w, avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived }, msg = if s.running then s.msg else "" }) st
+      s0 <- Ref.read st
+      cur <- targetWeights s0
+      -- 測っている間に別の重みを選んでいたら、前の重みの結果は出さない（学習中は、学習の途中の重みを測っている）
+      let shown = s0.running || m.w == cur
+      Ref.modify_ (\s -> s { bench = if shown then Just { w: m.w, avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived } else s.bench, msg = if s.msg == Tx.learn.measuring then "" else s.msg }) st
       render
     _ -> pure unit
 
@@ -492,7 +498,7 @@ finish :: Array Msg -> Effect Unit
 finish ms = do
   putWeights (averageW ms)
   let games = sum (map _.games ms)
-  Ref.modify_ (\s -> s { running = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = Tx.learn.trained games }) st
+  Ref.modify_ (\s -> s { running = false, stopping = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = Tx.learn.trained games }) st
   restoreOnline
   D.setWake false
   save
@@ -552,7 +558,10 @@ action a ts = do
     _ | Just n <- idxOf "players:" a -> unless s.running do
       setPlayers (if n >= 1 && n <= maxPlayers then n else T.defaultConfig.players)
     "start" -> unless s.running (startTraining s ts)
-    "stop" -> when s.running (for_ s.workers \w -> D.postMsg w { cmd: "stop" })
+    -- 頼むのは1回だけ（2回頼むと「止めた」の知らせも2回来て、書き戻し先を忘れたあとに、今の重みへ書き込んでいた）
+    "stop" -> when (s.running && not s.stopping) do
+      Ref.modify_ (_ { stopping = true }) st
+      for_ s.workers \w -> D.postMsg w { cmd: "stop" }
     "bench" -> unless s.running (runBench s ts)
     "initial" -> unless s.running do
       ok <- N.replace initial
@@ -587,13 +596,16 @@ saveCurrent s = do
   ok <- putSlot { at: errSave, name, keepName: Str.trim typed == "", w: N.copyOf cur, done: Tx.learn.saved }
   when ok (Ref.modify_ (_ { slotName = "" }) st)
 
--- | 今の重みを base64 の文字にして、欄に出してコピーする
+-- | 今の重みを base64 の文字にして、欄に出してコピーする（コピーできたかはあとで分かるので、分かったときに知らせを出して render する）
 copyWeights :: Effect Unit
 copyWeights = do
   cur <- N.current
   let text = toBase64 (toSafetensors Tx.learn.current cur)
-  ok <- D.copyText text
-  Ref.modify_ (_ { b64 = text, msg = if ok then Tx.learn.copied (Str.length text) else Tx.learn.copyFailed }) st
+  Ref.modify_ (_ { b64 = text }) st
+  D.copyText text \ok -> do
+    if ok then Ref.modify_ (_ { msg = Tx.learn.copied (Str.length text) }) st
+    else cannot errFile Tx.learn.copyFailed
+    render
 
 -- | できなかったことを、画面の上と、押したボタンの欄（at）に出す
 cannot :: String -> String -> Effect Unit
@@ -656,7 +668,7 @@ startTraining s ts = do
     Ref.write false N.learnOn
     Ref.modify_
       ( \x -> x
-          { outTo = outOf x, delAsk = Nothing, running = true, wasOnline = on, msg = ""
+          { outTo = outOf x, delAsk = Nothing, running = true, stopping = false, wasOnline = on, msg = ""
           , games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, win1 = T.evenRate x.players
           , reports = A.replicate (A.length ws) Nothing, stops = []
           }
