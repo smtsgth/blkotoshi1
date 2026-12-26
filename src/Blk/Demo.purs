@@ -314,7 +314,7 @@ drawTop pl th s = do
     Just (Shot side n) -> drawShot pl th side n (min 1.0 (s.t / pace.shot))
     _ -> pure unit
 
--- | 枠で囲む所(px)。帯は、受け取っている段数ぶんの高さ
+-- | 枠で囲む所(px)。おじゃまの予告は、帯と段数の札の全体
 spotRect :: Plan -> Show -> Spot -> { x :: Number, y :: Number, w :: Number, h :: Number }
 spotRect pl s = case _ of
   Cells side x y w h -> { x: pl.x side + toNumber x * pl.cell, y: place.head + toNumber y * pl.cell, w: toNumber w * pl.cell, h: toNumber h * pl.cell }
@@ -322,7 +322,8 @@ spotRect pl s = case _ of
     let
       n = max 1 (E.pending (gameOf side s.sim))
     in
-      { x: pl.x side, y: place.head + toNumber (demoRule.rows - n) * pl.cell, w: pl.cell * 0.5, h: toNumber n * pl.cell }
+      let b = R.pendingBox pl.cell demoRule.rows n in
+      { x: pl.x side, y: place.head + b.y, w: b.w, h: toNumber demoRule.rows * pl.cell - b.y }
 
 -- | 注目する所の枠（ゆっくり点滅する。どの色の上でも見えるように、外側にカードと同じ色の縁を付ける）
 drawFrame :: Plan -> Theme -> Show -> Mark -> Effect Unit

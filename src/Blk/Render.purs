@@ -2,6 +2,7 @@
 module Blk.Render
   ( module Exports -- 帯の寸法（boxW・boxH・labelH・sepH）
   , drawBoard
+  , pendingBox
   , clearLabelCache
   , Layer
   , drawSide
@@ -184,20 +185,54 @@ drawPiece ctx theme skin cell ghost g = do
     D.alpha ctx 1.0
   for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
 
--- | 受け取ったせり上がりの予告（盤面の左端の帯）。濃い部分：もうせり上がる段数　薄い部分：遅れて待っている段数
+-- | 受け取ったせり上がりの予告：盤面の左端の帯（1段ずつ区切る。濃い部分：もうせり上がる段　薄い部分：遅れて待っている段）と、
+-- | その上の合計の段数の札（もうせり上がる段があれば強調色で塗り、待っている段だけなら白抜き）。
+-- | どの色のブロックの上でも見えるように、帯と札は、下を盤面の色で塗ってから描く
 drawPending :: D.Ctx -> Theme -> Number -> Int -> Game -> Effect Unit
 drawPending ctx theme cell rows g = do
   let
     all = min (pending g) rows
     ready = min (pendingReady g) all
-    h = toNumber rows * cell
+    box = pendingBox cell rows all
+    pb = pendingBar
+    edge = max pb.edgeMin (cell * pb.edge)
+    top = box.y + box.tag
+    y0 i = toNumber (rows - i) * cell
   when (all > 0) do
-    let bw = max pendingBar.min (cell * pendingBar.width)
+    D.fillStyle ctx theme.board
+    D.fillRect ctx 0.0 (toNumber (rows - all) * cell - edge) (box.bar + edge) (toNumber all * cell + edge)
     D.fillStyle ctx theme.acc
-    D.alpha ctx pendingBar.waiting
-    D.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
+    for_ (upTo 1 all) \i -> do
+      D.alpha ctx (if i <= ready then 1.0 else pb.waiting)
+      D.fillRect ctx 0.0 (y0 i + pb.split) box.bar (cell - pb.split)
     D.alpha ctx 1.0
-    D.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
+    -- 札
+    let round = box.tag * pb.round
+    D.fillStyle ctx theme.board
+    D.beginPath ctx
+    D.roundRect ctx 0.0 box.y (box.w + edge) (box.tag + edge) round
+    D.fill ctx
+    D.beginPath ctx
+    D.roundRect ctx (edge / 2.0) (box.y + edge / 2.0) (box.w - edge) (box.tag - edge) round
+    if ready > 0 then D.fillStyle ctx theme.acc *> D.fill ctx
+    else D.strokeStyle ctx theme.acc *> D.lineWidth ctx edge *> D.stroke ctx
+    D.fillStyle ctx (if ready > 0 then theme.panel else theme.ink)
+    D.font ctx (D.roundedFont box.font)
+    D.textAlign ctx "center"
+    D.textBaseline ctx "middle"
+    D.fillText ctx (show all) (box.w / 2.0) (top - box.tag / 2.0)
+
+-- | 予告の置き場所と大きさ(px)：y は札の上端（帯の上。盤面からはみ出すなら、盤面の上端）、w は札の幅、tag は札の高さ、bar は帯の幅、font は札の文字
+pendingBox :: Number -> Int -> Int -> { y :: Number, w :: Number, tag :: Number, bar :: Number, font :: Number }
+pendingBox cell rows n =
+  let
+    font = max pendingBar.fontMin (cell * pendingBar.font)
+    tag = font * pendingBar.height
+    digits = if n >= 10 then 2.0 else 1.0
+  in
+    { y: max 0.0 (toNumber (rows - n) * cell - tag)
+    , w: font * (digits * pendingBar.digit + pendingBar.pad * 2.0)
+    , tag, bar: max pendingBar.min (cell * pendingBar.width), font }
 
 -- ===== HOLD と NEXT の帯（盤面の横） =====
 -- u は小さいブロック1マスの大きさ。枠は横 boxW マス×縦 boxH マス

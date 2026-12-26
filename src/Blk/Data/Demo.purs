@@ -9,7 +9,7 @@ data Side = You | Foe
 
 derive instance eqSide :: Eq Side
 
--- | 盤面の注目してもらう所。Cells：マスの範囲（x y 横 縦）、Bar：左端のおじゃまの帯
+-- | 盤面の注目してもらう所。Cells：マスの範囲（x y 横 縦）、Bar：左端のおじゃまの予告（帯と段数の札）
 data Spot = Cells Side Int Int Int Int | Bar Side
 
 -- | 枠で囲む所と、その吹き出し（"\n" で改行。空なら枠だけ）
@@ -64,7 +64,7 @@ items =
         , Look [ { spot: Cells You 5 12 1 2, text: "2列まとめて\n消すと…" } ] 1900.0
         , Put You 1 3
         , Ready Foe
-        , Look [ { spot: Bar Foe, text: "おじゃまの予告\n（1段ぶんの帯）" } ] 2400.0
+        , Look [ { spot: Bar Foe, text: "おじゃまの予告\n（数字は段数）" } ] 2400.0
         , Put Foe 0 3
         , Look [ { spot: Cells Foe 0 13 6 1, text: "下から1段\nせり上がった" } ] 2200.0
         ]

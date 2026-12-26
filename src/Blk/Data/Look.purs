@@ -174,9 +174,15 @@ overVeil = "rgba(255,255,255,.6)"
 ghostAlpha :: Number
 ghostAlpha = 0.22
 
--- | 受け取るおじゃまの帯：幅（1マスの何倍か。最低 min px）と、まだ待っている分の濃さ
-pendingBar :: { width :: Number, min :: Number, waiting :: Number }
-pendingBar = { width: 0.22, min: 3.0, waiting: 0.35 }
+-- | おじゃまの予告（盤面の左端の帯と、その上の段数の札）。
+-- | 帯：幅（1マスの何倍か。最低 min px）、まだ待っている分の濃さ、ブロックと見分けるための縁の太さ（1マスの何倍か。最低 edgeMin px）、
+-- | 段の区切りの太さ(px)。札：文字の大きさ（1マスの何倍か。最低 fontMin px）、高さ・数字1つの幅・左右の余白（文字の大きさの何倍か）、角の丸み（高さの何倍か）
+pendingBar ::
+  { width :: Number, min :: Number, waiting :: Number, edge :: Number, edgeMin :: Number, split :: Number
+  , font :: Number, fontMin :: Number, height :: Number, digit :: Number, pad :: Number, round :: Number }
+pendingBar =
+  { width: 0.36, min: 4.0, waiting: 0.45, edge: 0.09, edgeMin: 1.0, split: 1.0
+  , font: 0.72, fontMin: 10.0, height: 1.25, digit: 0.62, pad: 0.32, round: 0.3 }
 
 -- HOLD・NEXT の帯の寸法。u ＝ 小さいブロック1マスの大きさを単位にする
 
