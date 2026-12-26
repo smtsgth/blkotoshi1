@@ -34,10 +34,12 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 |---|---|
 | `index.html` | ページの骨組み |
 | `css/style.css` | 見た目 |
-| `src/Blk/*.purs` | 中身のすべて：ルール・AI・描画・演出・音・成績・入力・メニュー（PureScript） |
+| `src/Blk/*.purs` | 中身のすべて：ルール・AI・描画・演出・音・成績・入力・メニュー・リプレイ・学習（PureScript） |
+| `src/Blk/Data/*.purs` | 表のデータと調整できる値（ブロックの形・色・音色・曲・CPU の強さ・画面の文字・最初から入れてある重みなど） |
 | `src/Blk/*.js` | ブラウザの機能を PureScript から使うための薄い橋渡し |
 | `js/main.js` / `js/aiworker.js` / `js/trainworker.js` | 入口（PureScript を呼ぶだけ） |
 | `dist/` | ビルドしたもの（ページが読み込む） |
+| `icons/` / `manifest.webmanifest` | アイコンの画像と、ホーム画面に追加したときの設定 |
 | `tools/*.mjs` | AI・ニューラルネットを Node で動かす確かめ用と学習用（`aisim`・`arena`・`survive`・`speed`・`train`・`mkinit`・`netfile`） |
 
 外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。

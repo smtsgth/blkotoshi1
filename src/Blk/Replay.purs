@@ -72,6 +72,7 @@ run op g = case op of
 holdCodes :: Array String
 holdCodes = [ "c", "A", "B", "C", "D", "E" ]
 
+-- | 操作を、記録に書く文字にする（おじゃまは「g段数,送った盤面;」、自動せり上がりは「g段数;」）
 code :: Op -> String
 code = case _ of
   Move dx -> if dx < 0 then "l" else "r"
@@ -82,6 +83,7 @@ code = case _ of
   Hold slot -> fromMaybe "c" (A.index holdCodes (slot + 1))
   Receive n from -> "g" <> show n <> maybe "" (\i -> "," <> show i) from <> ";"
 
+-- | code の逆（知らない文字なら Nothing）
 opOf :: String -> Maybe Op
 opOf = case _ of
   "l" -> Just (Move (-1))
@@ -101,6 +103,7 @@ opOf = case _ of
 -- | 遊んでいる間の、1つの盤面の記録。tick：盤面を進めた回数、last：最後の操作を記録したときの回数
 type Rec = { seed :: Int, log :: String, tick :: Int, last :: Int }
 
+-- | 始めたばかりの、空の記録
 newRec :: Int -> Rec
 newRec seed = { seed, log: "", tick: 0, last: 0 }
 
@@ -115,6 +118,7 @@ advanced r = r { tick = r.tick + 1 }
 -- | 読み出した操作1つ。t：盤面を何回進めたあとにするか
 type Entry = { t :: Int, op :: Op }
 
+-- | 記録の文字列を、操作の並びに戻す（間の回数は足していって、始めからの回数にする）
 parse :: String -> Array Entry
 parse text = A.mapMaybe (\x -> x.op <#> { t: x.t, op: _ }) (A.scanl next { t: 0, op: Nothing } tokens)
   where
@@ -139,6 +143,7 @@ type Playback =
   { tape :: Tape, entries :: Array (Array Entry), next :: Array Int, speed :: Int, tick :: Int
   , rushed :: Boolean, ended :: Boolean, tail :: Number }
 
+-- | 始めから再生するときの状態
 playback :: Int -> Tape -> Playback
 playback speed tape =
   { tape, entries: map (parse <<< _.log) tape.boards, next: map (const 0) tape.boards, speed, tick: 0, rushed: false, ended: false, tail: 0.0 }

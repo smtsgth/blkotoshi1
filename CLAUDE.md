@@ -48,9 +48,9 @@
 | `src/Blk/Learn.purs` | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。保存枠を足す・消すときは `addSlot`・`dropSlot` を通す（ほかの枠の番号がずれるので、選んでいる番号も合わせる）。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）など） |
 | `src/Blk/AIControl.purs` | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作 |
-| `src/Blk/Stats.purs` | 成績の記録・表示（保存は `blk-stats`。モードの表は `Data/Game`） |
+| `src/Blk/Stats.purs` | 成績の記録・表示（一人用・対戦・通算・最近の結果・CPU だけのゲーム。保存は `blk-stats`。モードの表は `Data/Game`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
-| `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本の描画 |
+| `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本・題名の絵の描画 |
 | `src/Blk/Effects.purs` | 盤面の演出と、おじゃまを送る演出（キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす）。表（`tiers`・`fxOptions`・`attackShake`・`attackStyles`）と強さ・長さ・色の値は `Data/Look` |
 | `src/Blk/Sound.purs`（＋`Sound.js`） | 効果音と BGM（作曲）。前半は Web Audio の薄い橋渡し（`Sound.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）、後半が効果音と BGM の組み立て。音色（`instruments`）・楽譜（`sfxList`）・曲（`tracks`）・やわらかさは `Data/Sound` |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |

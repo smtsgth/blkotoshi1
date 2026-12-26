@@ -83,7 +83,7 @@ type App =
   , match :: Ref (Maybe Match) -- いまのゲームの決まりごと
   , playTime :: Ref Number -- プレイ時間(ms)（成績・タイム用）
   , size :: Ref Size -- 盤面の大きさ
-  , clearArmed :: Ref Number -- 「成績をすべて消す」を1回押した時刻（3秒以内にもう一度押すと消える）
+  , clearArmed :: Ref Number -- 「成績をすべて消す」を1回押した時刻（confirmMs のうちにもう一度押すと消える）
   , lastTag :: Ref String -- 前に測った P1 の名前欄の幅×高さ（変わったときだけ配置し直す）
   -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
   , measuring :: Ref Boolean

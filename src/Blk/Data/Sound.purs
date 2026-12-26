@@ -39,10 +39,11 @@ type NoiseOpts = { t :: Number, dur :: Number, gain :: Number, freq :: Number, t
 noise0 :: NoiseOpts
 noise0 = { t: 0.0, dur: 0.1, gain: 0.05, freq: 800.0, typ: "lowpass" }
 
--- | フィルターの鋭さ（Q）：音とノイズ
+-- | 音にかけるフィルターの鋭さ（Q）
 toneQ :: Number
 toneQ = 0.4
 
+-- | ノイズにかけるフィルターの鋭さ（Q）
 noiseQ :: Number
 noiseQ = 1.0
 

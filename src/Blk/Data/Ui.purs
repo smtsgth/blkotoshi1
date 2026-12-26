@@ -15,17 +15,19 @@ gap = 10.0
 sideGap :: Number
 sideGap = 6.0
 
--- | 1マスの大きさの下限(px)：ふつうの表示と拡大表示
+-- | 1マスの大きさの下限(px)
 minCell :: Number
 minCell = 2.0
 
+-- | 拡大表示の、1マスの大きさの下限(px)
 zoomMinCell :: Number
 zoomMinCell = 8.0
 
--- | 盤面を置く枠の大きさから引く余白(px)：ふつうの表示（arenaPad）と拡大表示（zoomPad。h は名前欄などのぶんも引く）
+-- | 盤面を置く枠の大きさから引く余白(px)
 arenaPad :: { w :: Number, h :: Number }
 arenaPad = { w: 24.0, h: 20.0 }
 
+-- | 拡大表示で引く余白(px)。h は名前欄などのぶんも引く
 zoomPad :: { w :: Number, h :: Number }
 zoomPad = { w: 24.0, h: 120.0 }
 
@@ -42,6 +44,7 @@ tagPad = { side: 10.0, top: 6.0 }
 otherScale :: { lo :: Number, hi :: Number, step :: Number }
 otherScale = { lo: 0.3, hi: 0.7, step: 0.05 }
 
+-- | 並べ方を選ぶとき、ほかの盤面の大きさをどれだけ重く見るか（上の式の otherWeight）
 otherWeight :: Number
 otherWeight = 1.2
 

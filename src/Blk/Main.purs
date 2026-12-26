@@ -229,7 +229,8 @@ frameCount = unsafePerformEffect (Ref.new 0)
 -- | 毎フレームの処理（requestAnimationFrame から呼ばれる）。順に：
 -- |  ①前のフレームからの経過時間 dt を出す（maxFrameMs まで）
 -- |  ②攻撃の演出を進める ③各プレイヤーを進める（stepPlayers） ④対戦なら自動せり上がり（rush）
--- |  ⑤脱落した人に順位をつける（rankOut） ⑥盤面を描く（変わったところだけ） ⑦終わりか、次のフレームを予約するか（nextFrame）
+-- |  ⑤脱落した人に順位をつける（rankOut） ⑥盤面を描く（変わったところだけ） ⑦終わりか、次のフレームを予約するか（nextFrame）。
+-- | リプレイのときは、③④の代わりに記録した操作をし（replayStep）、⑦は replayNext で決める
 loop :: App -> Int -> Number -> Effect Unit
 loop app gen now = do
   live <- playing app
@@ -352,7 +353,7 @@ gameInfo g =
   { score: g.score, lines: g.lines, placed: g.placed, maxCombo: g.maxCombo
   , quads: fromMaybe 0 (A.index g.clearCounts E.tetrisLines), pentas: fromMaybe 0 (A.index g.clearCounts E.pentaLines) }
 
--- | ゲームの終わり。対戦なら順位を決めて（最後の1人は1位）、人なら成績に記録し、結果の画面（順位・数字）を出す。
+-- | ゲームの終わり。対戦なら順位を決めて（最後の1人は1位）、成績に記録し（CPU だけのゲームは「CPUのゲーム」の一覧へ）、結果の画面（順位・数字）を出す。
 -- | 1位が2人以上なら引き分け。一人用は finishSolo へ。
 -- | done：一人用のモードで目標まで遊びきったか（ラインを消しきった・時間になった）
 finish :: App -> Boolean -> Effect Unit
@@ -399,7 +400,7 @@ finish app done = do
       showRanking app
       showResultStats app me false Nothing
 
--- | 一人用の結果。モード（sprint・ultra・endless）ごとのタイトルを決め、人なら記録して、新記録かどうかを画面に出す
+-- | 一人用の結果。モード（sprint・ultra・endless）ごとのタイトルを決め、人なら記録して新記録かどうかを画面に出す。CPU なら「CPUのゲーム」の一覧に残す
 finishSolo :: App -> Player -> Boolean -> Effect Unit
 finishSolo app me done = do
   g <- Ref.read me.game
@@ -540,7 +541,7 @@ showRanking app = do
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
   D.setHidden e false
 
--- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、メニューを出す。リプレイでは、その場で止めるだけ
+-- | 一時停止：loop は止まり（running かつ paused でない間だけ回る）、そこまでを中断として記録して（recordStopped）、メニューを出す。リプレイでは、その場で止めるだけ
 pause :: App -> Effect Unit
 pause app = do
   live <- playing app
@@ -782,7 +783,7 @@ prepare = do
 
 -- | 保存してある設定・成績を読んで、画面全体の状態（App）を作る。
 -- | App の中身は、設定（set）、演出（fxo）、音（snd）、AI の設定（ais）、成績（stats）、プレイヤー（players）、
--- | 進み具合（running・paused・elapsed・playTime）など。どれも Ref（あとから書き換えられる箱）で、画面の各部分が共有する
+-- | 進み具合（running・paused・elapsed・playTime）、リプレイ（replay）など。どれも Ref（あとから書き換えられる箱）で、画面の各部分が共有する
 newApp :: Effect App
 newApp = do
   set <- loadSettings >>= Ref.new

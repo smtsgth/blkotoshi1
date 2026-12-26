@@ -176,10 +176,11 @@ defaultConfig =
   , selfGarbage: 0, selfGarbageLines: 1, useHold: true
   }
 
--- | 出てくるブロックを "any"・"any5" にしたとき、ゲームごとに引く5マスの割合の範囲（10分のいくつか）
+-- | 出てくるブロックを "any" にしたとき、ゲームごとに引く5マスの割合の範囲（10分のいくつか）
 anyRatio :: { lo :: Int, hi :: Int }
 anyRatio = { lo: 2, hi: 8 }
 
+-- | 同じく、"any5" にしたとき
 any5Ratio :: { lo :: Int, hi :: Int }
 any5Ratio = { lo: 4, hi: 9 }
 
@@ -187,10 +188,11 @@ any5Ratio = { lo: 4, hi: 9 }
 any5Mix :: { pento :: Int, mix :: Int }
 any5Mix = { pento: 5, mix: 3 }
 
--- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる：1ゲームごとに epsDecay 倍、下限 epsMin
+-- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる：1ゲームごとに epsDecay 倍
 epsDecay :: Number
 epsDecay = 0.9985
 
+-- | その割合の下限
 epsMin :: Number
 epsMin = 0.02
 

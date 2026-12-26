@@ -1,4 +1,4 @@
--- | 速さの計測表示。ページのアドレスに ?perf を付けると、画面の隅に1秒ごとの数字を出す
+-- | 速さの計測表示。メニューの「計測表示」をオンにするか、ページのアドレスに ?perf を付けると、画面の隅に1秒ごとの数字を出す
 -- | （この環境では動かせないブラウザ、たとえばスマホの Firefox で、遅い原因を持ち主に測ってもらうため）。
 -- | ?dpr=1 などで、キャンバスの画素の倍率の上限も変えられる（倍率で速さが変わるかを試す）
 module Blk.Perf
@@ -65,11 +65,11 @@ flag k = A.elem k params
 bitmapRef :: Ref.Ref Boolean
 bitmapRef = unsafePerformEffect (Ref.new false)
 
--- | ビットマップ描画を使うか（切り分け用）
+-- | 作り置きの絵を ImageBitmap にするかを決める（Firefox のとき、起動で Blk.Main がオンにする）
 setBitmap :: Boolean -> Effect Unit
 setBitmap = flip Ref.write bitmapRef
 
--- | ビットマップ描画を使うか（設定か ?bitmap）
+-- | 作り置きの絵を ImageBitmap にするか（setBitmap でオンにしたか、アドレスに &bitmap があるとき）
 bitmapOn :: Effect Boolean
 bitmapOn = (\r -> r || flag "bitmap") <$> Ref.read bitmapRef
 
@@ -96,7 +96,7 @@ setShown on = do
       D.perfNow >>= \t -> Ref.write (empty t) acc
     Nothing, false -> pure unit
 
--- | アドレスの ?perf と ?dpr=数 を読む
+-- | アドレスの ?perf・?dpr=数・&flat を読んで反映する（ほかの切り替えは、使うところが flag で見る）
 init :: Effect Unit
 init = do
   let

@@ -122,7 +122,7 @@ foreign import storeSet :: forall a. String -> a -> Effect Unit
 -- | 保存して、できたかを返す（容量が足りないなどで、できなければ false）
 foreign import storeTry :: forall a. String -> a -> Effect Boolean
 foreign import storeRemove :: String -> Effect Unit
--- | 保存してある名前のうち、prefix で始まるもの
+-- | 保存してある名前のうち、prefix で始まるもの（名前の頭の「blk-」は除いて扱う）
 foreign import storeKeys :: String -> Effect (Array String)
 -- | 要素が見える所まで動かす
 foreign import scrollIntoView :: Element -> Effect Unit

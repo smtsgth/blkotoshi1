@@ -39,7 +39,8 @@ import Blk.Perf as Perf
 import Blk.Settings (upTo)
 
 -- ===== ブロック1マスの絵 =====
--- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）
+
+-- | 1マスの絵の作り置き。見た目・色・大きさ・画素の倍率ごとに一度だけ描いて使い回す（毎回描くより速い）
 sprites :: Ref.Ref (O.Object D.Image)
 sprites = unsafePerformEffect (Ref.new O.empty)
 
@@ -64,7 +65,7 @@ cellImage ctx skin x y s color = do
 
 -- | 盤面の止まっている部分（背景・方眼・置かれたブロック）の作り置き。
 -- | 置かれたブロックが変わったとき（置いた・消した・せり上がった）だけ描き直し、ふだんは1枚の絵として写す
--- | img：写す絵（cv そのもの、または ?bitmap のときは cv から作った ImageBitmap）、cv と ctx：描き直す先
+-- | img：写す絵（cv そのもの、または Perf.bitmapOn のときは cv から作った ImageBitmap）、cv と ctx：描き直す先
 type Layer = { board :: Array (Array String), w :: Number, h :: Number, img :: D.Image, cv :: D.Image, ctx :: D.Ctx }
 
 -- | 盤面の止まっている部分を描くのに要るもの：1マスの大きさ(px)、テーマ、見た目、盤面のマス数
@@ -312,14 +313,15 @@ drawSide ctx gameN u theme skin next hold full = do
     label Tx.board.next
     for_ (A.range 0 (next - 1)) \i -> slot (fromMaybe "" (game >>= \g -> A.index g.queue i)) 1.0
 
--- ===== メニューの見本 =====
--- T と O などを並べて描く（4マスの見た目。絵は Blk.Data.Look の sample）
+-- ===== メニューの見本と、題名の絵 =====
+
+-- | T と O などを並べて描く（4マスの見た目。絵は Blk.Data.Look の sample）
 drawSample :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample cv skin theme = do
   ctx <- D.sizeCanvas cv (sampleCell * sample.w) (sampleCell * sample.h)
   for_ sample.cells \p -> skin.draw ctx (p.x * sampleCell) (p.y * sampleCell) sampleCell (fromMaybe unknownColor (O.lookup p.t theme.blocks))
 
--- F と I5 を5マスの色で描く（5マスの見た目。絵は sample5）
+-- | F と I5 を5マスの色で描く（5マスの見た目。絵は sample5）
 drawSample5 :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawSample5 cv skin theme = do
   ctx <- D.sizeCanvas cv (sampleCell * sample5.w) (sampleCell * sample5.h)

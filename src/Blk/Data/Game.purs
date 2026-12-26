@@ -86,10 +86,11 @@ defaultSize = { cols: 10, rows: 20 }
 maxPlayers :: Int
 maxPlayers = 4
 
--- | 選べる NEXT と HOLD の数の上限（どちらも 0 から）
+-- | 選べる NEXT の数の上限（0 から）
 maxNext :: Int
 maxNext = 6
 
+-- | 選べる HOLD の数の上限（0 から）
 maxHold :: Int
 maxHold = 5
 

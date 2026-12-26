@@ -1,4 +1,4 @@
--- | 成績：一人用モードの記録（モード・ルールごと）、対戦の勝敗（人数ごと）、通算、最近の結果。
+-- | 成績：一人用モードの記録（モード・ルールごと）、対戦の勝敗（人数ごと）、通算、最近の結果、CPU だけのゲームの一覧。
 -- | モードの表（modes）と残す件数は Blk.Data.Game にある。
 -- | 記録はふつうの値（Data）で、記録するたびに新しい値を返す。端末への保存（「blk-stats」）は Blk.Menu の saveStats がする。
 -- | 保存の形は前の版（JavaScript）と同じにしてあるので、前の記録もそのまま読める
@@ -220,7 +220,7 @@ addTotal g ms t = t
   , maxCombo = max t.maxCombo g.maxCombo
   }
 
--- | 「最近の結果」の先頭に1件足す（recentMax 件まで）
+-- | 一覧（「最近の結果」か「CPUのゲーム」）の先頭に1件足す（recentMax 件まで）
 addRecent :: Number -> String -> String -> Maybe String -> Array Recent -> Array Recent
 addRecent now text rule replay xs = A.take recentMax (A.cons { t: now, text, rule, replay: toNullable replay } xs)
 

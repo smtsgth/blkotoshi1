@@ -246,7 +246,6 @@ survival c0 w games every lines = do
 -- | periodic：学習中に腕前を測るか（並列のうち1つだけ）、k：並列の数（ためしの割合を下げる速さをそろえる）
 type Cmd = { cmd :: String, w :: Weights, cfg :: Config, periodic :: Boolean, k :: Int }
 
-
 -- | 学習ワーカーの状態。avg○○・wins1：1ゲームごとの値をならした平均（emaRate）、lastPost・lastBench：前に知らせた・測った時刻、
 -- | gen：start のたびに増える番号（止めてすぐ始めたとき、前の続きを捨てるため）
 type St =

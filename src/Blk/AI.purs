@@ -225,7 +225,6 @@ decide req = do
 
 -- ===== ワーカーの入口 =====
 
-
 -- | ワーカーの入口：問い合わせ（盤面）を受けて AI に考えさせ、答えを返す
 workerMain :: Effect Unit
 workerMain = D.onAsk \id req -> decide req >>= D.answer id
