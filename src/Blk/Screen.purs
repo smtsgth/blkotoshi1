@@ -552,7 +552,7 @@ bindZoom app = do
     case zi of
       Just z | i /= z && isJust (A.index ps i) -> Ref.write (Just i) app.zoomIdx *> showZoomPos app
       _ -> pure unit
-  -- 拡大中、自分が操作していなければ左右キーで切り替え（ゲームのキーより先に受け取る）
+  -- 拡大中、自分が操作していなければ左右キーで切り替え（ブラウザの横スクロールは止める）。Esc は一時停止のキーより先に受け取る
   D.onDoc "keydown" \e -> do
     zi <- Ref.read app.zoomIdx
     ps <- Ref.read app.players

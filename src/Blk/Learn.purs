@@ -68,7 +68,7 @@ saveToNew = -1
 errSave :: String
 errSave = "save"
 
--- | できなかったことの文を出す欄：ファイル（読み込み・貼り付け）
+-- | できなかったことの文を出す欄：ファイル（読み込み・貼り付け・コピー）
 errFile :: String
 errFile = "file"
 
@@ -451,7 +451,7 @@ onWorker i m = do
     "bench" -> do
       s0 <- Ref.read st
       cur <- targetWeights s0
-      -- 測っている間に別の重みを選んでいたら、前の重みの結果は出さない（学習中は、学習の途中の重みを測っている）
+      -- 測っている間に別の重みを選んでいたら、前の重みの結果は出さない（学習中は、始めと途中の重みを測っていて、どれも出す）
       let shown = s0.running || m.w == cur
       Ref.modify_ (\s -> s { bench = if shown then Just { w: m.w, avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived } else s.bench, msg = if s.msg == Tx.learn.measuring then "" else s.msg }) st
       render
@@ -685,7 +685,7 @@ outOf s
   | s.dest == destCurrent = Nothing
   | otherwise = Just s.dest
 
--- | 腕前を測る（1つのワーカーに頼み、結果は onWorker の bench で受け取る）
+-- | 「学習する重み」に選んだ重みの腕前を測る（1つのワーカーに頼み、結果は onWorker の bench で受け取る）
 runBench :: St -> TrainSettings -> Effect Unit
 runBench s ts = do
   ws <- poolOf

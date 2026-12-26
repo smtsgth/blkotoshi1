@@ -472,7 +472,7 @@ textSprite text px color = do
 -- 送った盤面から受け取る盤面へ飛ぶものを、画面に重ねた入れ物（#fxLayer）の中の
 -- 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
 -- 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
--- 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
+-- 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer（メニューが開いている間は、そこで隠している）
 
 -- | 画面上の点
 type Point = { x :: Number, y :: Number }

@@ -767,7 +767,7 @@ main = do
   bindHoldTap app
   Menu.bindGarbage app
   Menu.bindSizes app
-  bindZoom app -- 拡大中の左右キーはゲームのキーより先に受け取るので、bindKeys より前に結びつける
+  bindZoom app -- 拡大中の Esc は一時停止より先に受け取るので、bindKeys より前に結びつける
   bindKeys app
   bindAppHeight app
   showFirst app
@@ -876,7 +876,7 @@ bindKeys app = do
 -- ボタン・盤面のタッチ・キーボードを「操作名」に変えて act に渡す。くり返しの間隔・スワイプの距離・キーの表は Blk.Data.Ui にある
 
 -- | piece：今落ちているブロックの番号（はらう途中で固定されて、次のブロックに変わったかを見分ける）
--- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない）
+-- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない。一時停止のキーは、いつでも効く）
 type Controls =
   { buttons :: Array D.Element
   , surface :: D.Element
