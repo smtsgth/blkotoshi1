@@ -165,7 +165,7 @@ export const drawImageImpl = (c, img, x, y, w, h) => c.drawImage(img, x, y, w, h
 export const radialImpl = (c, x0, y0, r0, x1, y1, r1) => c.createRadialGradient(x0, y0, r0, x1, y1, r1);
 export const linearImpl = (c, x0, y0, x1, y1) => c.createLinearGradient(x0, y0, x1, y1);
 export const addStopImpl = (g, o, s) => g.addColorStop(o, s);
-// 小さい文字がヒンティングで角ばらないよう、字形をそのまま（なめらかに）描く
+// 書体・大きさと、速さより字の形の正確さを優先する指定（CSS の text-rendering と同じ）
 export const fontImpl = (c, f) => { c.font = f; c.textRendering = 'geometricPrecision'; };
 export const measureImpl = (c, t) => c.measureText(t).width;
 export const fillTextImpl = (c, t, x, y) => c.fillText(t, x, y);

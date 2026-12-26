@@ -1,10 +1,11 @@
 """画面で使う文字だけの、なめらかに見えるフォント（fonts/*.woff2）を作る。
 
 使い方: python3 tools/mkfont.py 500の元.ttf 800の元.ttf   （要 pip install fonttools brotli）
-元のファイルは Google Fonts の「M PLUS Rounded 1c」（太さ 500 と 800）の全部入りの TTF。
+元のファイルは Google Fonts の「M PLUS Rounded 1c」（太さ 500 と 800）の全部入りの TTF（取り方は docs/HISTORY.md の「文字のフォントを直して自分で配り…」）。
 
-Google が配るものは gasp 表（なめらかにする方法の指定）に「縦方向もなめらかに」が無く、Windows の Firefox で
-文字がギザギザに見えるので、その指定を足す。ここに無い文字は、ブラウザが Google のフォントから出す。
+Google が配るものは gasp 表（なめらかにする方法の指定）に「縦方向もなめらかに」が無い。Windows の Firefox で
+文字がギザギザに見えるのはこのためと考えられるので、その指定を足す。ここに無い文字は、ブラウザが Google の
+フォントから出す（それにも無い記号は端末のフォントから。作るときに、その文字を書き出す）。
 画面に出す文字を増やしたら作り直す（作り直さなくても表示はされるが、その文字だけギザギザになる）。
 """
 import re
@@ -33,8 +34,7 @@ def make(src, weight, chars):
     font = TTFont(src)
     have = set(font.getBestCmap())
     opts = subset.Options()
-    opts.hinting = False  # 字ごとの補正の命令は、もとから入っていない
-    opts.layout_features += ["tnum"]  # 数字の幅をそろえる指定（CSS の tabular-nums）
+    opts.hinting = False  # 補正の命令のための表を外す（字ごとの命令は、もとから入っていない）
     s = subset.Subsetter(opts)
     s.populate(unicodes=chars & have)
     s.subset(font)

@@ -358,7 +358,7 @@ linearGradient = runEffectFn5 linearImpl
 addStop :: Gradient -> Number -> String -> Effect Unit
 addStop = runEffectFn3 addStopImpl
 
--- | 文字の書体・大きさにする（文字を滑らかに描く設定も同時に入れる）
+-- | 文字の書体・大きさにする（速さより字の形の正確さを優先する指定も、同時に入れる）
 font :: Ctx -> String -> Effect Unit
 font = runEffectFn2 fontImpl
 

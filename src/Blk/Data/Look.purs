@@ -7,7 +7,8 @@ import Prelude
 import Data.String as S
 import Foreign.Object as O
 
--- | 画面の文字の字体（キャンバスに描く文字。画面の部品は style.css）
+-- | 画面の文字の字体（キャンバスに描く文字。画面の部品は style.css で、同じ並びにそろえる）。先頭から順に、字のあるフォントを使う
+-- | （Blk Rounded は fonts/ の、画面で使う文字だけのもの）
 fontFamily :: String
 fontFamily = "\"Blk Rounded\", \"M PLUS Rounded 1c\", system-ui, sans-serif"
 

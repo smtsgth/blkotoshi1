@@ -6,8 +6,9 @@ COLOUR: Data/Look.purs のテーマの表の値が CSS 変数として入る（�
 TYPE: M PLUS Rounded 1c。数字は太く大きく
 LAYOUT: 上に情報、中央に盤面（対戦時は、ほかの盤面を小さく並べる）、下に操作ボタン
 */
-/* 画面で使う文字だけのフォント（tools/mkfont.py が作る）。Google のものは、Windows の Firefox で縦方向がなめらかにならず
-   ギザギザに見えるので、直したものを先に使う。ここに無い文字（打った名前の漢字など）は、Google のフォントから出す */
+/* 画面で使う文字だけのフォント（tools/mkfont.py が作る）。Google のものは、Windows の Firefox で
+   ギザギザに見える（縦方向をなめらかにする指定が無いためと考えられる）ので、指定を足したものを先に使う。
+   ここに無い文字は Google のフォント（打った名前の漢字など）、それにも無い記号（↺・▾・絵文字など）は端末のフォントから出る */
 @font-face { font-family: "Blk Rounded"; font-weight: 500; font-display: swap; src: url("../fonts/rounded-500.woff2") format("woff2"); }
 @font-face { font-family: "Blk Rounded"; font-weight: 800; font-display: swap; src: url("../fonts/rounded-800.woff2") format("woff2"); }
 :root {
@@ -21,7 +22,7 @@ body { --dim-d: color-mix(in srgb, var(--dim) 55%, var(--ink)); }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 500 16px/1.45 "Blk Rounded", "M PLUS Rounded 1c", system-ui, sans-serif;
-  text-rendering: geometricPrecision; /* Firefox（Windows）で小さい文字がヒンティングでギザつくのを避け、字形をなめらかに描く */
+  text-rendering: geometricPrecision; /* 速さより字の形の正確さを優先して描く。Windows の Firefox のギザギザはこれでは直らない（フォントの側で直す。上の @font-face） */
   overflow: hidden; user-select: none; -webkit-user-select: none;
   transition: background-color .3s;
 }
