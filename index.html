@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my4ev366">
+<link rel="stylesheet" href="css/style.css?v=my4ewdh5">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -76,11 +76,11 @@
     <ol id="ranking" class="ranking" hidden></ol>
     <div id="resultStats" class="stats" hidden></div>
     <div class="field"><span class="label">人数</span><div class="seg" id="countSeg"></div></div>
-    <div class="field" id="modeField"><span class="label">1人のときのモード（次のゲームから）</span><div class="seg" id="modeSeg"></div>
+    <div class="field" id="modeField"><span class="label">1人のときのモード<small>（次のゲームから）</small></span><div class="seg" id="modeSeg"></div>
       <div class="seg" id="targetSeg"></div>
       <p class="hint" id="modeHint"></p>
     </div>
-    <div class="field"><span class="label">出てくるブロック（次のゲームから）</span><div class="seg" id="pieceSeg"></div>
+    <div class="field"><span class="label">出てくるブロック<small>（次のゲームから）</small></span><div class="seg" id="pieceSeg"></div>
       <div class="vols" id="ratioBox" hidden><label class="vol"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100"></label></div>
     </div>
     <div class="field" id="pcolField"><span class="label">5マスのブロックの色</span><div class="seg" id="pcolSeg"></div></div>
@@ -192,6 +192,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my4ev366"></script>
+<script type="module" src="dist/app.js?v=my4ewdh5"></script>
 </body>
 </html>

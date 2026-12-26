@@ -289,7 +289,8 @@ body.wide .pane.mini .tag { width: 96px; }
 /* メニューの文字を大きめに */
 .card { font-size: 17px; }
 .card h1 { font-size: 34px; }
-.card .label { font-size: 15px; }
+.card .label { font-size: 18px; }
+.card .label small { font-size: 13px; } /* かっこ書きは小さくして、幅360pxでも1行に収める */
 .card .seg button { font-size: 17px; min-height: 40px; }
 .card .seg.mini button { font-size: 16px; min-height: 36px; }
 .card .chip { font-size: 16px; min-height: 38px; }
@@ -299,18 +300,18 @@ body.wide .pane.mini .tag { width: 96px; }
 .card .tune { font-size: 17px; }
 .card .tune small { font-size: 14px; }
 .card .pn, .card .fixed, .card .you { font-size: 16px; }
-.card .vol { font-size: 15px; }
-.card .param b { font-size: 17px; }
+.card .vol { font-size: 17px; }
+.card .param b { font-size: 18px; }
 .card .param small { font-size: 14px; }
-.card .params h3 { font-size: 15px; }
+.card .params h3 { font-size: 18px; }
 .card .actions button { font-size: 20px; }
-.card .sfxList summary { font-size: 16px; }
+.card .sfxList summary { font-size: 18px; }
 .head h2 { font-size: 26px; }
 @media (max-width: 370px) { .card .swatch, .card .skin { font-size: 12px; } }
 .card .seg button { white-space: nowrap; padding: 0 2px; }
 @media (max-width: 370px) {
   .card #pieceSeg button, .card .seg button[data-learn^="fmt:"] { font-size: 15px; }
-  .card .vol { font-size: 14px; padding: 8px 10px; }
+  .card .vol { font-size: 16px; padding: 8px 10px; }
 }
 
 /* 成績・結果 */
@@ -332,7 +333,7 @@ body.wide .pane.mini .tag { width: 96px; }
 .stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
 .stats .recent .dt { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
 .stats .recent small { display: block; font-size: 12px; color: var(--dim); }
-.statsBox summary { font-size: 16px; }
+.statsBox summary { font-size: 18px; }
 .statsBox .chips { justify-content: center; padding-top: 8px; }
 .tag .sub b small { font-size: .75em; color: var(--dim); font-weight: 500; }
 #targetSeg[hidden], #modeHint[hidden] { display: none; }
@@ -392,7 +393,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .statsBox[open] summary::after, .sfxList[open] summary::after, .fold[open] > summary::after { transform: rotate(180deg); }
 .statsBox summary:active, .sfxList summary:active, .fold summary:active { background: var(--btn); box-shadow: 0 1px 0 rgba(0, 0, 0, .1); transform: translateY(2px); }
 .statsBox[open] > summary, .sfxList[open] > summary, .fold[open] > summary { margin-bottom: 8px; }
-.fold summary { font-size: 16px; }
+.fold summary { font-size: 18px; }
 .fold > summary ~ * + * { margin-top: 14px; }
 
 /* 対戦画面の操作説明（スマホは指の操作、キーボードのある画面はキー） */
@@ -408,7 +409,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .b64box { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font: 12px/1.4 monospace; color: var(--ink); resize: vertical; word-break: break-all; }
 
 /* 学習の画面：項目名とその説明 */
-.llabel { font-size: 15px; font-weight: 800; color: var(--ink); }
+.llabel { font-size: 18px; font-weight: 800; color: var(--ink); }
 .ldesc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim-d); }
 .record.sub { font-size: 14px; font-weight: 700; color: var(--dim-d); }
 #learnBody { display: flex; flex-direction: column; gap: 16px; padding-top: 6px; }
