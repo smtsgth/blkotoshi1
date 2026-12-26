@@ -24,7 +24,7 @@ import Blk.AIControl as AC
 import Blk.Dom as D
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( FontSizes, Settings, SoundSet, arenaPad, calloutUnits, gap, minCell, orientationDelay, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
+  ( FontSizes, Settings, SoundSet, arenaPad, calloutMin, calloutShort, calloutUnits, gap, minCell, orientationDelay, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
   , tagPad, visibleHeight, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
 import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
@@ -722,7 +722,9 @@ callout i cleared combo = do
       D.toggleClass e "show" (not a)
       D.toggleClass e "show2" a
 
--- | 消した行数と連続回数の枠の、置き場所と大きさを決める（盤面の右下。HOLD・NEXT の帯が無いときは隠す）
+-- | 消した行数と連続回数の枠の、置き場所と大きさを決める（盤面の右下。HOLD・NEXT の帯が無いときは隠す）。
+-- | 帯が狭くて文字が入らないときは calloutMin まで広げる。隣の盤面や画面の端に当たらないように、右へは盤面どうしの間の半分までにして、
+-- | 残りは左（盤面の右下のすみ）に重ねる。とても低い盤面では、見出しを省く
 placeCallout :: App -> Maybe D.Element -> Number -> Number -> Boolean -> Effect Unit
 placeCallout app me cell u hasSide = for_ me \e -> do
   par <- D.parent e
@@ -734,10 +736,13 @@ placeCallout app me cell u hasSide = for_ me \e -> do
     ol <- D.offsetLeft r
     ot <- D.offsetTop r
     ph <- D.clientHeight par
-    D.setStyle e "left" (px (ol + toNumber sz.cols * cell + sideGap))
+    let w = max calloutMin (R.sideWidth u)
+        extra = w - R.sideWidth u
+    D.setStyle e "left" (px (ol + toNumber sz.cols * cell + sideGap - max 0.0 (extra - gap / 2.0)))
     D.setStyle e "top" ""
     D.setStyle e "bottom" (px (ph - (ot + toNumber sz.rows * cell))) -- 盤面の下端にそろえる
-    D.setStyle e "width" (px (R.sideWidth u))
+    D.setStyle e "width" (px w)
+    D.toggleClass e "short" (toNumber sz.rows * cell < calloutShort)
 
 -- | 消した行数と連続回数の表示を、全員ぶん消す（ゲームを始めるとき）
 resetCallouts :: Effect Unit

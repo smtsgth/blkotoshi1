@@ -60,6 +60,14 @@ sideExtra = 2.0
 calloutUnits :: Number
 calloutUnits = 8.2
 
+-- | 「消去」「連続」の枠の幅の下限(px)。HOLD・NEXT の幅がこれより狭い小さな盤面でも、文字が重ならないように
+calloutMin :: Number
+calloutMin = 28.0
+
+-- | 盤面の高さがこれ(px)より低いときは、「消去」「連続」の見出しを省いて数字だけにする（枠が盤面の大半を隠さないように）
+calloutShort :: Number
+calloutShort = 110.0
+
 -- | 名前欄の文字の大きさ(px)：拡大表示（big）・小さな盤面（mini）・ふつう（normal）と、入らないときに縮める下限（min）
 type FontSizes = { big :: Int, mini :: Int, normal :: Int, min :: Int }
 
