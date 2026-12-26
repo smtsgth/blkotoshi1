@@ -444,5 +444,5 @@ foreign import downloadText :: String -> String -> Effect Unit
 foreign import downloadBytes :: String -> Bytes -> Effect Unit
 -- | クリップボードにコピーする（使えなければ false）
 foreign import copyText :: String -> Effect Boolean
--- | ファイルを選んで、名前と中身を渡す
-foreign import pickBytes :: (String -> Bytes -> Effect Unit) -> Effect Unit
+-- | ファイルを選んで、名前と中身を渡す（accept：選べるものの一覧。HTML の accept と同じ書き方）
+foreign import pickBytes :: String -> (String -> Bytes -> Effect Unit) -> Effect Unit

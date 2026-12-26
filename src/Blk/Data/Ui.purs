@@ -190,6 +190,11 @@ filePrefix = "blk-net-"
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
+-- | 重みを読み込むとき、ファイルを選ぶ画面で選べるもの（拡張子と種類）。書き出せる3つの形式がどれも入るようにする。
+-- | スマホは拡張子でなく種類で絞るので、種類も並べる（safetensors は決まった種類がなく、octet-stream になる）
+acceptFiles :: String
+acceptFiles = ".json,.safetensors,.txt,application/json,text/plain,application/octet-stream"
+
 -- | 学習中に重みを保存する間隔(ms)
 autoSaveMs :: Number
 autoSaveMs = 10000.0

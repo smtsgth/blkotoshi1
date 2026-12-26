@@ -34,7 +34,7 @@ import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Data.AI (learnConfig)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, slotMax, slotNameMax)
+import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, slotMax, slotNameMax)
 import Blk.Settings (attr, button, disabledIf, pressed)
 import Blk.Train as T
 
@@ -615,7 +615,7 @@ importFile = do
   s <- Ref.read st
   -- 入れる枠がないときは、ファイルを選ぶ前に知らせる
   if isNothing (overwriting s) && isFull s then cannot errFile (Tx.learn.full slotMax)
-  else D.pickBytes \fname bytes -> do
+  else D.pickBytes acceptFiles \fname bytes -> do
     case fromBytes bytes of
       Just r -> void (putSlot { at: errFile, name: if Str.trim r.name /= "" then r.name else stripExt fname, keepName: false, w: r.w, done: Tx.learn.loaded })
       Nothing -> cannot errFile Tx.learn.badFile

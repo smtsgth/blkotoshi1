@@ -292,10 +292,10 @@ const download = (name, data, type) => {
 export const downloadText = name => text => () => { download(name, text, 'application/json'); };
 // バイト列をファイルに書き出す
 export const downloadBytes = name => bytes => () => { download(name, bytes, 'application/octet-stream'); };
-// ファイルを選んで、名前と中身（バイト列）を渡す
-export const pickBytes = cb => () => {
+// ファイルを選んで、名前と中身（バイト列）を渡す（accept：選べるものの一覧）
+export const pickBytes = accept => cb => () => {
   const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.json,.safetensors,application/json';
+  input.type = 'file'; input.accept = accept;
   input.onchange = () => {
     const f = input.files && input.files[0];
     if (f) f.arrayBuffer().then(b => cb(f.name)(new Uint8Array(b))());
