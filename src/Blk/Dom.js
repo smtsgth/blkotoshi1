@@ -62,6 +62,7 @@ export const target = e => e.target;
 export const clientX = e => e.clientX;
 export const clientY = e => e.clientY;
 export const key = e => e.key;
+export const clickCount = e => e.detail;
 export const keyRepeat = e => e.repeat;
 export const pointerId = e => e.pointerId;
 export const pointerType = e => e.pointerType;

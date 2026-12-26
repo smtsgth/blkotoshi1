@@ -140,6 +140,8 @@ body:not(.watch) .pane { cursor: default; }
   padding: 16px; background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px);
 }
 .overlay.on { display: flex; }
+/* 結果を出した直後（Menu.purs の showOverlay）。連打の続きで設定を押さないように */
+.overlay.guard .card { pointer-events: none; }
 /* Firefox では後ろをぼかす処理（backdrop-filter）が重いので、ぼかさずに背景を濃くする */
 @supports (-moz-appearance: none) {
   .overlay { backdrop-filter: none; background: color-mix(in srgb, var(--bg) 86%, transparent); }

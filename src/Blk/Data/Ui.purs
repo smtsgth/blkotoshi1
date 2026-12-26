@@ -134,6 +134,10 @@ bgPreviewScale = 0.5
 menuDuck :: Number
 menuDuck = 0.5
 
+-- | 結果の画面を出してから、押せるようになるまでの時間(ms)
+resultGuardMs :: Int
+resultGuardMs = 700
+
 -- | 「全AIに反映しました」「消しました」を元の表示に戻すまでの時間(ms)
 doneMs :: Int
 doneMs = 1400

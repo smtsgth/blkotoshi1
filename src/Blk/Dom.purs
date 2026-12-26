@@ -82,6 +82,8 @@ foreign import target :: Event -> Element
 foreign import clientX :: Event -> Number
 foreign import clientY :: Event -> Number
 foreign import key :: Event -> String
+-- | click が何回目の連打か（指やマウスでなく、キーで押したときは 0）
+foreign import clickCount :: Event -> Int
 -- | 押しっぱなしで OS が送るくり返しか
 foreign import keyRepeat :: Event -> Boolean
 -- | 指（マウス）ごとの番号、種類（"mouse"・"touch"・"pen"）、押しているボタン（0 は押していない）

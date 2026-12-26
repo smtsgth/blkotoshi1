@@ -214,7 +214,7 @@ refresh = do
 render :: Effect Unit
 render = do
   s <- Ref.read st
-  on <- Ref.read N.learnOn
+  on <- if s.running then pure s.wasOnline else Ref.read N.learnOn -- 学習中は止めているので、終わったら戻す値を出す
   curW <- N.current
   box <- toMaybe <$> D.byIdN "learnBody"
   for_ box \e -> do
@@ -237,8 +237,8 @@ render = do
         <> field "online" Tx.learn.online "seg" (onOff "online" on)
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
-        <> learnBtn "bench" (attr "class" "chip all") Tx.learn.measure
-        <> learnBtn "random" (attr "class" "chip all") Tx.learn.randomize
+        <> learnBtn "bench" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.measure
+        <> learnBtn "random" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.randomize
         <> "</div><p class=\"hint\">" <> Tx.learn.total s.total <> "</p>"
     -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
     toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
@@ -454,7 +454,7 @@ onWorker i m = do
       -- 測っている間に別の重みを選んでいたら、前の重みの結果は出さない（学習中は、始めと途中の重みを測っていて、どれも出す）
       let shown = s0.running || m.w == cur
       Ref.modify_ (\s -> s { bench = if shown then Just { w: m.w, avgLines: m.avgLines, avgMoves: m.avgMoves, survived: m.survived } else s.bench, msg = if s.msg == Tx.learn.measuring then "" else s.msg }) st
-      render
+      refresh -- 学習中にも来るので、画面は作り直さない（名前を打っている欄から外れてしまう）
     _ -> pure unit
 
 -- | 並列のワーカーの重みを平均する。各ワーカーは別々に学習した重みを持ち、平均して配り直すことで1本の重みに合わせる（同じ形の配列を前提）
@@ -520,8 +520,9 @@ action a ts = do
   Ref.modify_ (_ { err = noErr }) st -- 次のボタンを押したら、できなかったことの文は消す
   s <- Ref.read st
   case a of
-    _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> unless s.running do
-      Ref.write (v == "on") N.learnOn
+    _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> do
+      -- 学習中は、終わったら戻す値のほうを変える
+      if s.running then Ref.modify_ (_ { wasOnline = v == "on" }) st else Ref.write (v == "on") N.learnOn
       D.storeSet "learn" (v == "on")
     _ | Just v <- Str.stripPrefix (Str.Pattern "awake:") a -> do
       let on = v == "on"

@@ -23,7 +23,7 @@ import Blk.Data.Look (titleColors)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
-  , swatchPieces, tipMs )
+  , resultGuardMs, swatchPieces, tipMs )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine as E
@@ -235,6 +235,10 @@ showOverlay app kind title text = do
   D.toggleClass ov "on" true
   el "menuView" >>= flip D.setScrollTop 0.0 -- 前にスクロールした位置のままだと、結果や題名が見えないため
   Snd.setDuck app.sound menuDuck
+  -- 結果は急に出るので、少しの間は押せなくする（落とすボタンを連打していると、同じ所にある設定を押してしまう）
+  when (kind == "result") do
+    D.toggleClass ov "guard" true
+    void (D.setTimeout_ resultGuardMs (D.toggleClass ov "guard" false))
 
 -- | メニューの枠をしまい、小さくしていた BGM を元の大きさに戻す
 hideOverlay :: App -> Effect Unit
@@ -314,7 +318,11 @@ keep app key f v = do
 restartIdle :: App -> Effect Unit
 restartIdle app = do
   game <- inGame app
-  unless game (clearPlayers app *> layout app)
+  unless game do
+    s <- Ref.read app.set
+    setSize app s.cols s.rows -- 一時停止中に変えた大きさも、ここで見た目に出す
+    clearPlayers app
+    layout app
 
 -- | 一人用モードの目標（行数か分）
 chooseTarget :: App -> String -> Effect Unit
@@ -597,8 +605,8 @@ withSound app play = Snd.unlock app.sound >>= \ok -> when ok play
 -- | 音：最初のタップで使えるようにする、効果音の試聴、BGM・音色・音量、ボタンを押したときの音
 bindSound :: App -> Effect Unit
 bindSound app = do
-  -- 最初のタップで音を使えるようにし、BGM を流し始める
-  D.onDocCaptureUntil "pointerdown" \_ -> do
+  -- 最初のタップかキーで音を使えるようにし、BGM を流し始める
+  for_ [ "pointerdown", "keydown" ] \ev -> D.onDocCaptureUntil ev \_ -> do
     ok <- Snd.unlock app.sound
     when ok do
       has <- Snd.hasBgm app.sound
@@ -716,6 +724,10 @@ bindGarbage app = do
     -- 指を置いたまま画面をスクロールした：押す前の値に戻す
     D.on b "pointercancel" \_ -> stopRep *> (Ref.read before >>= setGarbage app r)
     D.on b "contextmenu" D.preventDefault
+    -- キー（Enter・Space）で押したときは pointerdown が来ないので、click で1回ぶん変える
+    D.on b "click" \e -> when (D.clickCount e == 0) do
+      d <- maybe 0.0 numOf <$> dataOf b "d"
+      adjust app r d *> showTip r
   renderGarbage app
 
 -- ===== 盤面の大きさ・5マスの割合 =====
