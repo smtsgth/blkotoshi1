@@ -877,7 +877,7 @@ bindKeys app = do
     , cellSize: Ref.read app.views <#> \vs -> maybe fallbackCell (\v -> if v.cell == 0.0 then fallbackCell else v.cell) (A.head vs)
     , piece: Ref.read app.players >>= \ps -> maybe (pure 0) (\me -> _.pieceId <$> Ref.read me.game) (A.head ps)
     , act: \a -> act app a E.anySlot
-    -- メニューが出ていて、調整か学習の画面を開いているときは、それを閉じるだけ（見えないところでゲームが再開していた）
+    -- メニューが出ていて、調整か学習の画面を開いているときは、それを閉じてメニューに戻るだけ（前は、画面が消えてゲームが急に再開していた）
     , pause: do
         menu <- D.hasClass overlay "on"
         closed <- if menu then Menu.closeSub app else pure false
@@ -914,7 +914,7 @@ type Controls =
 -- |   下へ素早くはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり。
 -- |   はらう途中でも1段下げは出るので、そこで固定されたら、次のブロックは下げも落としもしない
 -- |   （①②とも、マウスは左ボタンだけ）
--- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は一時停止（文字を打つ欄では効かない）。
+-- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は c.pause（一時停止・再開など。文字を打つ欄では効かない）。
 -- |   Ctrl・Alt・Command と一緒のキーは、どちらにも使わない
 bindControls :: Controls -> Effect Unit
 bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c

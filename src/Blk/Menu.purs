@@ -214,6 +214,7 @@ renderSwitches app = do
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
 -- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。"result" では、出した直後だけ押せなくする。
+-- | 出している間は、後ろの画面（#app）を押すこともキーで選ぶこともできなくする（hideOverlay で戻す）
 -- | title・text は上に出す題名と説明（text が空なら出さない）。順位と結果の数字はいったん隠し、結果のときは Blk.Main がこのあとで出す
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
@@ -233,7 +234,7 @@ showOverlay app kind title text = do
   renderMenu app
   ov <- el "overlay"
   D.toggleClass ov "on" true
-  el "app" >>= flip D.setInert true -- 後ろのボタンを、Tab で選んだり Enter で押したりできないように（一時停止のボタンが選ばれたまま残っていた）
+  el "app" >>= flip D.setInert true -- 一時停止のボタンが選ばれたまま残って、再開したあとの Enter でまた止まるのも、これで防ぐ
   el "menuView" >>= flip D.setScrollTop 0.0 -- 前にスクロールした位置のままだと、結果や題名が見えないため
   Snd.setDuck app.sound menuDuck
   -- 結果は急に出るので、少しの間は押せなくする（落とすボタンを連打していると、同じ所にある設定を押してしまう）
@@ -520,7 +521,8 @@ closeLearn app = do
   renderMenu app
   el "learnOpen" >>= D.focus
 
--- | 調整か学習の画面が開いていれば閉じてメニューに戻り、true を返す（一時停止のキーは、開いている画面を先に閉じる）
+-- | 調整か学習の画面が開いていれば閉じてメニューに戻り、true を返す。一時停止のキーが使う（Main の bindKeys）。
+-- | メニューの代わりに出す画面を増やしたら、ここにも足す
 closeSub :: App -> Effect Boolean
 closeSub app = do
   ai <- not <$> (el "aiView" >>= flip D.matches "[hidden]")

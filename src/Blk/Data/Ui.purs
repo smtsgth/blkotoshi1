@@ -104,7 +104,7 @@ replaySpeeds = [ 1, 2, 4 ]
 replayTailMs :: Number
 replayTailMs = 1500.0
 
--- | 一時停止のキー
+-- | 一時停止と再開のキー（調整・学習の画面では、その画面を閉じてメニューに戻る。拡大中の Escape は、拡大を閉じる）
 pauseKeys :: Array String
 pauseKeys = [ "p", "P", "Escape" ]
 
@@ -112,7 +112,7 @@ pauseKeys = [ "p", "P", "Escape" ]
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
--- | キーボードのキーと操作（パソコンで確かめるとき用）。大文字は CapsLock のとき（Ctrl などと一緒のときは、この表も pauseKeys も使わない）
+-- | キーボードのキーと操作（パソコンで遊ぶとき）。大文字は CapsLock のとき（Ctrl などと一緒のときは、この表も pauseKeys も使わない）
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
