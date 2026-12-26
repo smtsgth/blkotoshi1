@@ -494,7 +494,7 @@ gather i m = do
     refresh
   else Ref.modify_ (_ { reports = reports }) st
 
--- | 全部のワーカーが止まったら、重みを平均して、止めた知らせを出す
+-- | 全部のワーカーが止まったら、重みを平均して保存し、止めた知らせを出す（保存枠を保存できなければ、代わりにそのことを出す）
 finish :: Array Msg -> Effect Unit
 finish ms = do
   putWeights (averageW ms)

@@ -493,13 +493,13 @@ saveReplay app ps = do
       pure (if ok then Just id else Nothing)
     _, _ -> pure Nothing
 
--- | 成績を保存して、成績から使わなくなったリプレイを消す
+-- | 成績から使わなくなったリプレイを消して、成績を保存する
 keepStats :: App -> Effect Unit
 keepStats app = do
   ids <- S.replays <$> Ref.read app.stats
   Rp.prune ids -- 先に消して、空きを作ってから保存する
   ok <- saveStats app
-  -- 空きが足りないときは、いちばん新しいリプレイをあきらめて、成績だけでも残す
+  -- 空きが足りないときは、いちばん新しいリプレイ（名前は時刻）をあきらめて、成績だけでも残す（その行の ▶ は「再生できません」になる）
   unless ok (Rp.prune (A.filter (\x -> Just x /= maximum ids) ids) *> void (saveStats app))
 
 -- | 結果の画面の数字の表（数字と決まった文字だけ。打った文字は入らない）。solo：一人用か、
@@ -841,7 +841,7 @@ bindPause app = do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound
 
--- | HOLD の枠をタップすると、その枠と入れ替える
+-- | HOLD の枠をタップ（左クリック）すると、その枠と入れ替える
 bindHoldTap :: App -> Effect Unit
 bindHoldTap app = do
   side0 <- el "side0"
@@ -879,7 +879,7 @@ bindKeys app = do
 -- ボタン・盤面のタッチ・キーボードを「操作名」に変えて act に渡す。くり返しの間隔・スワイプの距離・キーの表は Blk.Data.Ui にある
 
 -- | piece：今落ちているブロックの番号（はらう途中で固定されて、次のブロックに変わったかを見分ける）
--- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない。一時停止のキーは、いつでも効く）
+-- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない。一時停止のキーは、そのときも効く）
 type Controls =
   { buttons :: Array D.Element
   , surface :: D.Element
@@ -896,7 +896,9 @@ type Controls =
 -- |   動かさずに離せば回転（盤面の左半分は左回り、右半分は右回り）。指が1マス進むごとに移動、下へは1マスの swipe.down 倍で1段下げ、
 -- |   下へ素早くはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり。
 -- |   はらう途中でも1段下げは出るので、そこで固定されたら、次のブロックは下げも落としもしない
--- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は一時停止（文字を打つ欄では効かない）
+-- |   （①②とも、マウスは左ボタンだけ）
+-- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は一時停止（文字を打つ欄では効かない）。
+-- |   Ctrl・Alt・Command と一緒のキーは、どちらにも使わない
 bindControls :: Controls -> Effect Unit
 bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c
 

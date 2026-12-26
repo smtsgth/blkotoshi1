@@ -112,7 +112,7 @@ pauseKeys = [ "p", "P", "Escape" ]
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
--- | キーボードのキーと操作（パソコンで確かめるとき用）。大文字は CapsLock のとき
+-- | キーボードのキーと操作（パソコンで確かめるとき用）。大文字は CapsLock のとき（Ctrl などと一緒のときは、この表も pauseKeys も使わない）
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"

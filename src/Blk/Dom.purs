@@ -124,6 +124,7 @@ foreign import userAgent :: Effect String
 foreign import locationSearch :: Effect String
 
 foreign import storeGetImpl :: String -> Effect (Nullable Json)
+-- | 保存する（できなくても知らせない。知りたいときは storeTry）
 foreign import storeSet :: forall a. String -> a -> Effect Unit
 -- | 保存して、できたかを返す（容量が足りないなどで、できなければ false）
 foreign import storeTry :: forall a. String -> a -> Effect Boolean

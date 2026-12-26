@@ -221,7 +221,7 @@ upgrade w
         b3 = A.slice (o3 + s.b) (o3 + s.b + 1) w
       Just (l1 <> b1 <> l2 <> b2 <> l3 <> b3)
 
--- | 重みを入れ替える（今の形か昔の形なら入れ替えて true。合わなければ何もしない）
+-- | 重みを入れ替える（今の形か昔の形なら入れ替えて true。合わなければ何もしない）。数でないものや、maxWeight 以上に大きいものは 0 にする
 replace :: Array Number -> Effect Boolean
 replace w0 = case upgrade w0 of
   Nothing -> pure false
@@ -282,7 +282,7 @@ toFile name w =
         ]
     }
 
--- | ファイルの文字から重みを読む。（名前, 重み）。形が合わなければ Nothing
+-- | ファイルの文字から重みを読む。（名前, 重み）。形が合わないか、数でないものがあれば Nothing
 fromFile :: String -> Maybe { name :: String, w :: Weights }
 fromFile text = do
   v <- toMaybe (parseJson text)
@@ -354,7 +354,7 @@ fromBytes bytes = case fromSafetensorsBytes bytes of
     Just r -> Just r
     Nothing -> fromBase64Text (bytesToText bytes)
 
--- | safetensors のバイト列から重みを読む（float32／float64／float16／bfloat16）
+-- | safetensors のバイト列から重みを読む（float32／float64／float16／bfloat16）。形が合わないか、数でないものがあれば Nothing
 fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
   p <- toMaybe (safetensorsParts bytes)
