@@ -172,7 +172,7 @@ ultra = { id: "ultra", name: "分間", menu: "時間制限", unit: "分", target
 modes :: Array Mode
 modes = [ endless, sprint, ultra ]
 
--- | 成績に残す「最近の結果」の件数
+-- | 成績に残す「最近の結果」と「CPUのゲーム」の件数（それぞれ）
 recentMax :: Int
 recentMax = 30
 

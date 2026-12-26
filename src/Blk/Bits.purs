@@ -122,7 +122,7 @@ foreign import clearImpl :: Fn2 (Array Int) Int (Array Int)
 
 -- ===== 速さのため =====
 -- よく呼ぶ処理は、ループを関数の外に出し（呼ぶたびに関数を作らないように）、
--- 引数をまとめて渡す形（FnN）にしている。考えている中身は JavaScript 版と同じ
+-- 引数をまとめて渡す形（FnN）にしている
 
 -- 形を (x, y) に置いたとき、形の i 段目以降が盤面と重なるか、底を抜けるか（形の上から順に調べる）
 hitsFrom :: Int -> Array Int -> Form -> Int -> Int -> Int -> Boolean
@@ -268,7 +268,6 @@ placements env b t =
               | Just res <- runFn5 dropAt env b form x y0 -> void (STA.push { r: form.r, x, b: res.b, cleared: res.cleared } out)
             _ -> pure unit
       STA.unsafeFreeze out
-
 
 -- | おじゃまの1段：1か所だけ空き（hole は空きの列）
 garbageRow :: Env -> Int -> Int

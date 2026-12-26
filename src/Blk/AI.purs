@@ -71,7 +71,7 @@ type Result = { plan :: Nullable Plan, hold :: Boolean }
 -- | 盤面の良さ（手で決めた式。ニューラルネットを使わないときの評価）。
 -- | 高さ・穴・でこぼこを減点し、消した行を加点する。4行消し・5行消しを狙う設定のときは、井戸（1列だけ空けた深い溝）を加点し、
 -- | 積み上がりすぎ（安全な高さより上。4マスだけなら盤面の半分）を強く減点する。
--- | small：小さな消し（4行・5行未満）の行数（減点に使う）
+-- | small：小さな消し（4行未満）の行数（減点に使う）
 evaluate :: Fn7 Env AICfg (Array Int) Int Int Int Int Number
 evaluate = mkFn7 \env c b lines tetrises pentas small ->
   let
@@ -167,7 +167,7 @@ bestMove env c bits queue hold =
           kept
       in
         -- 置ける場所がなければ（詰み）、そこまでの候補で決める
-        if A.null next then beam else next -- 先で詰むなら、そこまでの結果で決める
+        if A.null next then beam else next
     final = if depth >= 1 then foldl grow start (A.range 1 depth) else start
     scores = foldl (\m n -> M.insertWith max n.root n.s m) M.empty (if depth >= 1 then final else start)
   in

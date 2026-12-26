@@ -94,8 +94,8 @@ defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text
 data Kind
   = Land (Array Pt)
   | RowFlash (Array Int) Tier
-  | Sweep Number Number
-  | Ring (Maybe Number) Boolean
+  | Sweep Number Number -- 上端・下端の行
+  | Ring (Maybe Number) Boolean -- 中心の行（Nothing は盤面の真ん中）・大きい輪か
   | Glow
   | Dot { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number }
   | Star { x :: Number, y :: Number, vy :: Number, size :: Number }
@@ -525,7 +525,7 @@ newParts layer style size = do
   beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
   pure { head, trail, ring, beam }
 
--- | おじゃまを送る演出を始める。onHit は届いたときに呼ぶ（飛ばすものがない "text" のときと、飛んでいる数が上限のときは、すぐ呼ぶ）
+-- | おじゃまを送る演出を始める。onHit は届いたときに呼ぶ（飛ばすものがない "text" のときと、飛んでいる数が上限のときは、すぐ呼ぶ。"none" では呼ばない）
 sendShot :: AttackFx -> String -> D.Rect -> D.Rect -> Int -> Effect Unit -> Effect Unit
 sendShot fx style from to n onHit = do
   shots <- Ref.read fx.shots

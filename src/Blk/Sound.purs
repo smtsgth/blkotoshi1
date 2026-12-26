@@ -411,7 +411,7 @@ playSfx kit x t count = for_ x.voices case _ of
 sfxTable :: O.Object Sfx
 sfxTable = O.fromFoldable (map (\x -> Tuple x.id x) sfxList)
 
--- | 効果音を鳴らす。force でなければ、同じ音が続きすぎないように間引く。arg は連続消去の数など
+-- | 効果音を鳴らす。force でなければ、同じ音が続きすぎないように間引く。arg は連続消去の数（連続消去の音の高さに使う。ほかの音では使わない）
 play :: Sound -> String -> Boolean -> Int -> Effect Unit
 play s name force arg = Ref.read s.graph >>= case _ of
   Nothing -> pure unit
@@ -451,7 +451,7 @@ midiOf :: Track -> Int -> Int
 midiOf tr deg = tr.root + 12 * (deg `div` 7) + at tr.scale (deg `mod` 7)
 
 -- | 4小節のメロディを作り、後半は最後の小節だけ作り直して8小節にする。
--- | 最後の小節は、その和音の根音で始めて8分音符3つめまで鳴らし、あとは休む
+-- | 最後の小節は、その和音の根音で始めて8分音符 melodyRules.lastNotes 個めまで鳴らし、あとは休む
 composeSong :: Track -> Song
 composeSong tr =
   let

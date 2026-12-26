@@ -222,7 +222,7 @@ drawShape shape c x y s col = case shape of
     D.fill c
   pairs pts = A.mapMaybe (\i -> { x: _, y: _ } <$> A.index pts (2 * i) <*> A.index pts (2 * i + 1)) (A.range 0 (A.length pts / 2 - 1))
 
--- | 表に無い id なら無地
+-- | id から背景を探す（表に無ければ無地）
 findBackground :: String -> Background
 findBackground id = fromMaybe plainBg (A.find (\b -> b.id == id) backgrounds)
 
@@ -243,7 +243,7 @@ applyBackground id el scale = do
   -- 16.0 ではなく 16 と書く（JavaScript の数の書き方と同じに）
   show' n = let s = show n in fromMaybe s (S.stripSuffix (S.Pattern ".0") s)
 
--- 設定：5マスに専用の色を使うか、5マスだけ別の見た目にするか（null なら4マスと同じ）
+-- | 5マスのブロックに専用の色を使うか（使わなければ、4マスの7色から借りる）
 pentoColorsRef :: Ref.Ref Boolean
 pentoColorsRef = unsafePerformEffect (Ref.new true)
 
@@ -255,7 +255,7 @@ pentoSkinRef = unsafePerformEffect (Ref.new Nothing)
 setPentoColors :: Boolean -> Effect Unit
 setPentoColors on = Ref.write on pentoColorsRef
 
--- | 5マスのブロックの見た目を決める
+-- | 5マスのブロックの見た目を決める（Nothing なら4マスと同じ）
 setPentoSkin :: Maybe Skin -> Effect Unit
 setPentoSkin s = Ref.write s pentoSkinRef
 

@@ -242,12 +242,12 @@ learnOn = unsafePerformEffect (Ref.new false)
 
 -- ===== 重みのファイル =====
 
--- | 重みをファイル（JSON）にする・ファイルから読む
--- | 形式（blk-net、version 1）は層ごとの行列で、他の道具でも読める：
--- |   { "format": "blk-net", "version": 1, "name": "名前", "shape": [67,48,24,1], "activation": "relu",
--- |     "layers": [ { "W": [[…67個]×48行], "b": [48個] }, { "W": [[…48個]×24行], "b": [24個] }, { "W": [[…24個]×1行], "b": [1個] } ] }
--- | W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
--- | 数の並びだけの JSON（tools/train.mjs の出力）も読める。
+-- 重みをファイル（JSON）にする・ファイルから読む
+-- 形式（blk-net、version 1）は層ごとの行列で、他の道具でも読める：
+--   { "format": "blk-net", "version": 1, "name": "名前", "shape": [67,48,24,1], "activation": "relu",
+--     "layers": [ { "W": [[…67個]×48行], "b": [48個] }, { "W": [[…48個]×24行], "b": [24個] }, { "W": [[…24個]×1行], "b": [1個] } ] }
+-- W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
+-- 数の並びだけの JSON（tools/train.mjs の出力）も読める。
 
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
@@ -317,6 +317,8 @@ fromFile text = do
     if A.length wr == n && A.all (\r -> A.length r == k) wr && A.length b == n then Just (A.concat wr <> b) else Nothing
 
 -- ===== safetensors =====
+
+-- | 今の形のテンソルの名前と形
 tensors :: Array { name :: String, shape :: Array Int }
 tensors = tensorsOf curShape
 

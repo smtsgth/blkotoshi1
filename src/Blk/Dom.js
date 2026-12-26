@@ -85,7 +85,7 @@ export const reducedMotion = () => { try { return matchMedia('(prefers-reduced-m
 export const vibrate = p => () => { try { navigator.vibrate && navigator.vibrate(p.length === 1 ? p[0] : p); } catch (e) { /* 非対応なら何もしない */ } };
 export const viewportHeight = () => (window.visualViewport && window.visualViewport.height) || window.innerHeight;
 export const onViewportResize = f => () => { window.visualViewport && window.visualViewport.addEventListener('resize', () => f()); };
-// ページ全体を覆う見えない目印を置き、画面に実際に映っている部分（上端と高さ）を知らせる
+// 高さが画面いっぱいの、見えない目印（幅 1px）を置き、画面に実際に映っている部分（上端と高さ）を知らせる
 export const watchVisible = f => () => {
   const m = document.createElement('div');
   m.setAttribute('aria-hidden', 'true');
@@ -302,7 +302,7 @@ export const pickBytes = cb => () => {
   };
   input.click();
 };
-// 文字をクリップボードにコピーする（使えなければ false）
+// 文字をクリップボードにコピーする（使えなければ false。新しい方法では頼むだけで、あとから断られても true のまま）
 export const copyText = text => () => {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(() => {}); return true; }

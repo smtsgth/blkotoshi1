@@ -180,7 +180,7 @@ data Event
   | Attack Int -- 相手に送る段数
   | Cleared Int -- 消したライン数
   | Garbage Int -- せり上がった段数
-  | LevelUp Int
+  | LevelUp Int -- レベルが上がった（上がったあとのレベル）
 
 -- | 1回の操作の結果：新しい状態と、起きたことの一覧
 type Step = { game :: Game, events :: Array Event }
@@ -418,7 +418,7 @@ hardDrop g
       in
         lock true (g { score = g.score + (y - g.piece.y) * dropPoints.hard, piece = g.piece { y = y } })
 
--- | まだせり上がっていないおじゃまの合計と、そのうちもうせり上がれる段数
+-- | まだせり上がっていないおじゃまの合計段数
 pending :: Game -> Int
 pending g = totalGarbage g.incoming
 
@@ -598,7 +598,7 @@ takeGarbage ready = go 0
 totalGarbage :: forall r. Array { n :: Int | r } -> Int
 totalGarbage xs = sum (map _.n xs)
 
--- | おじゃまを受け取る（遅れのぶん、せり上がれるのは後になる）
+-- | おじゃまを受け取る（遅れのぶん、せり上がれるのは後になる）。溜まる合計は盤面の段数までで、こえたぶんは捨てる
 receive :: Int -> Game -> Game
 receive n0 g =
   let

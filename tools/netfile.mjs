@@ -11,6 +11,7 @@ const rows = (w, n, k, o) => Array.from({ length: n }, (_, j) => w.slice(o + j *
 const tensorsOf = s => [['fc1.weight', [s.a, s.i]], ['fc1.bias', [s.a]], ['fc2.weight', [s.b, s.a]], ['fc2.bias', [s.b]], ['fc3.weight', [1, s.b]], ['fc3.bias', [1]]];
 const tensors = tensorsOf(curShape);
 const sizes = { F64: 8, F32: 4, F16: 2, BF16: 2 };
+// float16 の2バイト（整数として読んだもの）を、数にする
 const half = h => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff; return e === 0 ? s * f * 2 ** -24 : e === 31 ? (f ? NaN : s * Infinity) : s * (1 + f / 1024) * 2 ** (e - 15); };
 // 昔の形の重みは、Net.purs の upgrade で今の形にする。どの形にも合わない数の並びは、そのまま返す（N.replace が受け付けない）
 export const upgradeWeights = w => { const u = N.upgrade(w); return u instanceof M.Just ? u.value0 : w; };

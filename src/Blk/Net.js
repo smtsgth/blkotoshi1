@@ -1,4 +1,4 @@
-// ニューラルネットの重み（数の配列）を読み書きするための、判断を持たない橋渡し
+// ニューラルネットのための、判断を持たない橋渡し：重み（数の配列）の読み書き、数の計算のループ、重みのファイルのバイト列の変換
 export const getN = (a, i) => a[i];
 export const setN = (a, i, v) => { a[i] = v; };
 export const newN = n => new Array(n).fill(0);
@@ -88,6 +88,7 @@ export const learnImpl = (w, x, target, lr, dims, clip) => {
 // 横（縦）の切り替わり＝1行（1列）を端から見て、埋まり／空きが入れ替わる回数（横は左右の壁と底の床を埋まりとして、縦は山の上の空きを空きとして数える）。
 // 井戸＝両隣より低い列（深さ＝低いほうの隣との高さの差）。数える・合計するだけで、特徴の決め方（割り算など）は Net.purs にある。
 // 戻り値：[高さの合計, いちばん高い列, いちばん低い列, 穴, 穴のある行, 横の切り替わり, 縦の切り替わり, でこぼこ, いちばん深い井戸の深さ, その列（なければ -1）, 埋まったマス, あと1〜2マスで消える行の数, 深さ1以上・2以上・3以上の溝の数]
+// pop：立っているビットの数
 const pop = x => { let n = 0; while (x) { x &= x - 1; n++; } return n; };
 export const statsImpl = (b, rows, cols, full, colBits) => {
   // いちばん上の埋まっている行（それより上は空）
@@ -166,9 +167,10 @@ export const safetensorsParts = bytes => {
   return { header: dec.decode(bytes.subarray(8, 8 + n)), base: 8 + n };
 };
 
-// 数の1バイト幅（0 なら知らない型）
+// 数1つのバイト数（0 なら知らない型）
 export const dtypeSize = dtype => ({ F64: 8, F32: 4, F16: 2, BF16: 2 })[dtype] ?? 0;
 
+// float16 の2バイト（整数として読んだもの）を、数にする
 const half = h => {
   const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
   if (e === 0) return s * f * 2 ** -24;

@@ -4,7 +4,7 @@ IDEA: キャンディ色の携帯ゲーム機。色はテーマで差し替え
 PICTURE: 盤面そのもの。角丸でつやのあるブロック
 COLOUR: Data/Look.purs のテーマの表の値が CSS 変数として入る（ここは初期値）
 TYPE: M PLUS Rounded 1c。数字は太く大きく
-LAYOUT: 上に情報、中央に盤面（対戦時は右に小さくCPU）、下に操作ボタン
+LAYOUT: 上に情報、中央に盤面（対戦時は、ほかの盤面を小さく並べる）、下に操作ボタン
 */
 :root {
   color-scheme: light;
