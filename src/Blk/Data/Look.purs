@@ -9,7 +9,7 @@ import Foreign.Object as O
 
 -- | 画面の文字の字体（キャンバスに描く文字。画面の部品は style.css）
 fontFamily :: String
-fontFamily = "\"M PLUS Rounded 1c\", system-ui, sans-serif"
+fontFamily = "\"Blk Rounded\", \"M PLUS Rounded 1c\", system-ui, sans-serif"
 
 -- ===== 色のテーマ =====
 

@@ -60,10 +60,11 @@
 | `tools/survive.mjs` | 腕前の測り方：おじゃまを降らせながら1人で積んで、生き残った平均の手数を出す（`node tools/survive.mjs 重み.json 100 5 1`。4マス・混ぜ・5マスの3通り。上限2000手）。`aisim` の「500手で何ライン」は上限に近くて差が出ないので、ネットの比べ合いにはこちらを使う |
 | `tools/speed.mjs` | 自己対戦学習の速さ（手/秒）を測る |
 | `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo|3|4 出力.json`）／学習した重みを `NetInit.purs` にする |
+| `fonts/` / `tools/mkfont.py` | 画面で使う文字だけのフォント（太さ 500・800。M PLUS Rounded 1c の、なめらかにする指定を直したもの。CSS での名前は `Blk Rounded`。ライセンスは `fonts/OFL.txt`）と、それを作る道具（Python の fonttools と brotli が要る。元の TTF の取り方は `docs/HISTORY.md`）。画面に出す文字に新しい漢字などを足したら作り直す（作り直すまで、その文字だけ Google Fonts から出る） |
 | `icons/` | アイコンの画像（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
 - 調整できる値・表のデータ・絵や音の作り込みの値は `src/Blk/Data/` に置き、画面はその表から作る。ロジックのファイルに数を直に書かない。画面に出す文字は `Data/Text` に置き、ロジックのファイルに日本語の文字列を直に書かない（表の項目の名前はその表に、`index.html` の固定の文字は HTML に置く）。キャッシュや同時に出す数の上限、ワーカーの時間の区切りも `Data/` に置く。使うファイルに残すのは、選択の「今の重み」を表す -1 のような目印の値、保存の鍵、乱数の計算式や単位の換算だけ。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Data/Game` に置き（`Engine` からも出る）、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
-- 外部ライブラリは使わない（文字は Google Fonts の M PLUS Rounded 1c）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。
+- 外部ライブラリは使わない（文字は M PLUS Rounded 1c。よく使う文字は `fonts/`、ほかは Google Fonts）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。

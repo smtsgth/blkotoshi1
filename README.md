@@ -42,4 +42,4 @@ JavaScript をモジュールとして読み込むため、ファイルを直接
 | `icons/` / `manifest.webmanifest` | アイコンの画像と、ホーム画面に追加したときの設定 |
 | `tools/*.mjs` | AI・ニューラルネットを Node で動かす確かめ用と学習用（`aisim`・`arena`・`survive`・`speed`・`train`・`mkinit`・`netfile`） |
 
-外部のライブラリは使っていません（文字は Google Fonts の M PLUS Rounded 1c を読み込みます）。ビルドには purescript・spago・esbuild を使います。
+外部のライブラリは使っていません（文字は M PLUS Rounded 1c。よく使う文字は `fonts/` に入れてあり、ほかは Google Fonts から読み込みます）。ビルドには purescript・spago・esbuild を使います。
