@@ -25,7 +25,7 @@ import Blk.Data.Game (replayVersion, rushRampMs, seedRange, stepMs)
 import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( aiBudget, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
+  ( aiBudget, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
   , replayTailMs, screenFps, swipe, vibes )
 import Blk.Dom as D
 import Blk.Effects as F
@@ -921,33 +921,41 @@ type Controls =
 -- |   下へ素早くはらうと一気に落下、上へずらすと HOLD（1回のタッチで1回）。距離と時間は swipe のとおり。
 -- |   はらう途中でも1段下げは出るので、そこで固定されたら、次のブロックは下げも落としもしない
 -- |   （①②とも、マウスは左ボタンだけ）
--- | ③キーボード：keys の表のとおり。押しっぱなしのくり返しは repeats の操作だけ。pauseKeys は c.pause（一時停止・再開など。文字を打つ欄では効かない）。
+-- | ③キーボード：keys の表のとおり。repeats の操作は、押し続けていれば keyRepeat のとおりにくり返す。pauseKeys は c.pause（一時停止・再開など。文字を打つ欄では効かない）。
 -- |   Ctrl・Alt・Command と一緒のキーは、どちらにも使わない
 bindControls :: Controls -> Effect Unit
 bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c
+
+-- | 押しっぱなしのくり返し1つ。start f：f を、少し待ってからくり返す（前のくり返しは止める）、stop：止める
+newRepeater :: { delay :: Int, every :: Int } -> Effect { start :: Effect Unit -> Effect Unit, stop :: Effect Unit }
+newRepeater time = do
+  t1 <- Ref.new Nothing
+  t2 <- Ref.new Nothing
+  let
+    stop = do
+      Ref.read t1 >>= for_ <@> D.clearTimeout_
+      Ref.read t2 >>= for_ <@> D.clearInterval_
+    begun f = do
+      stop
+      t <- D.setTimeout_ time.delay do
+        i <- D.setInterval_ time.every f
+        Ref.write (Just i) t2
+      Ref.write (Just t) t1
+  pure { start: begun, stop }
 
 -- | ボタン：押しっぱなしで連続入力
 bindButtons :: Controls -> Effect Unit
 bindButtons c = do
   for_ c.buttons \b -> do
     a <- fromMaybe "" <<< toMaybe <$> D.getData b "act"
-    t1 <- Ref.new Nothing
-    t2 <- Ref.new Nothing
-    let
-      stop = do
-        Ref.read t1 >>= for_ <@> D.clearTimeout_
-        Ref.read t2 >>= for_ <@> D.clearInterval_
-        D.toggleClass b "hold" false
+    again <- newRepeater holdRepeat
+    let stop = again.stop *> D.toggleClass b "hold" false
     D.on b "pointerdown" \e -> when (D.mainButton e) do
       D.preventDefault e
       stop -- 前の指のくり返しを止めてから始める（指2本で押すと、止められないくり返しが残った）
       D.toggleClass b "hold" true
       c.act a
-      when (A.elem a repeats) do
-        t <- D.setTimeout_ holdRepeat.delay do
-          i <- D.setInterval_ holdRepeat.every (c.act a)
-          Ref.write (Just i) t2
-        Ref.write (Just t) t1
+      when (A.elem a repeats) (again.start (c.act a))
     for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stop
     D.on b "contextmenu" D.preventDefault
 
@@ -1014,19 +1022,40 @@ bindSurface c = do
     release
   D.on c.surface "pointercancel" \e -> tracked e \_ _ -> release
 
--- | キーボード
+-- | キーボード。押しっぱなしのくり返しは、パソコンのキーリピートに任せずに自分でする
+-- | （キーリピートは、ほかのキーを押すと止まる。← を押したまま回転すると、移動が止まっていた）。
+-- | 左右は、あとから押したほうだけをくり返す
 bindKeyboard :: Controls -> Effect Unit
 bindKeyboard c = do
+  side <- newHeld
+  down <- newHeld
+  let
+    heldOf a = if a == "down" then down else side
+    release h = h.again.stop *> Ref.write "" h.code
+    press e a = do
+      let h = heldOf a
+      code <- Ref.read h.code
+      unless (D.keyRepeat e && code == D.code e) do -- もう自分でくり返している
+        Ref.write (D.code e) h.code
+        c.act a
+        h.again.start (c.act a)
+  D.onDoc "keyup" \e -> for_ [ side, down ] \h -> do
+    code <- Ref.read h.code
+    when (code == D.code e) (release h)
+  D.onWindow "blur" (release side *> release down) -- ほかの窓に移ると、キーを離しても知らせが来ない
   D.onDoc "keydown" \e -> unless (D.withModifier e) do -- Ctrl+C や Ctrl+P は、ブラウザに任せる
     let k = D.key e
     ok <- c.active
     case lookup k keys of
-      -- 押しっぱなしのくり返しは、続けて動く操作だけに使う（Space を押し続けると、何個も落ちていた）
-      Just a | ok -> D.preventDefault e *> unless (D.keyRepeat e && not (A.elem a repeats)) (c.act a)
+      -- くり返すのは、続けて動く操作だけ（Space を押し続けると、何個も落ちていた）
+      Just a | ok -> D.preventDefault e *> if A.elem a repeats then press e a else unless (D.keyRepeat e) (c.act a)
       _ -> do
         -- 名前などを打っている欄では、p で再開しない
         typing <- D.matches (D.target e) "input[type=text], textarea"
         when (A.elem k pauseKeys && not typing && not (D.keyRepeat e)) c.pause
+  where
+  -- くり返しと、それを始めたキー（code。押していなければ空）
+  newHeld = { again: _, code: _ } <$> newRepeater keyRepeat <*> Ref.new ""
 
 -- ===== 最初の画面 =====
 

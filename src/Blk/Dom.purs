@@ -82,6 +82,8 @@ foreign import target :: Event -> Element
 foreign import clientX :: Event -> Number
 foreign import clientY :: Event -> Number
 foreign import key :: Event -> String
+-- | 押したキーの、キーボードの上の場所（Shift などで key の文字が変わっても同じ）
+foreign import code :: Event -> String
 -- | click が何回目の連打か（指やマウスでなく、キーで押したときは 0）
 foreign import clickCount :: Event -> Int
 -- | 押しっぱなしで OS が送るくり返しか

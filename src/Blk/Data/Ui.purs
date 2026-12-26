@@ -100,6 +100,10 @@ vibes = { garbage: [ 40 ], win: [ 40, 60, 40 ], lose: [ 200 ] }
 holdRepeat :: { delay :: Int, every :: Int }
 holdRepeat = { delay: 170, every: 55 }
 
+-- | キーの押しっぱなし：最初の待ち時間と、くり返しの間隔(ms)。間隔は、前に任せていたパソコンのキーリピート（ふつう約33ms）に合わせる
+keyRepeat :: { delay :: Int, every :: Int }
+keyRepeat = { delay: 170, every: 33 }
+
 -- | 盤面のスワイプ：1回動かすのに要る距離は1マス（最低 minStep px）。下へは、その down 倍、上へ（HOLD）は up 倍。
 -- | 触れてから flickMs 以内に離し、触れた所から下へ flickPx より離れていれば（横より縦に大きく）、一気に落とす
 swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
