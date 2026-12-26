@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my4fe8rx">
+<link rel="stylesheet" href="css/style.css?v=my4fpjxb">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -153,7 +153,7 @@
       </div>
     </details>
     <details class="fold" id="rulesFold"><summary>ルール説明</summary>
-      <!-- 盤面を動かして見せる（Demo.purs。台本と文は Data/Demo.purs）。demoTop は、枠・吹き出しを重ねる透明なキャンバス -->
+      <!-- 盤面を動かして見せる（Demo.purs。台本と文は Data/Demo.purs）。demoTop は、名前・枠・吹き出し・飛ぶおじゃまを重ねる透明なキャンバス -->
       <div class="demoBox">
       <div class="demo" id="demoStage" aria-hidden="true"><canvas id="demoYou"></canvas><canvas id="demoFoe"></canvas><canvas id="demoTop"></canvas></div>
       <div class="field demoNote" aria-live="polite"><b id="demoTitle"></b><p id="demoText"></p></div>
@@ -188,6 +188,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my4fe8rx"></script>
+<script type="module" src="dist/app.js?v=my4fpjxb"></script>
 </body>
 </html>

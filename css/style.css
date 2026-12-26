@@ -375,7 +375,7 @@ body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 .saveChips { gap: 8px; margin: 8px 0 10px; }
 .slotname { width: 100%; box-sizing: border-box; min-height: 40px; margin: 6px 0; padding: 6px 12px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font-size: 15px; color: var(--ink); }
 
-/* 操作説明・ルール */
+/* 操作方法 */
 .howto { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink); }
 .howto li { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 12px; padding: 6px 10px; line-height: 1.5; }
 .howto b { margin: 0 4px; }
@@ -423,7 +423,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 .howto .tx b { display: block; margin: 0 0 2px; font-size: 14px; }
 @media (min-width: 560px) { .howto li { flex-basis: calc(25% - 6px); } }
 
-/* ルール説明の実演：盤面2つの上に、枠・吹き出しのキャンバスを重ねる（位置と高さは Demo.purs が決める） */
+/* ルール説明の実演：盤面2つの上に、枠・吹き出しのキャンバスを重ねる（盤面の位置と、全体の高さは Demo.purs が決める） */
 .demoBox { display: grid; gap: 6px; }
 .demo { position: relative; min-width: 0; }
 .demo canvas { position: absolute; display: block; }

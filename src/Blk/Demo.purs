@@ -1,6 +1,6 @@
 -- | ルール説明の実演：小さな盤面2つ（あなたと相手）を、本物のエンジンで台本どおりに動かして、項目を1つずつ続けて見せる。
 -- | 台本・文・時間・見た目の値は Blk.Data.Demo にある。
--- | 盤面のキャンバス2枚の上に、枠・吹き出し・飛ぶおじゃまを描く透明なキャンバスを重ねる
+-- | 盤面のキャンバス2枚の上に、名前・枠・吹き出し・飛ぶおじゃまを描く透明なキャンバスを重ねる
 module Blk.Demo (bindDemo) where
 
 import Prelude
@@ -32,14 +32,17 @@ import Blk.Settings (el, intOf, onClick, onPick, px, segBtn, upTo)
 -- | 2つの盤面
 type Sim = { you :: Game, foe :: Game }
 
+-- | その側の盤面
 gameOf :: Side -> Sim -> Game
 gameOf You s = s.you
 gameOf Foe s = s.foe
 
+-- | その側の盤面だけを変える
 onSide :: Side -> (Game -> Game) -> Sim -> Sim
 onSide You f s = s { you = f s.you }
 onSide Foe f s = s { foe = f s.foe }
 
+-- | 反対の側
 other :: Side -> Side
 other You = Foe
 other Foe = You
@@ -79,7 +82,7 @@ putAt rot x t g0 =
     { game: g { piece = g.piece { y = g.piece.y + down } }
     , done: n > A.length ops && toNumber (fallen - way) * pace.fall >= pace.land }
 
--- | 相手の攻撃を受け取る。Rush も同じ
+-- | おじゃまを受け取る（相手の攻撃も、全員へのおじゃまも同じ）
 receive :: Int -> Game -> Game
 receive = E.receive
 
@@ -103,6 +106,7 @@ skip s = case _ of
 rushAll :: Int -> Sim -> Sim
 rushAll n = onSide You (ready <<< receive n) <<< onSide Foe (ready <<< receive n)
 
+-- | 相手へ送る段数（送る出来事でなければ Nothing）
 attackOf :: Event -> Maybe Int
 attackOf = case _ of
   Attack n -> Just n
@@ -114,24 +118,27 @@ simAt i = foldl (\s it -> foldl skip s it.cues) first (A.take i items)
 
 -- ===== 実演の状態 =====
 
--- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間、beat：枠の点滅の時間、
--- | playing：動かしているか（最後まで見せたら ended）
+-- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間(ms)、beat：枠の点滅の時間(ms)、
+-- | sim：先頭を始める前の盤面（置いている途中の動きは入っていない。nowGame で出す）、
+-- | playing：動かしているか、ended：最後まで見せたか
 type Show = { item :: Int, cues :: Array Cue, t :: Number, beat :: Number, sim :: Sim, playing :: Boolean, ended :: Boolean }
 
 -- | i 番目の項目の始め
 showAt :: Int -> Show
 showAt i = { item: i, cues: cuesOf i, t: 0.0, beat: 0.0, sim: simAt i, playing: true, ended: false }
 
+-- | i 番目の項目の台本（始めに少し間を置く）
 cuesOf :: Int -> Array Cue
 cuesOf i = [ Wait pace.item ] <> maybe [] _.cues (A.index items i)
 
--- | 盤面1つの描く道具
+-- | 盤面1つの部品：キャンバス、演出、止まっている部分の作り置き
 type Pane = { cv :: D.Element, fx :: F.Fx, layer :: Ref.Ref (Maybe R.Layer) }
 
--- | 配置：1マスの大きさ、それぞれの盤面の左端、描く道具
+-- | 配置：1マスの大きさ、それぞれの盤面の左端、全体の幅と高さ、描く道具（盤面2つと、上に重ねるもの）、
+-- | look：この配置を決めたときの見た目と画面の様子（変わったら決め直す）
 type Plan = { cell :: Number, x :: Side -> Number, w :: Number, h :: Number, you :: D.Ctx, foe :: D.Ctx, top :: D.Ctx, look :: String }
 
--- | 実演の部品を結びつける。ルール説明の欄が見えるようになったら（大きさが 0 でなくなったら）動き始め、隠れたら止まる
+-- | 実演の部品を結びつける。ルール説明の折り畳みが開いている間（幅が 0 でない間）だけ毎フレーム動き、閉じるかメニューが隠れると止まる
 bindDemo :: App -> Effect Unit
 bindDemo app = do
   stage <- el "demoStage"
@@ -139,7 +146,7 @@ bindDemo app = do
   you <- pane "demoYou"
   foe <- pane "demoFoe"
   reduce <- D.reducedMotion
-  st <- Ref.new ((showAt 0) { playing = not reduce }) -- 動きを減らす設定の端末では、押すまで動かさない
+  st <- Ref.new ((showAt 0) { playing = not reduce }) -- 動きを減らす設定の端末では、「続き」か項目の番号を押すまで動かさない
   plan <- Ref.new Nothing
   looping <- Ref.new false
   last <- Ref.new 0.0
@@ -177,7 +184,7 @@ bindDemo app = do
   where
   pane id = { cv: _, fx: _, layer: _ } <$> el id <*> F.newFx app.fxo <*> Ref.new Nothing
 
--- | 盤面が半分以上見えているか（折り畳みを開いてすぐや、スクロールして見えない間は、進めずに待つ）
+-- | 実演の半分以上（画面より高いときは、画面の半分以上）が見えているか。折り畳みを開いてすぐや、スクロールして見えない間は、進めずに待つ
 onScreen :: D.Element -> Effect Boolean
 onScreen stage = do
   r <- D.rect stage
@@ -194,7 +201,7 @@ caption st = do
     el "demoText" >>= flip D.setText it.text
   el "demoPlay" >>= flip D.setText (if s.ended then Tx.demo.again else if s.playing then Tx.demo.stop else Tx.demo.play)
 
--- | 大きさや見た目が変わったときだけ、配置を決め直す
+-- | いまの配置。幅・画面の高さ・画素の倍率・テーマ・見た目のどれかが変わったときだけ、決め直す
 planFor :: D.Element -> D.Element -> Pane -> Pane -> String -> Number -> Ref.Ref (Maybe { w :: Number, p :: Plan }) -> Effect Plan
 planFor stage top you foe look0 w ref = do
   d <- D.pixelRatio
@@ -227,7 +234,7 @@ planFor stage top you foe look0 w ref = do
       Ref.write (Just { w, p }) ref
       pure p
 
--- | dt だけ進める
+-- | dt ミリ秒だけ進める（台本の先頭が終わったら次へ。項目の終わりなら次の項目へ、最後なら止める）
 advance :: { you :: Pane, foe :: Pane } -> Number -> Ref.Ref Show -> Effect Unit
 advance panes dt st = do
   F.update panes.you.fx dt
@@ -292,7 +299,7 @@ drawTop pl th s = do
     Just (Shot side n) -> drawShot pl th side n (min 1.0 (s.t / pace.shot))
     _ -> pure unit
 
--- | 枠で囲む所(px)
+-- | 枠で囲む所(px)。帯は、受け取っている段数ぶんの高さ
 spotRect :: Plan -> Show -> Spot -> { x :: Number, y :: Number, w :: Number, h :: Number }
 spotRect pl s = case _ of
   Cells side x y w h -> { x: pl.x side + toNumber x * pl.cell, y: place.head + toNumber y * pl.cell, w: toNumber w * pl.cell, h: toNumber h * pl.cell }
@@ -302,7 +309,7 @@ spotRect pl s = case _ of
     in
       { x: pl.x side, y: place.head + toNumber (demoRule.rows - n) * pl.cell, w: pl.cell * 0.5, h: toNumber n * pl.cell }
 
--- | 注目する所の枠（ゆっくり点滅する。どの色の上でも見えるように、外側に面の色の縁を付ける）
+-- | 注目する所の枠（ゆっくり点滅する。どの色の上でも見えるように、外側にカードと同じ色の縁を付ける）
 drawFrame :: Plan -> Theme -> Show -> Mark -> Effect Unit
 drawFrame pl th s m = do
   let
@@ -324,7 +331,8 @@ drawFrame pl th s m = do
   D.stroke c
   D.alpha c 1.0
 
--- | 吹き出し：枠の上（入らなければ下。どちらもだめなら枠の中の上寄り）に、枠を指す三角を付けて出す。左右は画面からはみ出さないように寄せる
+-- | 吹き出し：枠の上（入らなければ下）に、枠を指す三角を付けて出す。どちらにも入らなければ、枠の中の上寄りに三角なしで出す。
+-- | 左右は実演の幅からはみ出さないように寄せる
 drawBubble :: Plan -> Theme -> Show -> Mark -> Effect Unit
 drawBubble pl th s m = do
   let
@@ -361,7 +369,7 @@ drawBubble pl th s m = do
   for_ (A.mapWithIndex { i: _, row: _ } rows) \q ->
     D.fillText c q.row (x + w / 2.0) (y + markLook.padY + (toNumber q.i + 0.5) * markLook.row)
 
--- | 送ったおじゃまの玉（中に段数）。送った側の盤面の下から、受け取る側の帯まで、山なりに飛ぶ
+-- | 送ったおじゃまの玉（中に段数。k：進み具合 0〜1）。送った側の盤面の下から、受け取る側の帯まで、山なりに飛ぶ
 drawShot :: Plan -> Theme -> Side -> Int -> Number -> Effect Unit
 drawShot pl th side n k = do
   let

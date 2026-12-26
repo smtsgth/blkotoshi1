@@ -1,6 +1,7 @@
 -- | 画面に出す文字（ボタン・項目名・お知らせ・結果・学習の画面の説明など）。言い回しを変えるときはここを直す。
 -- | ここに置かないもの：表の項目の名前と説明（モード・ブロックの組み合わせ・おじゃまは Data/Game、CPU は Data/AI、
--- | テーマ・見た目・演出は Data/Look、音は Data/Sound、書き出しの形式は Data/Ui）と、index.html に直接書いてある文字
+-- | テーマ・見た目・演出は Data/Look、音は Data/Sound、書き出しの形式は Data/Ui、
+-- | ルール説明の実演の文と吹き出しは Data/Demo）と、index.html に直接書いてある文字
 module Blk.Data.Text where
 
 import Prelude

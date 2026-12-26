@@ -16,9 +16,10 @@ data Spot = Cells Side Int Int Int Int | Bar Side
 type Mark = { spot :: Spot, text :: String }
 
 -- | 台本の1つ。
--- | Put：ブロックを置く（時計回りに回す数と、置く x）、Look：枠と吹き出しを見せる（時間ms）、Wait：間を置く(ms)、
+-- | Put：ブロックを置く（時計回りに回す数と、置く x。x はブロックの座標の左端なので、形の左に空きがある向きでは負にもなる）、
+-- | Look：枠と吹き出しを見せる（時間ms）、Wait：間を置く(ms)、
 -- | Shot：送ったおじゃまが飛ぶ（送った側と段数。Put のあとに自動で入るので、台本には書かない）、
--- | Ready：「遅れ」の時間が過ぎる、Rush：全員におじゃま（段数）
+-- | Ready：「遅れ」の時間が過ぎる、Rush：全員におじゃま（段数。「遅れ」なしで、次に消せないとせり上がる）
 data Cue
   = Put Side Int Int
   | Look (Array Mark) Number
@@ -30,11 +31,11 @@ data Cue
 -- | 説明の1項目：見出し・説明・台本
 type Item = { title :: String, text :: String, cues :: Array Cue }
 
--- | 盤面の大きさと、連続の倍率。遅れは Ready で進めるので、ここではとても長くしておく
+-- | 盤面の大きさ、連続の倍率（説明しやすいように 1。設定の初期値とは違う）、「遅れ」（ms。Ready で過ぎたことにするので、とても長くしておく）
 demoRule :: { cols :: Int, rows :: Int, comboRate :: Number, delay :: Number }
 demoRule = { cols: 6, rows: 14, comboRate: 1.0, delay: 1.0e6 }
 
--- | 始めの盤面（下の段。"." は空き）、出てくるブロックの順番、乱数の種（せり上がる段の空きの位置が決まる）
+-- | 始めの盤面（積んである段だけを上から順に。文字はブロックの種類、"." は空き）、出てくるブロックの順番、乱数の種（せり上がる段の空きの位置が決まる）
 start :: { you :: { board :: Array String, kinds :: Array String, seed :: Int }, foe :: { board :: Array String, kinds :: Array String, seed :: Int } }
 start =
   { you:
@@ -119,13 +120,13 @@ items =
 pace :: { ready :: Number, step :: Number, fall :: Number, land :: Number, after :: Number, shot :: Number, item :: Number, frame :: Number }
 pace = { ready: 350.0, step: 170.0, fall: 45.0, land: 160.0, after: 650.0, shot: 750.0, item: 500.0, frame: 50.0 }
 
--- | 配置：盤面の間（マス）、1マスの上限(px)、実演全体の高さの上限（画面の高さとの比。横向きでも、下の説明まで入るように）、盤面の上の名前の高さ(px)と文字(px)、
--- | 盤面の左右と下の余白（端の枠が切れないように。px）
+-- | 配置：盤面の間（マス）、1マスの上限(px)、名前と盤面を合わせた高さの上限（画面の高さとの比。横向きでも、下のボタンまで入るように）、盤面の上の名前の欄の高さ(px)と文字(px)、
+-- | edge：盤面の左右と下の余白（端の枠が切れないように。px）
 place :: { edge :: Number, gap :: Number, maxCell :: Number, tall :: Number, head :: Number, name :: Number }
 place = { edge: 7.0, gap: 2.4, maxCell: 24.0, tall: 0.7, head: 26.0, name: 15.0 }
 
 -- | 枠と吹き出し(px)：枠の太さ・外側の縁の太さ・角の丸み・外へ広げる量（grow）、おじゃまの帯の枠を広げる量（barGrow。細い帯が縁に隠れないように）、点滅の速さ（ms で1周）と薄いときの濃さ、
--- | 吹き出しの文字・行の高さ・余白・枠との間・角の丸み
+-- | 吹き出しの文字・行の高さ・左右と上下の余白・枠との間（三角の大きさもこれで決まる）・角の丸み
 markLook ::
   { line :: Number, edge :: Number, round :: Number, grow :: Number, barGrow :: Number, beat :: Number, dim :: Number
   , font :: Number, row :: Number, padX :: Number, padY :: Number, tail :: Number, corner :: Number }

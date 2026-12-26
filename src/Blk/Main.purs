@@ -325,7 +325,8 @@ nextFrame app ps = do
       else pure true
 
 -- | 自動せり上がり（長引いた対戦の決着用）。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ
--- | rows 段を送る。rows は、せり上がりが始まってから rushRampMs ごとに1段ずつ増える（一時停止中に設定を変えて途中から始めても、1段から）。最初の1回だけ「おじゃまタイム！」を出す。rushStart が 0 なら何もしない
+-- | rows 段を送る。rows は、せり上がりが始まってから rushRampMs ごとに1段ずつ増える（一時停止中に設定を変えて途中から始めても、1段から）。
+-- | 始まるときに「おじゃまタイム！」を出す（最初にせり上がるのは、その rushEvery あと）。rushStart が 0 なら何もしない
 rush :: App -> Number -> Effect Unit
 rush app dt = do
   set <- Ref.read app.set
@@ -333,7 +334,7 @@ rush app dt = do
       rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed
   elapsed <- Ref.read app.elapsed
-  if rushStart <= 0.0 || elapsed < rushStart then Ref.write 0.0 app.rushT -- 途中で切ったり延ばしたりしたら、次は始めから
+  if rushStart <= 0.0 || elapsed < rushStart then Ref.write 0.0 app.rushT -- 途中で切ったり、開始を先に延ばしたりしたら、次は1段から数え直す
   else do
     ps <- Ref.read app.players
     r0 <- Ref.read app.rushT
