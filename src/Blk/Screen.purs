@@ -398,10 +398,11 @@ layout app = do
   layoutZoom app
   draw app
 
--- | 枠や名前欄の大きさが変わったら（画面の向き、文字の読み込みや文字の大きさの設定）配置し直す
+-- | 枠や名前欄の大きさ（画面の向き、文字の読み込みや文字の大きさの設定）か、画素の倍率（拡大率の違う画面へ動かしたとき）が変わったら配置し直す
 watchLayout :: App -> Effect Unit
 watchLayout app = do
   el "arena" >>= \arena -> D.onResizeObs arena (layout app)
+  D.onPixelRatio (layout app)
   p1 <- el "p1"
   pane0 <- D.closest p1 ".pane"
   for_ (toMaybe pane0) \pe -> D.queryIn pe ".tag" >>= \tn -> for_ (toMaybe tn) \tag ->

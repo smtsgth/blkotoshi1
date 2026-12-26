@@ -9,6 +9,7 @@ module Blk.Learn
   , save
   , finished
   , keepTyped
+  , mergeSlots
   , TrainSettings
   ) where
 
@@ -138,15 +139,38 @@ init = do
   let pl = fromMaybe (if old == Just false then 1 else 2) plSaved
   awake <- D.storeGet "learnawake" <#> \v -> fromMaybe true (v >>= D.asBool)
   par <- D.storeGet "learnpar" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
-  slotsRaw <- D.storeGet "netslots" <#> \v -> fromMaybe [] (v >>= D.asArray)
+  slots <- readSlots
+  Ref.modify_ (_ { total = total, fmt = maybe defaultFmt fmtOr fmtSaved, players = (if pl >= 1 && pl <= maxPlayers then pl else T.defaultConfig.players), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = slots }) st
+
+-- | 端末に保存してある重みの枠を読む（壊れているものは除く）
+readSlots :: Effect (Array Slot)
+readSlots = D.storeGet "netslots" <#> \v -> A.mapMaybe slot (fromMaybe [] (v >>= D.asArray))
+  where
+  slot j = do
+    name <- D.field j "name" >>= D.asString
+    t <- D.field j "t" >>= D.asNumber
+    w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
+    w' <- N.upgrade w -- 昔の形（入力や隠れのユニットが少なかったころ）の保存も、今の形に直して使う
+    Just { name, t, w: w' }
+
+-- | 別のタブが保存枠を変えたら、こちらにも取り込む（取り込まないと、次にこちらで保存したとき、別のタブの変更が消える）。
+-- | 同じ枠かは保存した時刻 t で見る。学習中は、書き込んでいる枠を失わないように、足すだけにする
+mergeSlots :: Effect Unit
+mergeSlots = do
+  new <- readSlots
+  s <- Ref.read st
   let
-    slot j = do
-      name <- D.field j "name" >>= D.asString
-      t <- D.field j "t" >>= D.asNumber
-      w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
-      w' <- N.upgrade w -- 昔の形（入力や隠れのユニットが少なかったころ）の保存も、今の形に直して使う
-      Just { name, t, w: w' }
-  Ref.modify_ (_ { total = total, fmt = maybe defaultFmt fmtOr fmtSaved, players = (if pl >= 1 && pl <= maxPlayers then pl else T.defaultConfig.players), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = A.mapMaybe slot slotsRaw }) st
+    find t = A.find (\x -> x.t == t)
+    has t = A.any (\x -> x.t == t)
+    drop x sl = maybe x (flip dropSlot x) (A.findIndex (\y -> y.t == sl.t) x.slots)
+    kept = if s.running then s else A.foldl drop s (A.filter (\x -> not (has x.t new)) s.slots)
+    same = if s.running then kept else kept { slots = map (\x -> fromMaybe x (find x.t new)) kept.slots }
+    merged = A.foldl (flip addSlot) same (A.reverse (A.filter (\x -> not (has x.t s.slots)) new))
+  when (map key merged.slots /= map key s.slots) do
+    Ref.write merged st
+    render
+  where
+  key x = Tuple x.t x.w
 
 -- | 重みと学習したゲーム数を保存する（学習する重みか書き戻し先が保存枠のときは、保存枠も）
 save :: Effect Unit

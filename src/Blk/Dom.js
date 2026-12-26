@@ -102,6 +102,12 @@ export const watchVisible = f => () => {
   }, { threshold: steps }).observe(m);
 };
 export const onResizeObs = el => f => () => { if ('ResizeObserver' in window) new ResizeObserver(() => f()).observe(el); };
+// 画面の画素の倍率が変わるたびに呼ぶ（変わるたびに、新しい倍率で見張り直す）
+export const onPixelRatio = f => () => {
+  const watch = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => { f(); watch(); }, { once: true });
+  watch();
+};
+export const focus = el => () => { el.focus({ preventScroll: true }); };
 export const fontsReady = f => () => { document.fonts && document.fonts.ready.then(() => f()); };
 
 // ===== 端末への保存（blk- で始まるキー。使えない環境でも動くように） =====

@@ -34,8 +34,8 @@ import Blk.Render as R
 import Blk.Replay as Rp
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
-  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, numOf, onClick, onPick
-  , pressed, ruleNow, segBtn, targetOf, upTo )
+  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, keepFocus, numOf, onClick
+  , onPick, pressed, ruleNow, segBtn, targetOf, upTo )
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -287,7 +287,7 @@ bindMenu app = do
     for_ mb \b ->
       let
         from i = for_ (A.index choices i) \c -> dataOf b c.key >>= case _ of
-          Just v -> c.act app v
+          Just v -> keepFocus e c.key v (c.act app v)
           Nothing -> from (i + 1)
       in
         from 0

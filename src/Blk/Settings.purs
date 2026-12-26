@@ -22,6 +22,9 @@ import Data.Nullable (toMaybe)
 import Data.Number as N
 import Data.Number.Format (fixed, toStringWith)
 import Data.String as Str
+import Data.String.Regex as Re
+import Data.String.Regex.Flags (global)
+import Data.String.Regex.Unsafe (unsafeRegex)
 import Effect (Effect)
 
 -- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
@@ -233,4 +236,14 @@ onPick id key f = do
   box <- el id
   D.on box "click" \e -> do
     hit <- closestN (D.target e) ("[data-" <> key <> "]")
-    for_ hit \b -> dataOf b key >>= traverse_ f
+    for_ hit \b -> dataOf b key >>= traverse_ \v -> keepFocus e key v (f v)
+
+-- | data-<key> が v のボタンを押したときの処理 f をする。キーで押したときは、画面を作り直しても、同じボタンを選んだままにする
+-- | （作り直すとボタンが入れ替わって、選んでいる所が先頭に戻る）。key は dataset の名前（themeId なら data-theme-id）
+keepFocus :: D.Event -> String -> String -> Effect Unit -> Effect Unit
+keepFocus e key v f = do
+  f
+  when (D.clickCount e == 0) do
+    D.queryAll ("[data-" <> kebab key <> "=\"" <> v <> "\"]") >>= A.head >>> traverse_ D.focus
+  where
+  kebab = Str.toLower <<< Re.replace (unsafeRegex "[A-Z]" global) "-$&"

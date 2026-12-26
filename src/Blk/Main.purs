@@ -773,6 +773,7 @@ main = do
   bindZoom app -- 拡大中の Esc は一時停止より先に受け取るので、bindKeys より前に結びつける
   bindKeys app
   bindAppHeight app
+  bindTabs app
   showFirst app
 
 -- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑え、作り置きの絵を ImageBitmap にする）、計測表示、ニューラルネットの重みの読み込み
@@ -840,6 +841,16 @@ bindPause app = do
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound
+
+-- | 別のタブが成績や重みの保存枠を変えたら、こちらにも取り込む
+-- | （取り込まないと、次にこちらで保存したとき、別のタブで増えたぶんが消える）
+bindTabs :: App -> Effect Unit
+bindTabs app = D.onWindow "storage" do
+  raw <- D.storeGet "stats"
+  when (isJust raw) do
+    Ref.write (S.load raw { best: 0.0, win: 0, games: 0 }) app.stats
+    Menu.renderRecord app
+  Learn.mergeSlots
 
 -- | HOLD の枠をタップ（左クリック）すると、その枠と入れ替える
 bindHoldTap :: App -> Effect Unit
