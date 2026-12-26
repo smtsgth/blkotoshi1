@@ -196,7 +196,7 @@ type Learn =
   , overwritten :: String, saved :: String, trained :: Int -> String, resetInitial :: String, resetRandom :: String
   , exportedCurrent :: String, exported :: String -> String, copied :: Int -> String, copyFailed :: String
   , pasted :: String, badText :: String, loaded :: String, badFile :: String, using :: String -> String, deleted :: String
-  , noWorker :: String, full :: Int -> String, measuring :: String
+  , noWorker :: String, full :: Int -> String, noRoom :: String, measuring :: String
   }
 
 learn :: Learn
@@ -246,6 +246,7 @@ learn =
   , deleted: "削除しました"
   , noWorker: "このブラウザでは、画面なしの学習ができません"
   , full: \max -> "保存枠がいっぱいです（" <> show max <> "個）。不要な重みを削除してください"
+  , noRoom: "端末の保存場所に空きがなく、保存できませんでした。不要な重みを削除してください"
   , measuring: "腕前を測っています…"
   }
 

@@ -6,7 +6,7 @@ module Blk.Main (main) where
 import Prelude
 
 import Data.Array as A
-import Data.Foldable (for_, lookup, traverse_)
+import Data.Foldable (for_, lookup, maximum, traverse_)
 import Data.Int (floor, toNumber)
 import Data.Int.Bits ((.|.))
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -496,8 +496,11 @@ saveReplay app ps = do
 -- | 成績を保存して、成績から使わなくなったリプレイを消す
 keepStats :: App -> Effect Unit
 keepStats app = do
-  saveStats app
-  Ref.read app.stats >>= Rp.prune <<< S.replays
+  ids <- S.replays <$> Ref.read app.stats
+  Rp.prune ids -- 先に消して、空きを作ってから保存する
+  ok <- saveStats app
+  -- 空きが足りないときは、いちばん新しいリプレイをあきらめて、成績だけでも残す
+  unless ok (Rp.prune (A.filter (\x -> Just x /= maximum ids) ids) *> void (saveStats app))
 
 -- | 結果の画面の数字の表（数字と決まった文字だけ。打った文字は入らない）。solo：一人用か、
 -- | res：新記録かとベスト（記録しなかったとき、対戦のときは Nothing）
@@ -845,7 +848,7 @@ bindHoldTap app = do
   D.on side0 "pointerdown" \e -> do
     vs <- Ref.read app.views
     ps <- Ref.read app.players
-    for_ (A.index vs 0) \v -> when (isJust v.sctx && maybe false _.human (A.head ps)) do
+    for_ (A.index vs 0) \v -> when (D.mainButton e && isJust v.sctx && maybe false _.human (A.head ps)) do
       r <- D.rect side0
       hc <- holdCount app
       let slot = R.holdSlotAt (D.clientY e - r.top) v.u hc
@@ -909,7 +912,7 @@ bindButtons c = do
         Ref.read t1 >>= for_ <@> D.clearTimeout_
         Ref.read t2 >>= for_ <@> D.clearInterval_
         D.toggleClass b "hold" false
-    D.on b "pointerdown" \e -> do
+    D.on b "pointerdown" \e -> when (D.mainButton e) do
       D.preventDefault e
       stop -- 前の指のくり返しを止めてから始める（指2本で押すと、止められないくり返しが残った）
       D.toggleClass b "hold" true
@@ -933,7 +936,7 @@ bindSurface c = do
       s <- Ref.read st
       when (D.pointerId e == s.id) (for_ s.sx (f s))
     release = Ref.modify_ (_ { sx = Nothing }) st
-  D.on c.surface "pointerdown" \e -> do
+  D.on c.surface "pointerdown" \e -> when (D.mainButton e) do
     now <- D.dateNow
     piece <- c.piece
     let x = D.clientX e
@@ -988,7 +991,7 @@ bindSurface c = do
 -- | キーボード
 bindKeyboard :: Controls -> Effect Unit
 bindKeyboard c = do
-  D.onDoc "keydown" \e -> do
+  D.onDoc "keydown" \e -> unless (D.withModifier e) do -- Ctrl+C や Ctrl+P は、ブラウザに任せる
     let k = D.key e
     ok <- c.active
     case lookup k keys of

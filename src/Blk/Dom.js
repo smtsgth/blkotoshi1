@@ -67,6 +67,8 @@ export const keyRepeat = e => e.repeat;
 export const pointerId = e => e.pointerId;
 export const pointerType = e => e.pointerType;
 export const buttons = e => e.buttons;
+export const mainButton = e => e.button === 0;
+export const withModifier = e => e.ctrlKey || e.metaKey || e.altKey;
 export const fireInput = el => () => { el.dispatchEvent(new Event('input', { bubbles: true })); };
 export const preventDefault = e => () => { e.preventDefault(); };
 export const stopImmediate = e => () => { e.stopImmediatePropagation(); };

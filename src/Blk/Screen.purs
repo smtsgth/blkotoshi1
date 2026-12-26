@@ -556,7 +556,7 @@ bindZoom app = do
   D.onDoc "keydown" \e -> do
     zi <- Ref.read app.zoomIdx
     ps <- Ref.read app.players
-    when (isJust zi && not (maybe false _.human (A.head ps))) do
+    when (isJust zi && not (D.withModifier e) && not (maybe false _.human (A.head ps))) do
       case D.key e of
         "ArrowLeft" -> D.preventDefault e *> goZoom app (-1)
         "ArrowRight" -> D.preventDefault e *> goZoom app 1

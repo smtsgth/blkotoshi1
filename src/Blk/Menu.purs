@@ -541,9 +541,9 @@ renderRecord app = do
   busy <- inGame app
   when open (el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy)))
 
--- | 成績を端末（localStorage の blk-stats）に保存する
-saveStats :: App -> Effect Unit
-saveStats app = Ref.read app.stats >>= D.storeSet "stats"
+-- | 成績を端末（localStorage の blk-stats）に保存して、できたかを返す（空きが足りないと false）
+saveStats :: App -> Effect Boolean
+saveStats app = Ref.read app.stats >>= D.storeTry "stats"
 
 -- | 成績：開いたときに中身を作る。「すべて消す」は押し間違えないよう2回押しで
 bindStats :: App -> Effect Unit
@@ -565,7 +565,7 @@ bindStats app = do
     else do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
-      saveStats app
+      void (saveStats app)
       Rp.prune []
       D.setText statsClear Tx.menu.cleared
       void (D.setTimeout_ doneMs (D.setText statsClear clearLabel))
@@ -711,7 +711,7 @@ bindGarbage app = do
       stopRep = do
         Ref.read t1 >>= traverse_ D.clearTimeout_
         Ref.read t2 >>= traverse_ D.clearInterval_
-    D.on b "pointerdown" \e -> do
+    D.on b "pointerdown" \e -> when (D.mainButton e) do
       D.preventDefault e
       stopRep -- 前の指のくり返しを止めてから始める（指2本で押すと、値が変わり続けた）
       Ref.read app.set >>= \s -> Ref.write (r.get s) before

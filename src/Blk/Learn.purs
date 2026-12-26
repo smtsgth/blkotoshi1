@@ -155,7 +155,7 @@ save = do
   D.storeSet "net" w
   s <- Ref.read st
   D.storeSet "netgames" s.total
-  when (isJust s.target || isJust s.outTo) (saveSlots s.slots)
+  when (isJust s.target || isJust s.outTo) (void (saveSlots s.slots))
 
 -- | 学習の元にする重み（「今の重み」か、選んだ保存枠の重み）
 targetWeights :: St -> Effect (Array Number)
@@ -364,7 +364,7 @@ overwriting :: St -> Maybe Slot
 overwriting s = if s.running then Nothing else A.index s.slots s.saveTo
 
 -- | 重みを保存枠に入れる：「今の重みを保存」で選んだ枠（saveTo）に上書きするか、新しい枠を先頭に足す。学習中はいつも新しい枠にする。
--- | 枠がいっぱいで足せないときは、何も変えずに、そのことを at の欄に出す。戻り値は、入れられたか。
+-- | 枠がいっぱいのときや、端末の空きが足りなくて保存できないときは、何も変えずに、そのことを at の欄に出す。戻り値は、入れられたか。
 -- | keepName：上書きのとき名前を変えない、done：新しい枠に入れたときの知らせ
 putSlot :: { at :: String, name :: String, keepName :: Boolean, w :: Array Number, done :: String } -> Effect Boolean
 putSlot p = do
@@ -380,9 +380,10 @@ putSlot p = do
       | otherwise -> change (addSlot entry >>> (_ { saveTo = saveToNew, msg = p.done }))
   where
   change f = do
-    s <- Ref.modify f st
-    saveSlots s.slots
-    pure true
+    s <- f <$> Ref.read st
+    ok <- saveSlots s.slots
+    if ok then Ref.write s st else cannot p.at Tx.learn.noRoom
+    pure ok
 
 -- | 書き出すファイル名に付ける日時（fmtDate の「月/日 時:分」を詰めたもの。例 1224-1530）
 fileStamp :: Number -> String
@@ -403,9 +404,9 @@ writeFile fmt t name w
   | fmt == "safetensors" = D.downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
   | otherwise = D.downloadText (fileName t extensions.json) (toFile name w)
 
--- | 保存枠の一覧を端末（localStorage の blk-netslots）に保存する
-saveSlots :: Array Slot -> Effect Unit
-saveSlots = D.storeSet "netslots"
+-- | 保存枠の一覧を端末（localStorage の blk-netslots）に保存して、できたかを返す（空きが足りないと false）
+saveSlots :: Array Slot -> Effect Boolean
+saveSlots = D.storeTry "netslots"
 
 -- | 学習の条件（おじゃまの遅れは、1手を learnConfig.moveMs として手数に直す）
 configOf :: Int -> TrainSettings -> T.Config
@@ -502,7 +503,8 @@ finish ms = do
   restoreOnline
   D.setWake false
   save
-  Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
+  ok <- Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
+  unless ok (cannot errSave Tx.learn.noRoom)
   render
 
 -- | 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
@@ -648,7 +650,7 @@ deleteSlot s i
   | writing s i = pure unit
   | s.delAsk == Just i = do
       s' <- Ref.modify (dropSlot i >>> (_ { msg = Tx.learn.deleted })) st
-      saveSlots s'.slots
+      void (saveSlots s'.slots)
   | otherwise = Ref.modify_ (_ { delAsk = Just i }) st
 
 -- | 画面なしの学習を始める：結果の書き戻し先を決め、ワーカーに start を送る（遊びながらの学習は止める）

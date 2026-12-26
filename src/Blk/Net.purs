@@ -32,11 +32,12 @@ module Blk.Net
 
 import Prelude
 
+import Control.Alternative (guard)
 import Data.Array as A
 import Data.Function.Uncurried (Fn2, Fn3, Fn5, runFn2, runFn3, runFn5)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Number (sin, sqrt)
+import Data.Number (isFinite, sin, sqrt)
 import Data.Ord (abs)
 import Effect (Effect)
 import Effect.Random (random)
@@ -360,6 +361,8 @@ fromSafetensorsBytes bytes = do
   h <- toMaybe (parseJson p.header)
   -- 今の形を先に、だめなら昔の形（legacyShapes）で読む
   w <- A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) ([ curShape ] <> legacyShapes) >>= upgrade
+  -- 数でないもの（NaN・無限）があれば壊れている（保存すると、読み直したときに枠ごと消える）
+  guard (A.all isFinite w)
   let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
         Just n -> n
         Nothing -> ""

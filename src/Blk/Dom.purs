@@ -90,6 +90,10 @@ foreign import keyRepeat :: Event -> Boolean
 foreign import pointerId :: Event -> Int
 foreign import pointerType :: Event -> String
 foreign import buttons :: Event -> Int
+-- | 指か、マウスの左ボタンで押したか（右クリックなどは false）
+foreign import mainButton :: Event -> Boolean
+-- | Ctrl・Alt・Command と一緒に押したか（ブラウザの操作なので、ゲームでは使わない）
+foreign import withModifier :: Event -> Boolean
 -- | 値を書き換えたことを、"input" を聞いているところに知らせる
 foreign import fireInput :: Element -> Effect Unit
 foreign import preventDefault :: Event -> Effect Unit
