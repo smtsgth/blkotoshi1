@@ -877,7 +877,12 @@ bindKeys app = do
     , cellSize: Ref.read app.views <#> \vs -> maybe fallbackCell (\v -> if v.cell == 0.0 then fallbackCell else v.cell) (A.head vs)
     , piece: Ref.read app.players >>= \ps -> maybe (pure 0) (\me -> _.pieceId <$> Ref.read me.game) (A.head ps)
     , act: \a -> act app a E.anySlot
-    , pause: Ref.read app.paused >>= \p -> if p then resume app else pause app
+    -- メニューが出ていて、調整か学習の画面を開いているときは、それを閉じるだけ（見えないところでゲームが再開していた）
+    , pause: do
+        menu <- D.hasClass overlay "on"
+        closed <- if menu then Menu.closeSub app else pure false
+        paused <- Ref.read app.paused
+        unless closed (if paused then resume app else pause app)
     -- メニューが開いている間・リプレイ・観戦中は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
     , active: do
         menu <- D.hasClass overlay "on"
@@ -891,6 +896,7 @@ bindKeys app = do
 
 -- | piece：今落ちているブロックの番号（はらう途中で固定されて、次のブロックに変わったかを見分ける）
 -- | active：キーをゲームに使ってよいか（メニューが開いている間・リプレイ・観戦中は使わない。一時停止のキーは、そのときも効く）
+-- | pause：一時停止のキーを押したとき（一時停止・再開。調整か学習の画面が開いていれば、それを閉じるだけ）
 type Controls =
   { buttons :: Array D.Element
   , surface :: D.Element

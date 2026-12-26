@@ -107,6 +107,7 @@ export const onPixelRatio = f => () => {
   const watch = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => { f(); watch(); }, { once: true });
   watch();
 };
+export const setInert = (el) => (on) => () => { el.inert = on; };
 export const focus = el => () => { el.focus({ preventScroll: true }); };
 export const fontsReady = f => () => { document.fonts && document.fonts.ready.then(() => f()); };
 

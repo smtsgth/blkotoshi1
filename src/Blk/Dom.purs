@@ -117,6 +117,8 @@ foreign import watchVisible :: (Number -> Number -> Effect Unit) -> Effect Unit
 foreign import onResizeObs :: Element -> Effect Unit -> Effect Unit
 -- | 画面の画素の倍率が変わるたびに呼ぶ（拡大率の違う別の画面へ、ウィンドウを動かしたときなど）
 foreign import onPixelRatio :: Effect Unit -> Effect Unit
+-- | その要素の中を、押すこともキーで選ぶこともできなくする（中にあったフォーカスは外れる）
+foreign import setInert :: Element -> Boolean -> Effect Unit
 -- | キーで押せる所（フォーカス）をその要素に移す（画面は動かさない）
 foreign import focus :: Element -> Effect Unit
 foreign import fontsReady :: Effect Unit -> Effect Unit

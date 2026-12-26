@@ -233,6 +233,7 @@ showOverlay app kind title text = do
   renderMenu app
   ov <- el "overlay"
   D.toggleClass ov "on" true
+  el "app" >>= flip D.setInert true -- 後ろのボタンを、Tab で選んだり Enter で押したりできないように（一時停止のボタンが選ばれたまま残っていた）
   el "menuView" >>= flip D.setScrollTop 0.0 -- 前にスクロールした位置のままだと、結果や題名が見えないため
   Snd.setDuck app.sound menuDuck
   -- 結果は急に出るので、少しの間は押せなくする（落とすボタンを連打していると、同じ所にある設定を押してしまう）
@@ -240,11 +241,12 @@ showOverlay app kind title text = do
     D.toggleClass ov "guard" true
     void (D.setTimeout_ resultGuardMs (D.toggleClass ov "guard" false))
 
--- | メニューの枠をしまい、小さくしていた BGM を元の大きさに戻す
+-- | メニューの枠をしまい、後ろの画面を押せるようにして、小さくしていた BGM を元の大きさに戻す
 hideOverlay :: App -> Effect Unit
 hideOverlay app = do
   ov <- el "overlay"
   D.toggleClass ov "on" false
+  el "app" >>= flip D.setInert false
   Snd.setDuck app.sound 1.0
 
 -- ===== メニューのボタン =====
@@ -448,13 +450,15 @@ openAI app i = do
   el "aiView" >>= flip D.setHidden false
   el "aiView" >>= flip D.setScrollTop 0.0
 
--- | AI の調整画面を閉じてメニューに戻る（設定を反映するため、盤面も描き直す）
+-- | AI の調整画面を閉じてメニューに戻る（設定を反映するため、盤面も描き直す）。キーで続けられるように、開いたボタンを選んでおく
 closeAI :: App -> Effect Unit
 closeAI app = do
   el "aiView" >>= flip D.setHidden true
   el "menuView" >>= flip D.setHidden false
   renderMenu app
   draw app
+  i <- Ref.read app.editing
+  D.queryAll ("[data-tune=\"" <> show i <> "\"]") >>= A.head >>> traverse_ D.focus
 
 -- | 全 CPU の設定を端末（localStorage の blk-ais）に保存する
 saveAIs :: App -> Effect Unit
@@ -508,12 +512,22 @@ openLearn = do
   el "learnView" >>= flip D.setHidden false
   el "learnView" >>= flip D.setScrollTop 0.0
 
--- | 学習の画面を閉じてメニューに戻る
+-- | 学習の画面を閉じてメニューに戻る。キーで続けられるように、開いたボタンを選んでおく
 closeLearn :: App -> Effect Unit
 closeLearn app = do
   el "learnView" >>= flip D.setHidden true
   el "menuView" >>= flip D.setHidden false
   renderMenu app
+  el "learnOpen" >>= D.focus
+
+-- | 調整か学習の画面が開いていれば閉じてメニューに戻り、true を返す（一時停止のキーは、開いている画面を先に閉じる）
+closeSub :: App -> Effect Boolean
+closeSub app = do
+  ai <- not <$> (el "aiView" >>= flip D.matches "[hidden]")
+  learn <- not <$> (el "learnView" >>= flip D.matches "[hidden]")
+  when ai (closeAI app)
+  when learn (closeLearn app)
+  pure (ai || learn)
 
 -- | ニューラルネットCPUの学習：開くときに中身を作り、中のボタンは data-learn 属性で Learn.action に渡す
 bindLearn :: App -> Effect Unit
