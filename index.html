@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my4fpjxb">
+<link rel="stylesheet" href="css/style.css?v=my4g0p4b">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -157,6 +157,7 @@
       <div class="demoBox">
       <div class="demo" id="demoStage" aria-hidden="true"><canvas id="demoYou"></canvas><canvas id="demoFoe"></canvas><canvas id="demoTop"></canvas></div>
       <div class="field demoNote" aria-live="polite"><b id="demoTitle"></b><p id="demoText"></p></div>
+      <div class="demoSpeed"><span class="label">速さ</span><div class="seg" id="demoSpeed" role="group" aria-label="速さ"></div></div>
       <div class="demoBar"><button type="button" id="demoPlay"></button><div class="seg" id="demoSeg" role="group" aria-label="説明の項目"></div></div>
       </div>
     </details>
@@ -188,6 +189,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my4fpjxb"></script>
+<script type="module" src="dist/app.js?v=my4g0p4b"></script>
 </body>
 </html>

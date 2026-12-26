@@ -16,7 +16,7 @@ import Data.String.CodeUnits as CU
 import Data.Traversable (for)
 import Effect (Effect)
 import Effect.Ref as Ref
-import Blk.Data.Demo (Cue(..), Mark, Side(..), Spot(..), demoRule, items, markLook, pace, place, shotBall, start)
+import Blk.Data.Demo (Cue(..), Mark, Side(..), Spot(..), demoRule, items, markLook, pace, place, shotBall, speeds, start)
 import Blk.Data.Text as Tx
 import Blk.Dom as D
 import Blk.Effects as F
@@ -25,7 +25,7 @@ import Blk.Engine as E
 import Blk.Look (Theme)
 import Blk.Render as R
 import Blk.Screen (App, skinNow)
-import Blk.Settings (el, intOf, onClick, onPick, px, segBtn, upTo)
+import Blk.Settings (el, getN, intOf, jsNum, numOf, onClick, onPick, px, segBtn, upTo)
 
 -- ===== 進み方（盤面の計算だけ。画面には触らない） =====
 
@@ -131,6 +131,10 @@ showAt i = { item: i, cues: cuesOf i, t: 0.0, beat: 0.0, sim: simAt i, playing: 
 cuesOf :: Int -> Array Cue
 cuesOf i = [ Wait pace.item ] <> maybe [] _.cues (A.index items i)
 
+-- | 選んだ速さの保存の鍵（blk-demospeed）
+speedKey :: String
+speedKey = "demospeed"
+
 -- | 盤面1つの部品：キャンバス、演出、止まっている部分の作り置き
 type Pane = { cv :: D.Element, fx :: F.Fx, layer :: Ref.Ref (Maybe R.Layer) }
 
@@ -147,6 +151,8 @@ bindDemo app = do
   foe <- pane "demoFoe"
   reduce <- D.reducedMotion
   st <- Ref.new ((showAt 0) { playing = not reduce }) -- 動きを減らす設定の端末では、「続き」か項目の番号を押すまで動かさない
+  saved <- getN speedKey speeds.def
+  speed <- Ref.new (if A.elem saved speeds.list then saved else speeds.def)
   plan <- Ref.new Nothing
   looping <- Ref.new false
   last <- Ref.new 0.0
@@ -164,7 +170,8 @@ bindDemo app = do
           sk <- skinNow app
           pl <- planFor stage top you foe (th.id <> sk.id) w plan
           s0 <- Ref.read st
-          let dt = max 0.0 (min pace.frame (now - t0))
+          k <- Ref.read speed
+          let dt = k * max 0.0 (min pace.frame (now - t0))
           when s0.playing (advance { you, foe } dt st)
           s <- Ref.read st
           when (s.item /= s0.item || s.ended /= s0.ended) (caption st)
@@ -172,15 +179,23 @@ bindDemo app = do
             R.drawBoard b.ctx (notNull (nowGame b.side s)) demoRule.cols demoRule.rows pl.cell th sk (putting b.side s) (notNull b.p.fx) b.p.layer
           drawTop pl th s
         D.raf frame
+    showSpeed = do
+      k <- Ref.read speed
+      el "demoSpeed" >>= flip D.setHtml (A.foldMap (\x -> segBtn "speed" (jsNum x) (x == k) (Tx.demo.speed (jsNum x))) speeds.list)
     wake = do
       on <- Ref.read looping
       unless on (Ref.write true looping *> D.raf frame)
   onPick "demoSeg" "rule" (go <<< intOf)
+  onPick "demoSpeed" "speed" \v -> do -- 途中で変えても、いまの場面から続ける
+    Ref.write (numOf v) speed
+    D.storeSet speedKey (numOf v)
+    showSpeed
   onClick "demoPlay" do
     s <- Ref.read st
     if s.ended then go 0 else Ref.write (s { playing = not s.playing }) st *> caption st
   D.onResizeObs stage wake
   caption st
+  showSpeed
   where
   pane id = { cv: _, fx: _, layer: _ } <$> el id <*> F.newFx app.fxo <*> Ref.new Nothing
 
@@ -234,7 +249,7 @@ planFor stage top you foe look0 w ref = do
       Ref.write (Just { w, p }) ref
       pure p
 
--- | dt ミリ秒だけ進める（台本の先頭が終わったら次へ。項目の終わりなら次の項目へ、最後なら止める）
+-- | dt ミリ秒（速さを掛けたあと）だけ進める（台本の先頭が終わったら次へ。項目の終わりなら次の項目へ、最後なら止める）
 advance :: { you :: Pane, foe :: Pane } -> Number -> Ref.Ref Show -> Effect Unit
 advance panes dt st = do
   F.update panes.you.fx dt
