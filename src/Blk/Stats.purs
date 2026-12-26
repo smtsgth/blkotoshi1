@@ -25,6 +25,8 @@ module Blk.Stats
   , recordSolo
   , recordVs
   , recordCpu
+  , recordStopped
+  , dropAt
   , soloResult
   , replays
   , summary
@@ -278,10 +280,21 @@ soloResult { mode, target, game, ms, done } =
   if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
   else Tx.common.points (num game.score)
 
--- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す。prev：同じゲームを中断で記録した時刻（その行は置き換える）
-recordCpu :: Number -> Maybe Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
-recordCpu now prev { text, rule, replay } d =
-  d { cpu = addRecent now text (ruleName rule) replay (A.filter (\r -> Just r.t /= prev) d.cpu) }
+-- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す
+recordCpu :: Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
+recordCpu now { text, rule, replay } d = d { cpu = addRecent now text (ruleName rule) replay d.cpu }
+
+-- | 中断したゲームを、一覧にだけ足す（human：人のゲームは「最近の結果」へ。ベスト・勝率・通算には入れない）
+recordStopped :: Number -> { human :: Boolean, text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
+recordStopped now { human, text, rule, replay } d
+  | human = d { recent = addRecent now text (ruleName rule) replay d.recent }
+  | otherwise = recordCpu now { text, rule, replay } d
+
+-- | 時刻 t に記録した行を、一覧から外す（中断で記録した行を、置き換えるとき）
+dropAt :: Number -> Data -> Data
+dropAt t d = d { recent = A.filter keep d.recent, cpu = A.filter keep d.cpu }
+  where
+  keep r = r.t /= t
 
 -- | 対戦の結果を記録する（人数ごと）
 recordVs :: Number -> { n :: Int, rank :: Int, tie :: Boolean, game :: GameInfo, ms :: Number, rule :: Rule, replay :: Maybe String } -> Data -> Data

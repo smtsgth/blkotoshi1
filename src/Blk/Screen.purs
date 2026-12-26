@@ -106,7 +106,7 @@ type App =
   , lastTag :: Ref String -- 前に測った P1 の名前欄の幅×高さ（変わったときだけ配置し直す）
   -- | 配置のために名前欄を測っている間は、文字を縮めずにいちばん大きい文字で入れる
   , measuring :: Ref Boolean
-  , cpuEntry :: Ref (Maybe Number) -- 今のゲームを「CPUのゲーム」に記録した時刻（記録し直すときに置き換える）
+  , stopped :: Ref (Maybe Number) -- 今のゲームを中断として記録した時刻（記録し直すときに置き換える）
   , replay :: Ref (Maybe Rp.Playback) -- リプレイを見ているときの状態
   , acc :: Ref Number -- 経った時間のうち、まだ盤面を進めていないぶん(ms)（stepMs ごとに進める）
   , loopGen :: Ref Int -- 毎フレームの処理の世代（動かし直すたびに増やして、古いくり返しを止める）
