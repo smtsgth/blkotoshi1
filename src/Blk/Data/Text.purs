@@ -175,6 +175,11 @@ type Replay = { title :: String, play :: String, pause :: String, playLabel :: S
 replay :: Replay
 replay = { title: "リプレイ", play: "▶", pause: "Ⅱ", playLabel: "再生", pauseLabel: "一時停止", speed: \n -> "×" <> show n }
 
+-- ===== ルール説明の実演（項目の文と吹き出しは Blk.Data.Demo） =====
+
+demo :: { title :: Int -> String -> String, foe :: String, sent :: Int -> String, play :: String, stop :: String, again :: String }
+demo = { title: \n t -> show n <> ". " <> t, foe: "相手", sent: \n -> "+" <> show n, play: "▶ 続き", stop: "Ⅱ 止める", again: "最初から" }
+
 -- ===== 学習の画面 =====
 
 type Learn =

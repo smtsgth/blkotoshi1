@@ -34,6 +34,7 @@ import Blk.Engine as E
 import Blk.Learn as Learn
 import Blk.Look as Look
 import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
+import Blk.Demo (bindDemo)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
@@ -324,7 +325,7 @@ nextFrame app ps = do
       else pure true
 
 -- | 自動せり上がり（長引いた対戦の決着用）。経過時間 elapsed が rushStart を過ぎたら、rushEvery ごとに、生き残っている全員へ
--- | rows 段を送る。rows は rushRampMs ごとに1段ずつ増える。最初の1回だけ「おじゃまタイム！」を出す。rushStart が 0 なら何もしない
+-- | rows 段を送る。rows は、せり上がりが始まってから rushRampMs ごとに1段ずつ増える（一時停止中に設定を変えて途中から始めても、1段から）。最初の1回だけ「おじゃまタイム！」を出す。rushStart が 0 なら何もしない
 rush :: App -> Number -> Effect Unit
 rush app dt = do
   set <- Ref.read app.set
@@ -332,17 +333,20 @@ rush app dt = do
       rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed
   elapsed <- Ref.read app.elapsed
-  unless (rushStart <= 0.0 || elapsed < rushStart) do
+  if rushStart <= 0.0 || elapsed < rushStart then Ref.write 0.0 app.rushT -- 途中で切ったり延ばしたりしたら、次は始めから
+  else do
     ps <- Ref.read app.players
     r0 <- Ref.read app.rushT
     when (r0 == 0.0) do
       for_ ps \p -> F.say p.fx Tx.board.rush true textScale.rush false
       sfx app "rush"
+      Ref.write elapsed app.rushFrom
     Ref.modify_ (_ + dt) app.rushT
     r <- Ref.read app.rushT
     when (r >= rushEvery) do
       Ref.write rushRestart app.rushT
-      let rows = 1 + floor ((elapsed - rushStart) / rushRampMs)
+      from <- Ref.read app.rushFrom
+      let rows = 1 + floor ((elapsed - from) / rushRampMs)
       for_ ps \p -> do
         g <- Ref.read p.game
         unless g.over (void (doOp app p (Rp.Receive rows Nothing)))
@@ -774,6 +778,7 @@ main = do
   bindKeys app
   bindAppHeight app
   bindTabs app
+  bindDemo app
   showFirst app
 
 -- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑え、作り置きの絵を ImageBitmap にする）、計測表示、ニューラルネットの重みの読み込み
@@ -816,6 +821,7 @@ newApp = do
   editing <- Ref.new 0
   elapsed <- Ref.new 0.0
   rushT <- Ref.new 0.0
+  rushFrom <- Ref.new 0.0
   match <- Ref.new Nothing
   playTime <- Ref.new 0.0
   s0 <- Ref.read set
@@ -830,7 +836,7 @@ newApp = do
   loopGen <- Ref.new 0
   pure
     { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, painted, zpainted, running, paused, last
-    , editing, elapsed, rushT, match, playTime, size, clearArmed, lastTag, measuring, vis
+    , editing, elapsed, rushT, rushFrom, match, playTime, size, clearArmed, lastTag, measuring, vis
     , stopped, replay, acc, loopGen }
 
 -- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める

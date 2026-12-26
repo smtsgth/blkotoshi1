@@ -79,6 +79,7 @@ type App =
   , last :: Ref Number -- 前のフレームの時刻（経過時間を出すため）
   , editing :: Ref Int -- AI の調整画面で、どの CPU を編集中か
   , elapsed :: Ref Number -- 対戦の経過時間（自動せり上がりの判定用）
+  , rushFrom :: Ref Number -- 自動せり上がりが始まったときの経過時間（段数はここから数えて増やす）
   , rushT :: Ref Number -- おじゃまタイム（自動せり上がり）の、前回のせり上がりからの時間（0 は、まだ始まっていない）
   , match :: Ref (Maybe Match) -- いまのゲームの決まりごと
   , playTime :: Ref Number -- プレイ時間(ms)（成績・タイム用）

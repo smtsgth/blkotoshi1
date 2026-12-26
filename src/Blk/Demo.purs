@@ -1,0 +1,394 @@
+-- | ルール説明の実演：小さな盤面2つ（あなたと相手）を、本物のエンジンで台本どおりに動かして、項目を1つずつ続けて見せる。
+-- | 台本・文・時間・見た目の値は Blk.Data.Demo にある。
+-- | 盤面のキャンバス2枚の上に、枠・吹き出し・飛ぶおじゃまを描く透明なキャンバスを重ねる
+module Blk.Demo (bindDemo) where
+
+import Prelude
+
+import Data.Array as A
+import Data.Foldable (foldl, for_, maximum)
+import Data.Int (floor, toNumber)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Nullable (notNull)
+import Data.Number (cos, pi)
+import Data.String as Str
+import Data.String.CodeUnits as CU
+import Data.Traversable (for)
+import Effect (Effect)
+import Effect.Ref as Ref
+import Blk.Data.Demo (Cue(..), Mark, Side(..), Spot(..), demoRule, items, markLook, pace, place, shotBall, start)
+import Blk.Data.Text as Tx
+import Blk.Dom as D
+import Blk.Effects as F
+import Blk.Engine (Event(..), Game)
+import Blk.Engine as E
+import Blk.Look (Theme)
+import Blk.Render as R
+import Blk.Screen (App, skinNow)
+import Blk.Settings (el, intOf, onClick, onPick, px, segBtn, upTo)
+
+-- ===== 進み方（盤面の計算だけ。画面には触らない） =====
+
+-- | 2つの盤面
+type Sim = { you :: Game, foe :: Game }
+
+gameOf :: Side -> Sim -> Game
+gameOf You s = s.you
+gameOf Foe s = s.foe
+
+onSide :: Side -> (Game -> Game) -> Sim -> Sim
+onSide You f s = s { you = f s.you }
+onSide Foe f s = s { foe = f s.foe }
+
+other :: Side -> Side
+other You = Foe
+other Foe = You
+
+-- | 始めの盤面（台本の並びのとおりにブロックが出る）
+first :: Sim
+first = { you: make start.you, foe: make start.foe }
+  where
+  make s =
+    let
+      kind = fromMaybe "" (A.head s.kinds)
+      at = E.spawnAt demoRule.cols kind
+      row r = map (\c -> if c == '.' then "" else CU.singleton c) (CU.toCharArray r)
+      g = E.newGame { cols: demoRule.cols, rows: demoRule.rows, holdCount: 0, garbageDelay: demoRule.delay, comboRate: demoRule.comboRate, pieces: "tetro", pentoRatio: 0.0 } s.seed
+    in
+      g { board = A.replicate (demoRule.rows - A.length s.board) (A.replicate demoRule.cols "") <> map row s.board
+        , queue = A.drop 1 s.kinds
+        , piece = { kind, cells: E.cellsOf kind, x: at.x, y: at.y, rot: 0 } }
+
+-- | 置くまでの操作：rot 回まわしてから、x まで1マスずつ動かす
+steps :: Int -> Int -> Game -> Array (Game -> Maybe Game)
+steps rot x g = A.replicate rot E.rotate <> shift (foldl (\a f -> fromMaybe a (f a)) g (A.replicate rot E.rotate))
+  where
+  shift g' = let d = x - g'.piece.x in A.replicate (if d < 0 then -d else d) (E.move (if d < 0 then -1 else 1))
+
+-- | Put を始めてから t ミリ秒後の盤面と、固定するときになったか
+putAt :: Int -> Int -> Number -> Game -> { game :: Game, done :: Boolean }
+putAt rot x t g0 =
+  let
+    ops = steps rot x g0
+    n = max 0 (floor ((t - pace.ready) / pace.step))
+    g = foldl (\a f -> fromMaybe a (f a)) g0 (A.take n ops)
+    fallen = floor ((t - pace.ready - toNumber (A.length ops + 1) * pace.step) / pace.fall)
+    way = E.ghostY g - g.piece.y
+    down = if n > A.length ops then max 0 (min way fallen) else 0
+  in
+    { game: g { piece = g.piece { y = g.piece.y + down } }
+    , done: n > A.length ops && toNumber (fallen - way) * pace.fall >= pace.land }
+
+-- | 相手の攻撃を受け取る。Rush も同じ
+receive :: Int -> Game -> Game
+receive = E.receive
+
+-- | 「遅れ」の時間が過ぎた
+ready :: Game -> Game
+ready g = g { clock = g.clock + demoRule.delay }
+
+-- | 台本の1つを、動きを見せずに一度に進める（項目を選んで飛ぶとき）
+skip :: Sim -> Cue -> Sim
+skip s = case _ of
+  Put side rot x ->
+    let
+      r = E.hardDrop (foldl (\a f -> fromMaybe a (f a)) (gameOf side s) (steps rot x (gameOf side s)))
+    in
+      foldl (\a n -> onSide (other side) (receive n) a) (onSide side (const r.game) s) (A.mapMaybe attackOf r.events)
+  Ready side -> onSide side ready s
+  Rush n -> rushAll n s
+  _ -> s
+
+-- | 全員におじゃま（すぐにせり上がれる）
+rushAll :: Int -> Sim -> Sim
+rushAll n = onSide You (ready <<< receive n) <<< onSide Foe (ready <<< receive n)
+
+attackOf :: Event -> Maybe Int
+attackOf = case _ of
+  Attack n -> Just n
+  _ -> Nothing
+
+-- | i 番目の項目の始めの盤面
+simAt :: Int -> Sim
+simAt i = foldl (\s it -> foldl skip s it.cues) first (A.take i items)
+
+-- ===== 実演の状態 =====
+
+-- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間、beat：枠の点滅の時間、
+-- | playing：動かしているか（最後まで見せたら ended）
+type Show = { item :: Int, cues :: Array Cue, t :: Number, beat :: Number, sim :: Sim, playing :: Boolean, ended :: Boolean }
+
+-- | i 番目の項目の始め
+showAt :: Int -> Show
+showAt i = { item: i, cues: cuesOf i, t: 0.0, beat: 0.0, sim: simAt i, playing: true, ended: false }
+
+cuesOf :: Int -> Array Cue
+cuesOf i = [ Wait pace.item ] <> maybe [] _.cues (A.index items i)
+
+-- | 盤面1つの描く道具
+type Pane = { cv :: D.Element, fx :: F.Fx, layer :: Ref.Ref (Maybe R.Layer) }
+
+-- | 配置：1マスの大きさ、それぞれの盤面の左端、描く道具
+type Plan = { cell :: Number, x :: Side -> Number, w :: Number, h :: Number, you :: D.Ctx, foe :: D.Ctx, top :: D.Ctx, look :: String }
+
+-- | 実演の部品を結びつける。ルール説明の欄が見えるようになったら（大きさが 0 でなくなったら）動き始め、隠れたら止まる
+bindDemo :: App -> Effect Unit
+bindDemo app = do
+  stage <- el "demoStage"
+  top <- el "demoTop"
+  you <- pane "demoYou"
+  foe <- pane "demoFoe"
+  reduce <- D.reducedMotion
+  st <- Ref.new ((showAt 0) { playing = not reduce }) -- 動きを減らす設定の端末では、押すまで動かさない
+  plan <- Ref.new Nothing
+  looping <- Ref.new false
+  last <- Ref.new 0.0
+  let
+    go i = Ref.write (showAt i) st *> caption st
+    frame now = do
+      w <- D.clientWidth stage
+      if w <= 0.0 then Ref.write false looping
+      else do
+        t0 <- Ref.read last
+        Ref.write now last
+        seen <- onScreen stage
+        when seen do
+          th <- Ref.read app.theme
+          sk <- skinNow app
+          pl <- planFor stage top you foe (th.id <> sk.id) w plan
+          s0 <- Ref.read st
+          let dt = max 0.0 (min pace.frame (now - t0))
+          when s0.playing (advance { you, foe } dt st)
+          s <- Ref.read st
+          when (s.item /= s0.item || s.ended /= s0.ended) (caption st)
+          for_ [ { side: You, p: you, ctx: pl.you }, { side: Foe, p: foe, ctx: pl.foe } ] \b ->
+            R.drawBoard b.ctx (notNull (nowGame b.side s)) demoRule.cols demoRule.rows pl.cell th sk (putting b.side s) (notNull b.p.fx) b.p.layer
+          drawTop pl th s
+        D.raf frame
+    wake = do
+      on <- Ref.read looping
+      unless on (Ref.write true looping *> D.raf frame)
+  onPick "demoSeg" "rule" (go <<< intOf)
+  onClick "demoPlay" do
+    s <- Ref.read st
+    if s.ended then go 0 else Ref.write (s { playing = not s.playing }) st *> caption st
+  D.onResizeObs stage wake
+  caption st
+  where
+  pane id = { cv: _, fx: _, layer: _ } <$> el id <*> F.newFx app.fxo <*> Ref.new Nothing
+
+-- | 盤面が半分以上見えているか（折り畳みを開いてすぐや、スクロールして見えない間は、進めずに待つ）
+onScreen :: D.Element -> Effect Boolean
+onScreen stage = do
+  r <- D.rect stage
+  h <- D.viewportHeight
+  pure ((min h (r.top + r.height) - max 0.0 r.top) * 2.0 >= min h r.height)
+
+-- | 項目の番号のボタン・見出し・説明・再生のボタンを、いまの項目に合わせる
+caption :: Ref.Ref Show -> Effect Unit
+caption st = do
+  s <- Ref.read st
+  el "demoSeg" >>= flip D.setHtml (A.foldMap (\i -> segBtn "rule" (show i) (i == s.item) (show (i + 1))) (upTo 0 (A.length items - 1)))
+  for_ (A.index items s.item) \it -> do
+    el "demoTitle" >>= flip D.setText (Tx.demo.title (s.item + 1) it.title)
+    el "demoText" >>= flip D.setText it.text
+  el "demoPlay" >>= flip D.setText (if s.ended then Tx.demo.again else if s.playing then Tx.demo.stop else Tx.demo.play)
+
+-- | 大きさや見た目が変わったときだけ、配置を決め直す
+planFor :: D.Element -> D.Element -> Pane -> Pane -> String -> Number -> Ref.Ref (Maybe { w :: Number, p :: Plan }) -> Effect Plan
+planFor stage top you foe look0 w ref = do
+  d <- D.pixelRatio
+  vh <- D.viewportHeight
+  old <- Ref.read ref
+  let look = look0 <> show d <> "/" <> show vh
+  case old of
+    Just o | o.w == w && o.p.look == look -> pure o.p
+    _ -> do
+      let
+        cols = toNumber demoRule.cols
+        byWidth = (w - place.edge * 2.0) / (cols * 2.0 + place.gap)
+        byHeight = (vh * place.tall - place.head - place.edge) / toNumber demoRule.rows
+        cell = max 1.0 (min place.maxCell (toNumber (floor (min byWidth byHeight))))
+        bw = cols * cell
+        bh = toNumber demoRule.rows * cell
+        left = toNumber (floor ((w - bw * 2.0 - place.gap * cell) / 2.0))
+        x = case _ of
+          You -> left
+          Foe -> left + bw + toNumber (floor (place.gap * cell))
+        h = place.head + bh + place.edge
+      ctxs <- for [ { p: you, side: You }, { p: foe, side: Foe } ] \b -> do
+        D.setStyle b.p.cv "left" (px (x b.side))
+        D.setStyle b.p.cv "top" (px place.head)
+        Ref.write Nothing b.p.layer
+        D.sizeOpaque (D.toCanvas b.p.cv) bw bh
+      D.setStyle stage "height" (px h)
+      topCtx <- D.sizeCanvas (D.toCanvas top) w h
+      let p = { cell, x, w, h, you: fromMaybe topCtx (A.index ctxs 0), foe: fromMaybe topCtx (A.index ctxs 1), top: topCtx, look }
+      Ref.write (Just { w, p }) ref
+      pure p
+
+-- | dt だけ進める
+advance :: { you :: Pane, foe :: Pane } -> Number -> Ref.Ref Show -> Effect Unit
+advance panes dt st = do
+  F.update panes.you.fx dt
+  F.update panes.foe.fx dt
+  s <- Ref.modify (\x -> x { t = x.t + dt, beat = x.beat + dt }) st
+  let
+    fxOf side = if side == You then panes.you.fx else panes.foe.fx
+    next more sim = Ref.write (s { cues = more <> A.drop 1 s.cues, t = 0.0, sim = sim }) st
+  case A.head s.cues of
+    Nothing ->
+      if s.item + 1 < A.length items then Ref.write (s { item = s.item + 1, cues = cuesOf (s.item + 1), t = 0.0 }) st
+      else Ref.write (s { playing = false, ended = true }) st
+    Just (Put side rot x) -> do
+      let r = putAt rot x s.t (gameOf side s.sim)
+      when r.done do
+        let landed = E.hardDrop r.game
+        for_ landed.events case _ of
+          Locked info -> F.onLock (fxOf side) info
+          Garbage n -> F.onGarbage (fxOf side) n
+          _ -> pure unit
+        next (map (Shot side) (A.mapMaybe attackOf landed.events) <> [ Wait pace.after ]) (onSide side (const landed.game) s.sim)
+    Just (Shot side n) -> when (s.t >= pace.shot) do
+      F.hit (fxOf (other side)) n
+      next [] (onSide (other side) (receive n) s.sim)
+    Just (Look _ ms) -> when (s.t >= ms) (next [] s.sim)
+    Just (Wait ms) -> when (s.t >= ms) (next [] s.sim)
+    Just (Ready side) -> next [] (onSide side ready s.sim)
+    Just (Rush n) -> next [] (rushAll n s.sim)
+
+-- | いま見せる盤面（置いている途中なら、動かしているところ）
+nowGame :: Side -> Show -> Game
+nowGame side s = case A.head s.cues of
+  Just (Put who rot x) | who == side -> (putAt rot x s.t (gameOf side s.sim)).game
+  _ -> gameOf side s.sim
+
+-- | その盤面に、いまブロックを置いているか（落ちる先の影を出す）
+putting :: Side -> Show -> Boolean
+putting side s = case A.head s.cues of
+  Just (Put who _ _) -> who == side
+  _ -> false
+
+-- ===== 盤面の上に重ねる表示 =====
+
+-- | 盤面の名前（いま動かしている側は強調色）と連続の数、枠と吹き出し、飛ぶおじゃま
+drawTop :: Plan -> Theme -> Show -> Effect Unit
+drawTop pl th s = do
+  let c = pl.top
+  D.clearRect c 0.0 0.0 (pl.w + 1.0) (pl.h + 1.0)
+  D.font c (D.roundedFont place.name)
+  D.textAlign c "center"
+  D.textBaseline c "middle"
+  for_ [ You, Foe ] \side -> do
+    let combo = (gameOf side s.sim).combo
+    D.fillStyle c (if putting side s then th.acc else th.ink)
+    D.fillText c
+      ((if side == You then Tx.board.you else Tx.demo.foe) <> (if combo >= E.comboFrom then Tx.common.space <> Tx.common.chain combo else ""))
+      (pl.x side + toNumber demoRule.cols * pl.cell / 2.0) (place.head / 2.0)
+  case A.head s.cues of
+    Just (Look marks _) -> do
+      for_ marks \m -> drawFrame pl th s m
+      for_ marks \m -> when (m.text /= "") (drawBubble pl th s m)
+    Just (Shot side n) -> drawShot pl th side n (min 1.0 (s.t / pace.shot))
+    _ -> pure unit
+
+-- | 枠で囲む所(px)
+spotRect :: Plan -> Show -> Spot -> { x :: Number, y :: Number, w :: Number, h :: Number }
+spotRect pl s = case _ of
+  Cells side x y w h -> { x: pl.x side + toNumber x * pl.cell, y: place.head + toNumber y * pl.cell, w: toNumber w * pl.cell, h: toNumber h * pl.cell }
+  Bar side ->
+    let
+      n = max 1 (E.pending (gameOf side s.sim))
+    in
+      { x: pl.x side, y: place.head + toNumber (demoRule.rows - n) * pl.cell, w: pl.cell * 0.5, h: toNumber n * pl.cell }
+
+-- | 注目する所の枠（ゆっくり点滅する。どの色の上でも見えるように、外側に面の色の縁を付ける）
+drawFrame :: Plan -> Theme -> Show -> Mark -> Effect Unit
+drawFrame pl th s m = do
+  let
+    c = pl.top
+    r = spotRect pl s m.spot
+    g = case m.spot of
+      Bar _ -> markLook.barGrow
+      Cells _ _ _ _ _ -> markLook.grow
+    wave = (1.0 + cos (s.beat / markLook.beat * 2.0 * pi)) / 2.0
+    path = D.beginPath c *> D.roundRect c (r.x - g) (r.y - g) (r.w + g * 2.0) (r.h + g * 2.0) markLook.round
+  path
+  D.strokeStyle c th.panel
+  D.lineWidth c markLook.edge
+  D.stroke c
+  D.alpha c (markLook.dim + (1.0 - markLook.dim) * wave)
+  path
+  D.strokeStyle c th.acc
+  D.lineWidth c markLook.line
+  D.stroke c
+  D.alpha c 1.0
+
+-- | 吹き出し：枠の上（入らなければ下。どちらもだめなら枠の中の上寄り）に、枠を指す三角を付けて出す。左右は画面からはみ出さないように寄せる
+drawBubble :: Plan -> Theme -> Show -> Mark -> Effect Unit
+drawBubble pl th s m = do
+  let
+    c = pl.top
+    r = spotRect pl s m.spot
+    rows = Str.split (Str.Pattern "\n") m.text
+  D.font c (D.roundedFont markLook.font)
+  widths <- for rows (D.measure c)
+  let
+    w = fromMaybe 0.0 (maximum widths) + markLook.padX * 2.0
+    h = toNumber (A.length rows) * markLook.row + markLook.padY * 2.0
+    cx = r.x + r.w / 2.0
+    x = max 1.0 (min (pl.w - w - 1.0) (cx - w / 2.0))
+    above = r.y - markLook.tail - h
+    below = r.y + r.h + markLook.tail
+    up = above >= 0.0
+    inside = not up && below + h > pl.h
+    y = if up then above else if inside then r.y + markLook.tail * 2.0 else below
+    tip = if up then r.y - markLook.grow else r.y + r.h + markLook.grow
+    root = if up then y + h - 1.0 else y + 1.0
+    tx = max (x + markLook.corner * 2.0) (min (x + w - markLook.corner * 2.0) cx)
+  D.fillStyle c th.ink
+  D.beginPath c
+  D.roundRect c x y w h markLook.corner
+  D.fill c
+  unless inside do
+    D.beginPath c
+    D.moveTo c (tx - markLook.tail * 0.8) root
+    D.lineTo c (tx + markLook.tail * 0.8) root
+    D.lineTo c cx tip
+    D.fill c
+  D.fillStyle c th.panel
+  D.textAlign c "center"
+  for_ (A.mapWithIndex { i: _, row: _ } rows) \q ->
+    D.fillText c q.row (x + w / 2.0) (y + markLook.padY + (toNumber q.i + 0.5) * markLook.row)
+
+-- | 送ったおじゃまの玉（中に段数）。送った側の盤面の下から、受け取る側の帯まで、山なりに飛ぶ
+drawShot :: Plan -> Theme -> Side -> Int -> Number -> Effect Unit
+drawShot pl th side n k = do
+  let
+    c = pl.top
+    bottom = place.head + (toNumber demoRule.rows - 1.0) * pl.cell
+    from = pl.x side + toNumber demoRule.cols * pl.cell / 2.0
+    to = pl.x (other side) + pl.cell * 0.5
+    ease u = u * u * (3.0 - 2.0 * u)
+    at u =
+      let
+        e = ease (max 0.0 u)
+      in
+        { x: from + (to - from) * e, y: bottom - shotBall.arc * pl.cell * 4.0 * e * (1.0 - e) }
+    ball u a scale = do
+      let p = at u
+      D.alpha c a
+      D.beginPath c
+      D.circle c p.x p.y (shotBall.size * pl.cell * scale)
+      D.fill c
+  D.fillStyle c th.acc
+  for_ (A.reverse (upTo 1 shotBall.tail)) \i -> do
+    let f = 1.0 - toNumber i / toNumber (shotBall.tail + 1)
+    ball (k - toNumber i * shotBall.gap) (0.5 * f) (0.4 + 0.6 * f)
+  ball k 1.0 1.0
+  D.alpha c 1.0
+  D.fillStyle c th.panel
+  D.font c (D.roundedFont (shotBall.text * pl.cell))
+  D.textAlign c "center"
+  let p = at k
+  D.fillText c (Tx.demo.sent n) p.x p.y

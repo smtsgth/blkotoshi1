@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my4ewdh5">
+<link rel="stylesheet" href="css/style.css?v=my4fe8rx">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -153,15 +153,11 @@
       </div>
     </details>
     <details class="fold" id="rulesFold"><summary>ルール説明</summary>
-      <div class="field">
-        <ul class="rules">
-          <li>ブロックを置いて、横一列をそろえると消える。</li>
-          <li>2列以上まとめて消すと、ほかの誰か1人の下から、ブロック（おじゃま）がせり上がる。</li>
-          <li>受け取ったおじゃまは、消すと打ち消せる。「遅れ」の間は、まだせり上がらない。</li>
-          <li>連続して消すほど、送る段数が増える。</li>
-          <li>対戦が長引くと、全員に自動でせり上がりが始まる（開始の時間と間隔は、おじゃまの設定で変えられる）。</li>
-          <li>積み上がって新しいブロックが出せなくなったら負け。最後まで残った人が勝ち。</li>
-        </ul>
+      <!-- 盤面を動かして見せる（Demo.purs。台本と文は Data/Demo.purs）。demoTop は、枠・吹き出しを重ねる透明なキャンバス -->
+      <div class="demoBox">
+      <div class="demo" id="demoStage" aria-hidden="true"><canvas id="demoYou"></canvas><canvas id="demoFoe"></canvas><canvas id="demoTop"></canvas></div>
+      <div class="field demoNote" aria-live="polite"><b id="demoTitle"></b><p id="demoText"></p></div>
+      <div class="demoBar"><button type="button" id="demoPlay"></button><div class="seg" id="demoSeg" role="group" aria-label="説明の項目"></div></div>
       </div>
     </details>
   </div>
@@ -192,6 +188,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my4ewdh5"></script>
+<script type="module" src="dist/app.js?v=my4fe8rx"></script>
 </body>
 </html>
