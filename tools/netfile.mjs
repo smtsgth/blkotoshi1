@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import * as N from '../output/Blk.Net/index.js';
 import * as M from '../output/Data.Maybe/index.js';
-// 形（nIn・nH1・nH2）・昔の形の一覧・形式の名前は Net.purs の値を使う（使う前に npm run build が要る）
+// 形（nIn・nH1・nH2）・昔の形の一覧・形式の名前は Net.purs から出ている値（中身は Data/AI.purs）を使う（使う前に npm run build が要る）
 const { nIn, nH1, nH2, curShape, legacyShapes, fileFormat, fileVersion } = N;
 const rows = (w, n, k, o) => Array.from({ length: n }, (_, j) => w.slice(o + j * k, o + (j + 1) * k));
 const tensorsOf = s => [['fc1.weight', [s.a, s.i]], ['fc1.bias', [s.a]], ['fc2.weight', [s.b, s.a]], ['fc2.bias', [s.b]], ['fc3.weight', [1, s.b]], ['fc3.bias', [1]]];

@@ -26,7 +26,9 @@ import Prelude
 
 import Blk.AI as AI
 import Blk.Bits as Bits
-import Blk.Data.AI (AIParams, Preset, defaultPreset, normalCfg, onlineRate, pentaBonus, presets, soon, soonMargin, tetrisBonus)
+import Blk.Data.AI
+  ( AIParams, Preset, defaultPreset, fastest, instantPace, instantSteps, maxSteps, normalCfg, onlineRate, paces, pentaBonus, presets
+  , rehearseFalls, rehearseFrame, rehearseFrames, soon, soonMargin, tetrisBonus )
 import Blk.Data.AI as AD
 import Blk.Data.Text as Tx
 import Blk.Dom as D
@@ -298,39 +300,6 @@ nextOp g plan
   | g.piece.x < plan.x = Shift 1
   | g.piece.x > plan.x = Shift (-1)
   | otherwise = Drop
-
--- | 操作の速さが0のとき、1フレームでまとめて操作する回数の上限
-instantSteps :: Int
-instantSteps = 100
-
--- | 1つのブロックの操作の回数の上限（これを超えたら、そこで落とす）
-maxSteps :: Int
-maxSteps = 80
-
--- | 試し動かしのフレーム数の上限
-rehearseFrames :: Int
-rehearseFrames = 600
-
--- | 時間がほとんど進まないほど速い倍率（届くかを比べる基準にする）
-instantPace :: Number
-instantPace = 1.0e6
-
--- | 急ぐ倍率の候補（小さい順に試す）
-paces :: Array Number
-paces = [ 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 10.0 ]
-
--- | いちばん速い倍率（最初のフレームで全部操作するのと同じ）。候補のどれでも届かないときに使う
-fastest :: Number
-fastest = 100.0
-
--- | 試し動かしの1フレーム(ms)。遅めの端末（30fps）でも間に合うように長めにする
-rehearseFrame :: Number
-rehearseFrame = 33.0
-
--- | 試し動かしは、落下をこの倍率それぞれにして行う。全部で届く速さを選ぶ
--- | （本番はフレームの区切りがずれ、ぎりぎりだと1段ずれて届かないため）
-rehearseFalls :: Array Number
-rehearseFalls = [ 1.0, 1.25, 1.5 ]
 
 -- | ゲームの写し（エンジンの状態は値なので、本物を動かさずに試せる）を、pace 倍の速さで操作する。
 -- | 固定される前に向きと列がそろえば、そこから落としたときの段。そろわなければ Nothing。

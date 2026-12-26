@@ -3,10 +3,10 @@ import * as E from '../output/Blk.Engine/index.js';
 import * as AC from '../output/Blk.AIControl/index.js';
 import * as M from '../output/Data.Maybe/index.js';
 import * as N from '../output/Blk.Net/index.js';
-import * as NI from '../output/Blk.NetInit/index.js';
+import * as NI from '../output/Blk.Data.NetInit/index.js';
 import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';
-// NET=重み.json を付けると、ニューラルの重みをそれにする（無ければ src/Blk/NetInit.purs の重み）
+// NET=重み.json を付けると、ニューラルの重みをそれにする（無ければ src/Blk/Data/NetInit.purs の重み）
 // LEARN=1 なら、遊びながらの学習もオンにする（重みが変わっても詰まらないかを見る）
 // PRESETS=neural,hard のようにカンマで区切ると、見るプリセットを選べる（既定は normal,hard,max,neural）。DEPTH=数・WIDTH=数 で先読みの手数・幅を上書きできる
 // 4マス・混ぜ・5マスの3通りで、最大 maxPieces 個ブロックを置くまで（詰まったら途中で終わる）の消したライン数と時間を出す

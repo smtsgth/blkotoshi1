@@ -1,7 +1,7 @@
 // 学習の速さを測る（node tools/speed.mjs [秒]）。最初の重みで、対戦とひとりを同じ時間ずつ学習して、1秒あたりの手数を出す
 import * as T from '../output/Blk.Train/index.js';
 import * as N from '../output/Blk.Net/index.js';
-import * as NI from '../output/Blk.NetInit/index.js';
+import * as NI from '../output/Blk.Data.NetInit/index.js';
 const secs = Number(process.argv[2] ?? 8);
 for (const players of [2, 1]) {
   const w = Array.from(NI.initial);

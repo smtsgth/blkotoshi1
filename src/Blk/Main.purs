@@ -21,10 +21,12 @@ import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.AIControl as AC
-import Blk.Data.Game (replayVersion, rushRampMs, stepMs)
+import Blk.Data.Game (replayVersion, rushRampMs, seedRange, stepMs)
 import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (buzz, defaultSound, defaults, holdRepeat, keys, pauseKeys, repeats, replaySpeeds, replayTailMs, swipe, vibes)
+import Blk.Data.Ui
+  ( aiBudget, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
+  , replayTailMs, screenFps, swipe, vibes )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
@@ -36,24 +38,12 @@ import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, Player, aiBudget, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, firefoxMaxRatio, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 
--- ===== 進行の内部の値（手ざわりや見た目の値は Blk.Data） =====
-
--- | 1フレームで進める時間の上限(ms)。タブを離れたあとに、一気に進まないように
-maxFrameMs :: Number
-maxFrameMs = 100.0
-
--- | 画面の描き換えはおよそ毎秒この回数（小さい盤面を描く速さ miniFps が小さいときは、その分だけ描くのを飛ばす）
-screenFps :: Int
-screenFps = 60
-
--- | 盤面の大きさがまだ決まっていないときの、スワイプの基準にする1マス(px)
-fallbackCell :: Number
-fallbackCell = 20.0
+-- ===== 進行の目印の値（調整できる値は Blk.Data） =====
 
 -- | 自動せり上がりのあと、次の間隔を数え始める値(ms)（0 は「まだ始まっていない」の意味なので、1 から）
 rushRestart :: Number
@@ -100,7 +90,7 @@ ticks app dt = do
 
 -- | n 回くり返す
 times :: Int -> Effect Unit -> Effect Unit
-times n f = when (n > 0) (for_ (A.range 1 n) \_ -> f) -- range 1 0 は [1, 0] になるので、when で除く
+times n f = for_ (upTo 1 n) \_ -> f
 
 -- | エンジンが知らせた「起きたこと」に応じた反応：
 -- |  Locked＝着地（演出・効果音。消した行数・連続で音を変える）、Garbage＝おじゃまがせり上がった、
@@ -183,7 +173,7 @@ start app = do
       }
   ps <- for (upTo 0 (n - 1)) \i -> do
     r <- random
-    p <- newPlayer app cfg i (floor (r * 2147483648.0) .|. 1) (isHumanSlot s i)
+    p <- newPlayer app cfg i (floor (r * seedRange) .|. 1) (isHumanSlot s i)
     unless p.human do
       ctl <- AC.newCtl (handleOf app p) (aiCfg app i) true
       Ref.write (Just ctl) p.ai
@@ -519,7 +509,7 @@ showResultStats app p solo res = do
     mode = maybe "vs" _.mode m
     isNew = maybe false _.isNew res
     info = gameInfo g
-    row k v hot = "<div class=\"srow" <> (if hot then " hot" else "") <> "\"><span>" <> k <> "</span><b>" <> v <> "</b></div>"
+    row k v hot = S.statRow hot k v ""
     rows =
       (if solo && mode == "sprint" then [ row Tx.common.time (S.fmtTime pt 2) isNew ] else [])
         <> [ row Tx.common.score (S.num info.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num info.lines) false ]

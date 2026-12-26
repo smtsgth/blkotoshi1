@@ -1,4 +1,5 @@
--- | CPU の強さと学習の値：強さのプリセット、調整画面の項目、盤面の評価の係数、学習の条件と加点、腕前の測り方。
+-- | CPU の強さと学習の値：強さのプリセット、調整画面の項目、盤面の評価の係数、学習の条件と加点、腕前の測り方、
+-- | CPU の操作の速さ、ニューラルネットの形とファイルの形式、学習ワーカーの区切り。
 -- | 値を変えるときはここを直す（考える中身は Blk.AI・Blk.AIControl・Blk.Net・Blk.Train にある）
 module Blk.Data.AI where
 
@@ -216,3 +217,80 @@ benchGames = 6
 -- | 学習の様子に出す平均（手数・ライン・勝率）で、新しい値をどれだけ取り入れるか
 emaRate :: Number
 emaRate = 0.05
+
+-- ===== CPU の操作（置き場所まで動かす速さ） =====
+
+-- | 操作の速さが0のとき、1フレームでまとめて操作する回数の上限
+instantSteps :: Int
+instantSteps = 100
+
+-- | 1つのブロックの操作の回数の上限（これを超えたら、そこで落とす）
+maxSteps :: Int
+maxSteps = 80
+
+-- | 試し動かしのフレーム数の上限
+rehearseFrames :: Int
+rehearseFrames = 600
+
+-- | 時間がほとんど進まないほど速い倍率（届くかを比べる基準にする）
+instantPace :: Number
+instantPace = 1.0e6
+
+-- | 急ぐ倍率の候補（小さい順に試す）
+paces :: Array Number
+paces = [ 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 10.0 ]
+
+-- | いちばん速い倍率（最初のフレームで全部操作するのと同じ）。候補のどれでも届かないときに使う
+fastest :: Number
+fastest = 100.0
+
+-- | 試し動かしの1フレーム(ms)。遅めの端末（30fps）でも間に合うように長めにする
+rehearseFrame :: Number
+rehearseFrame = 33.0
+
+-- | 試し動かしは、落下をこの倍率それぞれにして行う。全部で届く速さを選ぶ
+-- | （本番はフレームの区切りがずれ、ぎりぎりだと1段ずれて届かないため）
+rehearseFalls :: Array Number
+rehearseFalls = [ 1.0, 1.25, 1.5 ]
+
+-- ===== ニューラルネットの形とファイル =====
+
+-- | 1つ目の隠れ層の数
+nH1 :: Int
+nH1 = 48
+
+-- | 2つ目の隠れ層の数
+nH2 :: Int
+nH2 = 24
+
+-- | ネットの形（入力 i・隠れ a・b）
+type Shape = { i :: Int, a :: Int, b :: Int }
+
+-- | 昔の形（入力の数・第1層・第2層）。新しい順（昔の形なので、今の定数を使わず、そのときの数を書く）
+legacyShapes :: Array Shape
+legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
+
+-- | 昔の形の重みに足す、新しいユニットへの重みの大きさの上限
+newWeightScale :: Number
+newWeightScale = 0.05
+
+-- | 使える重みの大きさの上限（これ以上の値や数でない値は、壊れたものとみなして0にする）
+maxWeight :: Number
+maxWeight = 1.0e6
+
+-- | 重みのファイルの形式の名前と版
+fileFormat :: String
+fileFormat = "blk-net"
+
+fileVersion :: Int
+fileVersion = 1
+
+-- ===== 学習ワーカーの区切り =====
+
+-- | 1回に続けて遊ぶ時間（ms）。この間は止める命令に答えられない
+sliceMs :: Number
+sliceMs = 60.0
+
+-- | 進み具合を画面側へ知らせる間隔（ms）
+progressEvery :: Number
+progressEvery = 1000.0

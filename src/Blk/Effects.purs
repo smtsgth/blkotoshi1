@@ -13,7 +13,6 @@ module Blk.Effects
   , defaultFx
   , setOpt
   , getOpt
-  , maxItems
   , newFx
   , setOnCallout
   , onLock
@@ -56,10 +55,11 @@ import Blk.Engine (LockInfo, Pt, tetrisLines, tetro)
 import Blk.Data.Look (Tier, attackShake, attackStyles, fxOptions, gravity, tiers) as Exports
 import Blk.Data.Look
   ( Tier, arc, beamLines, beamMs, burstMs, burstRing, confettiFall, confettiLook, confettiMove, confettiSway, debrisMs, dotLook
-  , dotMove, easePow, flashLook, flyTime, glowLook, gravity, headScale, landLook, launchAt, lifeMs, maxAttackLines, orbs
-  , ringLook, shakeKicks, shakeMs, shotLook, single, starLook, starMove, sweepLook, textLook, textOutline, textScale, textStack
+  , dotMove, easePow, flashLook, flyTime, glowLook, gravity, headScale, landLook, launchAt, lifeMs, maxAttackLines, maxItems, maxShots, orbs
+  , ringLook, shakeKicks, shakeMs, shotLook, single, starLook, starMove, sweepLook, textCacheMax, textLook, textOutline, textScale, textStack
   , tiers, trailLook )
 import Blk.Look (Theme, colorOf)
+import Blk.Settings (upTo)
 
 -- ===== 盤面の演出 =====
 
@@ -89,14 +89,6 @@ setOpt k v o = case k of
 -- | 初めのときの設定。動きを減らす設定の端末（reduce）では、粒とゆれを控える
 defaultFx :: Boolean -> FxOpts
 defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text: true, vibe: true, atkShake: if reduce then 0.0 else 1.0 }
-
--- | 作り置きする文字の絵の上限（超えたら全部捨てる）
-textCacheMax :: Int
-textCacheMax = 60
-
--- | 出ている演出がこの数以上なら、粒・きらめき・紙吹雪は足さない（重くならないように）
-maxItems :: Int
-maxItems = 700
 
 -- | 演出の部品の種類：置いた光・行の光・光の帯・輪・全体の光・粒・きらめき・紙吹雪・文字
 data Kind
@@ -144,10 +136,6 @@ pick d xs = do
   u <- random
   pure (fromMaybe d (A.index xs (floor (u * toNumber (A.length xs)))))
 
--- | 1〜n（n が 0 なら空）
-upTo :: Int -> Array Int
-upTo n = if n <= 0 then [] else A.range 1 n
-
 -- | ブロックを置いたとき
 onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
@@ -171,20 +159,20 @@ onLock fx info = do
       let rainbow = info.cleared >= tetrisLines
       forWithIndex_ info.rows \ri y ->
         forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
-          for_ (upTo tier.dots) \_ -> do
+          for_ (upTo 1 tier.dots) \_ -> do
             t <- if rainbow then pick "I" tetro else pure kind
             a <- random
             b <- random
             c <- random
             push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
-      for_ (upTo tier.stars) \_ -> do
+      for_ (upTo 1 tier.stars) \_ -> do
         a <- random
         b <- random
         c <- random
         d <- random
         e <- random
         push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
-      for_ (upTo tier.confetti) \_ -> do
+      for_ (upTo 1 tier.confetti) \_ -> do
         t <- pick "I" tetro
         a <- random
         b <- random
@@ -485,10 +473,6 @@ textSprite text px color = do
 -- 小さな部品（div）で表し、毎フレーム位置（transform）と濃さだけを変える。キャンバスに描かないので、
 -- 画面全体を描き直して写す手間がかからない（前は画面全体のキャンバスに描いていて、スマホの Firefox で重かった）。
 -- 種類を足すときは Blk.Data.Look の attackStyles に1行足し、newParts（部品を作る）と showShot（動かす）に書く。部品の見た目は style.css の .fxlayer
-
--- | 同時に飛ばす数の上限（重くならないように）
-maxShots :: Int
-maxShots = 40
 
 -- | 画面上の点
 type Point = { x :: Number, y :: Number }

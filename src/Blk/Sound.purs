@@ -38,8 +38,8 @@ import Data.Int (toNumber, floor)
 import Data.Nullable (Nullable, toMaybe)
 import Data.Number (pow)
 import Blk.Data.Sound
-  ( Decay(..), Inst, NoiseOpts, Sfx, Timbre(..), ToneOpts, Track, Voice(..), arpOrder, bellOvertone, bgmParts, comboPitchMax
-  , heldLength, instruments, masterGain, melodyRules, mtof, mtofI, noiseQ, reverb, reverbSend, sfxList, sfxShort, softness
+  ( Decay(..), Inst, NoiseOpts, Sfx, Timbre(..), ToneOpts, Track, Voice(..), arpOrder, bellOvertone, bgmClock, bgmParts, comboPitchMax, fading
+  , heldLength, instruments, masterGain, melodyRules, mtof, mtofI, noiseQ, progBars, reverb, reverbSend, sfxList, sfxShort, sfxTiming, softness
   , steps, tone0, toneQ, tracks, windInst )
 import Effect (Effect)
 import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, runEffectFn1, runEffectFn2, runEffectFn3, runEffectFn4)
@@ -189,14 +189,6 @@ type Graph =
 -- | 鳴らすときの道具：音の配線・効果音のやわらかさ（0〜1）・効果音の音色の id（BGM も同じ形で使う）
 type Kit = { g :: Graph, soft :: Number, inst :: String }
 
--- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを今より少しあとにする時間(秒)
-sfxTiming :: { minGap :: Number, lead :: Number }
-sfxTiming = { minGap: 0.06, lead: 0.005 }
-
--- | BGM の予約：始めるまでの時間(秒)・予約を進める間隔(ms)・先に予約しておく長さ(秒)
-bgmClock :: { lead :: Number, tickMs :: Int, ahead :: Number }
-bgmClock = { lead: 0.1, tickMs: 30, ahead: 0.2 }
-
 -- | 音を1つ鳴らす：発振器→フィルター→音量の変化（立ち上がり・減衰・余韻）→通り道
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b oRaw = do
@@ -225,11 +217,11 @@ tone kit b oRaw = do
   setAt (gainParam g) 0.0 o.t
   linearTo (gainParam g) o.gain (o.t + o.attack)
   if o.decay > 0.0 then targetAt (gainParam g) 0.0 (o.t + o.attack) o.decay
-  else targetAt (gainParam g) 0.0 (o.t + o.dur) (o.release / 3.0)
+  else targetAt (gainParam g) 0.0 (o.t + o.dur) (o.release / fading.fade)
   connect o1 lp
   connect lp g
   connect g b.node
-  startStop o1 o.t (o.t + o.attack + (if o.decay > 0.0 then o.decay * 6.0 else o.dur + o.release) + 0.05)
+  startStop o1 o.t (o.t + o.attack + (if o.decay > 0.0 then o.decay * fading.rings else o.dur + o.release) + fading.margin)
 
 -- | ノイズを1つ鳴らす（打楽器や風の音に使う）
 noise :: Kit -> Bus -> NoiseOpts -> Effect Unit
@@ -242,11 +234,11 @@ noise kit b o = do
   f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) noiseQ -- 雑音を弱く、こもった音に
   g <- gain ac
   setAt (gainParam g) (o.gain * (1.0 - softness.noiseQuiet * k)) o.t
-  targetAt (gainParam g) 0.0 o.t (o.dur * sh / 3.0)
+  targetAt (gainParam g) 0.0 o.t (o.dur * sh / fading.fade)
   connect src f
   connect f g
   connect g b.node
-  startStop src o.t (o.t + o.dur * sh * 2.0 + 0.05)
+  startStop src o.t (o.t + o.dur * sh * fading.noise + fading.margin)
 
 -- | id の音色（表に無ければ木管）
 timbreOf :: String -> Timbre
@@ -464,30 +456,30 @@ composeSong :: Track -> Song
 composeSong tr =
   let
     four = go 0 (at tr.prog 0 + melodyRules.start) tr.seed []
-    tailBar = bar 3 four.cur four.seed true
+    tailBar = bar (progBars - 1) four.cur four.seed true
     a = four.notes
   in
-    { melody: a <> Arr.take (steps * 3) a <> tailBar.notes }
+    { melody: a <> Arr.take (steps * (progBars - 1)) a <> tailBar.notes }
   where
   go b cur seed acc
-    | b >= 4 = { notes: acc, cur, seed }
+    | b >= progBars = { notes: acc, cur, seed }
     | otherwise = let x = bar b cur seed false in go (b + 1) x.cur x.seed (acc <> x.notes)
   bar b cur0 seed0 end = loop 0 cur0 seed0 []
     where
-    c = at tr.prog (b `mod` 4) + melodyRules.chordUp
+    c = at tr.prog (b `mod` progBars) + melodyRules.chordUp
     loop s cur seed out
       | s >= steps = { notes: out, cur, seed }
       | end && s == 0 = loop (s + 1) c seed (Arr.snoc out (Just c))
-      | end && s > 2 = loop (s + 1) cur seed (Arr.snoc out Nothing)
+      | end && s >= melodyRules.lastNotes = loop (s + 1) cur seed (Arr.snoc out Nothing)
       | otherwise =
           let
             r1 = rng seed
-            strong = s `mod` 4 == 0
+            strong = s `mod` melodyRules.strongEvery == 0
           in
             if r1.v > (if strong then melodyRules.strongRate else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
             else
               let
-                cands0 = if s `mod` 2 == 0 then map (c + _) melodyRules.chordTones else map (cur + _) melodyRules.passing
+                cands0 = if s `mod` melodyRules.chordEvery == 0 then map (c + _) melodyRules.chordTones else map (cur + _) melodyRules.passing
                 cands = Arr.sortBy (comparing \x -> absI (x - cur)) cands0
                 r2 = rng r1.seed
                 pick = at cands (floor (r2.v * toNumber (min melodyRules.nearest (Arr.length cands))))
@@ -504,7 +496,7 @@ playStep kit tr song step t sd = do
     b = kit.g.bgmBus
     barIdx = step `div` steps
     st = step `mod` steps
-    c = at tr.prog (barIdx `mod` 4)
+    c = at tr.prog (barIdx `mod` progBars)
     chord = map (c + _) bgmParts.chord
     melodyLen = Arr.length song.melody
     noteAt i = join (Arr.index song.melody i)

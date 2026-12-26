@@ -1,6 +1,6 @@
 -- | 最初から入れておくニューラルネットの重み（tools/train.mjs で学習したものを tools/mkinit.mjs で書き出す）。
 -- | 空なら、乱数の重みから始める
-module Blk.NetInit (initial) where
+module Blk.Data.NetInit (initial) where
 
 import Prelude (negate)
 

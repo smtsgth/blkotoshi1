@@ -29,22 +29,14 @@ import Blk.Dom as D
 import Blk.Dom (same)
 import Blk.Data.Look (boxH, boxW, labelH, sepH) as Exports
 import Blk.Data.Look
-  ( boxGap, boxH, boxW, ghostAlpha, gridInk, labelFont, labelH, miniFit, miniRadius, overVeil, pendingBar, sample, sample5, sampleCell
-  , sepH, titleArt, titleCell, usedHoldAlpha )
+  ( boxGap, boxH, boxW, ghostAlpha, gridInk, labelCacheMax, labelFont, labelH, miniFit, miniRadius, overVeil, pendingBar, sample, sample5, sampleCell
+  , sepH, spriteCacheMax, titleArt, titleCell, usedHoldAlpha )
 import Blk.Data.Text as Tx
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
 import Blk.Look (Skin, Theme, colorOf, skinFor, unknownColor)
 import Blk.Perf as Perf
-
--- ===== 作り置きの上限 =====
-
--- | 作り置きする1マスの絵・見出しの文字の大きさの上限（超えたら全部捨てる）
-spriteCacheMax :: Int
-spriteCacheMax = 600
-
-labelCacheMax :: Int
-labelCacheMax = 40
+import Blk.Settings (upTo)
 
 -- ===== ブロック1マスの絵 =====
 -- 見た目・色・大きさごとに一度だけ描いて使い回す（毎回描くより速い）
@@ -116,8 +108,8 @@ drawBase c look board = do
   D.strokeStyle c (look.theme.ink <> gridInk)
   D.lineWidth c 1.0
   D.beginPath c
-  for_ (upTo (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h
-  for_ (upTo (look.rows - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w (toNumber y * cell + 0.5)
+  for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h
+  for_ (upTo 1 (look.rows - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w (toNumber y * cell + 0.5)
   D.stroke c
   forWithIndex_ board (drawRowCells c look)
 
@@ -133,7 +125,7 @@ drawBaseRow c look board y = do
   D.strokeStyle c (look.theme.ink <> gridInk)
   D.lineWidth c 1.0
   D.beginPath c
-  for_ (upTo (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
+  for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
   when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w (y0 + 0.5))
   D.stroke c
   drawRowCells c look y (fromMaybe [] (A.index board y))
@@ -205,10 +197,6 @@ drawPending ctx theme cell rows g = do
     D.fillRect ctx 0.0 (h - toNumber all * cell) bw (toNumber all * cell)
     D.alpha ctx 1.0
     D.fillRect ctx 0.0 (h - toNumber ready * cell) bw (toNumber ready * cell)
-
--- | 1〜n（n が 0 以下なら空）
-upTo :: Int -> Array Int
-upTo n = if n <= 0 then [] else A.range 1 n
 
 -- ===== HOLD と NEXT の帯（盤面の横） =====
 -- u は小さいブロック1マスの大きさ。枠は横 boxW マス×縦 boxH マス

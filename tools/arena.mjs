@@ -6,7 +6,7 @@
 import * as E from '../output/Blk.Engine/index.js';
 import * as AC from '../output/Blk.AIControl/index.js';
 import * as N from '../output/Blk.Net/index.js';
-import * as NI from '../output/Blk.NetInit/index.js';
+import * as NI from '../output/Blk.Data.NetInit/index.js';
 import * as M from '../output/Data.Maybe/index.js';
 import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';

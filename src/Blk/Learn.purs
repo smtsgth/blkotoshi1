@@ -1,7 +1,7 @@
 -- | ニューラルネットCPUの学習（メニューの「ニューラルネットCPUの学習」）。
 -- |  ・遊びながら学習：ふつうのゲームで、ニューラルネットCPUが自分の手から学ぶ（Blk.AIControl が行う。ここではオン・オフと保存）
 -- |  ・画面なしの自己対戦：ワーカー（dist/trainworker.js）が盤面を描かずに高速で対戦して学ぶ
--- | 重みは「blk-net」に、名前を付けて残した重み（保存枠）は「blk-netslots」に保存する。最初の重みは Blk.NetInit（形が合わなければ乱数）
+-- | 重みは「blk-net」に、名前を付けて残した重み（保存枠）は「blk-netslots」に保存する。最初の重みは Blk.Data.NetInit（形が合わなければ乱数）
 module Blk.Learn
   ( init
   , render
@@ -30,34 +30,17 @@ import Blk.Dom (fmtDate)
 import Blk.Dom as D
 import Blk.Net as N
 import Blk.Net (fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
-import Blk.NetInit (initial)
+import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Data.AI (learnConfig)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (defaultFmt, formats, maxWorkers, slotMax, slotNameMax)
+import Blk.Data.Ui (autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, slotMax, slotNameMax)
 import Blk.Settings (attr, button, disabledIf, pressed)
 import Blk.Train as T
-
-
--- | 使える処理の数が分からないときの数
-fallbackCores :: Int
-fallbackCores = 2
-
--- | 学習中に重みを保存する間隔(ms)
-autoSaveMs :: Number
-autoSaveMs = 10000.0
 
 -- | v が formats にある形式ならそのまま、なければ初期値
 fmtOr :: String -> String
 fmtOr v = if A.any (\f -> f.id == v) formats then v else defaultFmt
-
--- | 書き出すファイル名の頭
-filePrefix :: String
-filePrefix = "blk-net-"
-
--- | 形式ごとの拡張子
-extensions :: { json :: String, safetensors :: String, base64 :: String }
-extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
 -- 「学習する重み」「結果の保存先」「今の重みを保存」の選択で、枠の番号の代わりに使う値
 

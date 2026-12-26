@@ -1,4 +1,4 @@
--- | 見た目の値：色のテーマ、ブロックの形、背景の模様、盤面と HOLD・NEXT の描き方、盤面の演出、おじゃまを送る演出。
+-- | 見た目の値：色のテーマ、ブロックの形、背景の模様、盤面と HOLD・NEXT の描き方、盤面の演出、おじゃまを送る演出、作り置きの上限。
 -- | 値を変えるときはここを直す（描くしくみは Blk.Look・Blk.Render・Blk.Effects にある）
 module Blk.Data.Look where
 
@@ -472,3 +472,24 @@ easePow = 3.0
 -- | 光の玉の大きさ（尾の点の何倍か）
 headScale :: Number
 headScale = 1.8
+
+-- ===== 作り置きと同時に出す数の上限 =====
+
+-- | 作り置きする1マスの絵・見出しの文字の大きさの上限（超えたら全部捨てる）
+spriteCacheMax :: Int
+spriteCacheMax = 600
+
+labelCacheMax :: Int
+labelCacheMax = 40
+
+-- | 作り置きする文字の絵の上限（超えたら全部捨てる）
+textCacheMax :: Int
+textCacheMax = 60
+
+-- | 出ている演出がこの数以上なら、粒・きらめき・紙吹雪は足さない（重くならないように）
+maxItems :: Int
+maxItems = 700
+
+-- | おじゃまを送る演出を、同時に飛ばす数の上限（重くならないように）
+maxShots :: Int
+maxShots = 40

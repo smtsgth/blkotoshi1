@@ -1,4 +1,4 @@
--- | 音の値：音色、効果音（楽譜）、BGM の曲と伴奏、やわらかさの効き方、残響と音量。
+-- | 音の値：音の時間、音色、効果音（楽譜）、BGM の曲と伴奏、やわらかさの効き方、残響と音量。
 -- | 値を変えるときはここを直す（鳴らすしくみは Blk.Sound にある）
 module Blk.Data.Sound where
 
@@ -45,6 +45,21 @@ toneQ = 0.4
 
 noiseQ :: Number
 noiseQ = 1.0
+
+-- ===== 音の時間 =====
+
+-- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを今より少しあとにする時間(秒)
+sfxTiming :: { minGap :: Number, lead :: Number }
+sfxTiming = { minGap: 0.06, lead: 0.005 }
+
+-- | BGM の予約：始めるまでの時間(秒)・予約を進める間隔(ms)・先に予約しておく長さ(秒)
+bgmClock :: { lead :: Number, tickMs :: Int, ahead :: Number }
+bgmClock = { lead: 0.1, tickMs: 30, ahead: 0.2 }
+
+-- | 音の消え方：のばす音・雑音の弱まる速さは、余韻・長さの fade 分の1。止めるのは、はじく音は減衰の rings 倍、雑音は長さの noise 倍のあと、
+-- | さらに margin 秒たってから（切れ目の「プチッ」を防ぐ）
+fading :: { fade :: Number, rings :: Number, noise :: Number, margin :: Number }
+fading = { fade: 3.0, rings: 6.0, noise: 2.0, margin: 0.05 }
 
 -- ===== 音色（メニューの「効果音の音色」） =====
 
@@ -266,6 +281,10 @@ tracks =
 steps :: Int
 steps = 8
 
+-- | コード進行をひと回りする小節の数（曲の prog の長さと同じ）
+progBars :: Int
+progBars = 4
+
 -- | 分散和音の順（和音の何番目の音を鳴らすか。8分音符ごと）
 arpOrder :: Array Int
 arpOrder = [ 0, 2, 1, 2, 0, 2, 1, 2 ]
@@ -274,13 +293,16 @@ arpOrder = [ 0, 2, 1, 2, 0, 2, 1, 2 ]
 melodyRules ::
   { start :: Int -- 最初の音（1小節目の和音の根音からの度数）
   , chordUp :: Int -- 和音の根音を、この度数だけ上で考える
-  , chordTones :: Array Int -- 表の拍（偶数）で選ぶ、和音の根音からの度数
+  , chordEvery :: Int -- この数の8分音符ごと（表の拍）に、和音の音から選ぶ
+  , chordTones :: Array Int -- 表の拍で選ぶ、和音の根音からの度数
   , passing :: Array Int -- 裏の拍で選ぶ、前の音からの度数
   , nearest :: Int -- 候補のうち、前の音に近いほうから何個の中で選ぶか
   , range :: { lo :: Int, hi :: Int } -- 度数の範囲
-  , strongRate :: Number -- 拍の頭（4つに1つ）で音を出す割合（ほかの拍は曲の density）
+  , strongEvery :: Int -- この数の8分音符ごとを、拍の頭とみなす
+  , strongRate :: Number -- 拍の頭で音を出す割合（ほかの拍は曲の density）
+  , lastNotes :: Int -- 曲の最後の小節で、音を置く8分音符の数（あとは休む）
   }
-melodyRules = { start: 9, chordUp: 7, chordTones: [ 0, 2, 4, 7, -3 ], passing: [ -2, -1, 1, 2 ], nearest: 3, range: { lo: 5, hi: 14 }, strongRate: 0.92 }
+melodyRules = { start: 9, chordUp: 7, chordEvery: 2, chordTones: [ 0, 2, 4, 7, -3 ], passing: [ -2, -1, 1, 2 ], nearest: 3, range: { lo: 5, hi: 14 }, strongEvery: 4, strongRate: 0.92, lastNotes: 3 }
 
 -- | 伴奏の作り方。chord：和音の音（根音からの度数）。pad：小節の頭でのばす和音（detune はセント、length は小節の何倍）、
 -- | bass：低い音（steps は何番目の8分音符か、down は下げる半音の数、decay は8分音符の何倍）、pluck・bell：分散和音

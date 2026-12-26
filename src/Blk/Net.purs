@@ -7,14 +7,10 @@
 module Blk.Net
   ( Weights
   , nIn
-  , nH1
-  , nH2
   , nW
   , upgrade
-  , legacyShapes
   , curShape
-  , Shape
-  , module Blk.Data.AI -- 学習の加点（gamma・deathValue・attackWeight・lineRewards）
+  , module Blk.Data.AI -- 学習の加点（gamma・deathValue・attackWeight・lineRewards）と、ネットの形・ファイルの形式（nH1・nH2・legacyShapes・fileFormat など）
   , lineReward
   , moveReward
   , features
@@ -26,8 +22,6 @@ module Blk.Net
   , copyOf
   , updates
   , learnOn
-  , fileFormat
-  , fileVersion
   , toFile
   , fromFile
   , toSafetensors
@@ -56,7 +50,8 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
-import Blk.Data.AI (attackWeight, deathValue, errorClip, gamma, lineRewards)
+import Blk.Data.AI
+  ( Shape, attackWeight, deathValue, errorClip, fileFormat, fileVersion, gamma, legacyShapes, lineRewards, maxWeight, nH1, nH2, newWeightScale )
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 import Blk.Dom (Bytes)
@@ -70,23 +65,15 @@ foreign import getN :: Fn2 (Array Number) Int Number
 foreign import setN :: EffectFn3 (Array Number) Int Number Unit
 foreign import newN :: Int -> Array Number
 
--- ===== 形と、調整できる値 =====
+-- ===== 形（隠れ層の大きさと昔の形は Blk.Data.AI） =====
 
--- 盤面の特徴（features の前半）の数。そのあとに、次のブロック（種類ごとに1つ）と HOLD のブロック（同じ）が続く
+-- | 盤面の特徴（features の前半）の数。そのあとに、次のブロック（種類ごとに1つ）と HOLD のブロック（同じ）が続く
 nBoard :: Int
 nBoard = 17
 
 -- | 入力の数（盤面の特徴＋次のブロック＋HOLD のブロック）
 nIn :: Int
 nIn = nBoard + 2 * A.length types
-
--- | 1つ目の隠れ層の数
-nH1 :: Int
-nH1 = 48
-
--- | 2つ目の隠れ層の数
-nH2 :: Int
-nH2 = 24
 
 -- 重みの並び：第1層の重み → 第1層の偏り → 第2層の重み → 第2層の偏り → 出力の重み → 出力の偏り
 oB1 :: Int
@@ -205,24 +192,13 @@ shared = unsafePerformEffect (Ref.new (newN nW))
 current :: Effect Weights
 current = Ref.read shared
 
--- | ネットの形（入力 i・隠れ a・b）
-type Shape = { i :: Int, a :: Int, b :: Int }
-
 -- | 今の形
 curShape :: Shape
 curShape = { i: nIn, a: nH1, b: nH2 }
 
--- | 昔の形（入力の数・第1層・第2層）。新しい順（昔の形なので、今の定数を使わず、そのときの数を書く）
-legacyShapes :: Array Shape
-legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
-
 -- | 形から重みの数を出す
 weightsFor :: Shape -> Int
 weightsFor s = s.a * s.i + s.a + s.b * s.a + s.b + s.b + 1
-
--- | 昔の形の重みに足す、新しいユニットへの重みの大きさの上限
-newWeightScale :: Number
-newWeightScale = 0.05
 
 -- | 昔の形の重みを、今の形にする（足した入力は0。足した隠れのユニットは、出力側を0にして、いまの出力が変わらないようにする）。今の形ならそのまま。合わなければ Nothing
 upgrade :: Array Number -> Maybe (Array Number)
@@ -243,10 +219,6 @@ upgrade w
         l3 = A.slice o3 (o3 + s.b) w <> A.replicate (nH2 - s.b) 0.0
         b3 = A.slice (o3 + s.b) (o3 + s.b + 1) w
       Just (l1 <> b1 <> l2 <> b2 <> l3 <> b3)
-
--- | 使える重みの大きさの上限（これ以上の値や数でない値は、壊れたものとみなして0にする）
-maxWeight :: Number
-maxWeight = 1.0e6
 
 -- | 重みを入れ替える（今の形か昔の形なら入れ替えて true。合わなければ何もしない）
 replace :: Array Number -> Effect Boolean
@@ -292,13 +264,6 @@ foreign import fromBase64 :: String -> Nullable Bytes
 -- | 出力 n 行 × 入力 k 列の行列を、重みの並びの o 番目から取り出す
 rows :: Int -> Int -> Int -> Weights -> Array (Array Number)
 rows n k o w = map (\j -> A.slice (o + j * k) (o + (j + 1) * k) w) (A.range 0 (n - 1))
-
--- | 重みのファイルの形式の名前と版
-fileFormat :: String
-fileFormat = "blk-net"
-
-fileVersion :: Int
-fileVersion = 1
 
 -- | 重みをファイルの文字（JSON）にする
 toFile :: String -> Weights -> String

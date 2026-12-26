@@ -529,11 +529,9 @@ renderRecord app = do
   s <- Ref.read app.set
   d <- Ref.read app.stats
   el "record" >>= flip D.setText (if s.p1 /= "human" then "" else S.summary d { count: s.count, mode: s.mode, target: targetOf s s.mode, rule: ruleNow s })
-  box <- el "statsBox"
-  open <- D.isOpen box
-  when open do
-    busy <- inGame app
-    el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy))
+  open <- el "statsBox" >>= D.isOpen
+  busy <- inGame app
+  when open (el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy)))
 
 -- | 成績を端末（localStorage の blk-stats）に保存する
 saveStats :: App -> Effect Unit
@@ -543,13 +541,7 @@ saveStats app = Ref.read app.stats >>= D.storeSet "stats"
 bindStats :: App -> Effect Unit
 bindStats app = do
   statsBox <- el "statsBox"
-  D.on statsBox "toggle" \_ -> do
-    open <- D.isOpen statsBox
-    when open do
-      s <- Ref.read app.set
-      d <- Ref.read app.stats
-      busy <- inGame app
-      el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy))
+  D.on statsBox "toggle" \_ -> renderRecord app
   statsClear <- el "statsClear"
   clearLabel <- D.getText statsClear -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on statsClear "click" \_ -> do

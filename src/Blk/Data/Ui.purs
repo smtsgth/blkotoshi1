@@ -1,4 +1,4 @@
--- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、設定の初期値。
+-- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、描画と処理の区切り、設定の初期値。
 -- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Main・Blk.Learn など）
 module Blk.Data.Ui where
 
@@ -178,6 +178,61 @@ formats = [ { id: "json", name: "JSON" }, { id: "safetensors", name: "safetensor
 -- | 書き出す形式の初期値（formats の id）
 defaultFmt :: String
 defaultFmt = "json"
+
+-- | 書き出すファイル名の頭
+filePrefix :: String
+filePrefix = "blk-net-"
+
+-- | 形式ごとの拡張子
+extensions :: { json :: String, safetensors :: String, base64 :: String }
+extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
+
+-- | 学習中に重みを保存する間隔(ms)
+autoSaveMs :: Number
+autoSaveMs = 10000.0
+
+-- | 使える処理の数が分からないときの数
+fallbackCores :: Int
+fallbackCores = 2
+
+-- ===== 描画と処理の区切り・画面の高さ合わせ =====
+
+-- | 1フレームで進める時間の上限(ms)。タブを離れたあとに、一気に進まないように
+maxFrameMs :: Number
+maxFrameMs = 100.0
+
+-- | 画面の描き換えはおよそ毎秒この回数（小さい盤面を描く速さ miniFps が小さいときは、その分だけ描くのを飛ばす）
+screenFps :: Int
+screenFps = 60
+
+-- | 盤面の大きさがまだ決まっていないときの、スワイプの基準にする1マス(px)
+fallbackCell :: Number
+fallbackCell = 20.0
+
+-- | 1フレームで AI が考えてよい時間(ms)。超えたら次のフレームに回す
+aiBudget :: Number
+aiBudget = 8.0
+
+-- | Firefox ではキャンバスの画素の倍率をここまでにする（スマホの Firefox はキャンバスを CPU で描いて画面へ写すので、
+-- | 画素が多いと重い。ブロックの絵なので 2 倍でも見た目はほとんど変わらない）
+firefoxMaxRatio :: Number
+firefoxMaxRatio = 2.0
+
+-- | 見えている範囲の高さは、min より大きく、窓の高さより slack より小さいときに使う(px)
+visibleHeight :: { min :: Number, slack :: Number }
+visibleHeight = { min: 120.0, slack: 2.0 }
+
+-- | 画面の向きが変わってから、高さを測り直すまでの時間(ms)
+orientationDelay :: Int
+orientationDelay = 300
+
+-- | この間隔(ms)をこえたフレームを、計測表示で「遅れ」と数える（60fps の2フレームぶん）
+lateMs :: Number
+lateMs = 34.0
+
+-- | 計測表示の数字を書き直す間隔(ms)
+reportMs :: Number
+reportMs = 1000.0
 
 -- ===== 設定の初期値 =====
 

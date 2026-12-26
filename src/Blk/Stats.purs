@@ -30,6 +30,7 @@ module Blk.Stats
   , soloResult
   , replays
   , summary
+  , statRow
   , html
   ) where
 
@@ -336,6 +337,10 @@ summary d { count, mode, target, rule }
           Nothing -> label <> " " <> Tx.stats.noRecord
           Just b -> label <> " " <> Tx.common.best <> " " <> (if mode == "sprint" then fmtTime b 2 else Tx.common.points (numN b))
 
+-- | 数字の表の1行（結果の画面も使う）：目立たせるか、項目の名前、値、右端に置くもの（なければ ""）
+statRow :: Boolean -> String -> String -> String -> String
+statRow hot name v extra = "<div class=\"srow" <> (if hot then " hot" else "") <> "\"><span>" <> name <> "</span><b>" <> v <> "</b>" <> extra <> "</div>"
+
 -- | 「成績」の中身（数字と決まった文字だけ。入力された文字は入らない）。
 -- | canReplay：リプレイを見られるとき（対戦中でない）。▶ のボタンの data-replay を Blk.Main が読む
 html :: Data -> Rule -> Boolean -> String
@@ -361,7 +366,7 @@ html d rule canReplay =
   t = d.total
   h3 text = "<h3>" <> text <> "</h3>"
   row a b = rowWith "" a b
-  rowWith button a b = "<div class=\"srow\"><span>" <> a <> "</span><b>" <> b <> "</b>" <> button <> "</div>"
+  rowWith button a b = statRow false a b button
   replayButton name = case toMaybe name of
     Just n -> "<button type=\"button\" class=\"replayBtn\" data-replay=\"" <> n <> "\" aria-label=\"" <> Tx.stats.replayLabel <> "\""
       <> (if canReplay then "" else " disabled") <> ">" <> Tx.stats.replayMark <> "</button>"

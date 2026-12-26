@@ -24,8 +24,8 @@ import Blk.AIControl as AC
 import Blk.Dom as D
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( FontSizes, Settings, SoundSet, arenaPad, calloutUnits, gap, minCell, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
-  , tagPad, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
+  ( FontSizes, Settings, SoundSet, arenaPad, calloutUnits, gap, minCell, orientationDelay, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
+  , tagPad, visibleHeight, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
 import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
 import Blk.Engine (Game, Size)
@@ -39,25 +39,6 @@ import Blk.Sound as Snd
 import Blk.Stats (Rule)
 import Blk.Stats as S
 import Blk.Look (Theme)
-
--- ===== 処理と画面の高さ合わせの値（見た目や手ざわりの値は Blk.Data.Ui） =====
-
--- | 1フレームで AI が考えてよい時間(ms)。超えたら次のフレームに回す
-aiBudget :: Number
-aiBudget = 8.0
-
--- | Firefox ではキャンバスの画素の倍率をここまでにする（スマホの Firefox はキャンバスを CPU で描いて画面へ写すので、
--- | 画素が多いと重い。ブロックの絵なので 2 倍でも見た目はほとんど変わらない）
-firefoxMaxRatio :: Number
-firefoxMaxRatio = 2.0
-
--- | 見えている範囲の高さは、min より大きく、窓の高さより slack より小さいときに使う(px)
-visibleHeight :: { min :: Number, slack :: Number }
-visibleHeight = { min: 120.0, slack: 2.0 }
-
--- | 画面の向きが変わってから、高さを測り直すまでの時間(ms)
-orientationDelay :: Int
-orientationDelay = 300
 
 -- ===== 状態 =====
 

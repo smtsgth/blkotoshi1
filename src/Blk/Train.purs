@@ -27,7 +27,7 @@ import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin)
+import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, sliceMs)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -253,14 +253,6 @@ type St =
   { running :: Boolean, w :: Weights, cfg :: Config, games :: Int, moves :: Int
   , avgMoves :: Number, avgLines :: Number, wins1 :: Number
   , lastPost :: Number, lastBench :: Number, gen :: Int, periodic :: Boolean, k :: Int }
-
--- | 1回に続けて遊ぶ時間（ms）。この間は止める命令に答えられない
-sliceMs :: Number
-sliceMs = 60.0
-
--- | 進み具合を画面側へ知らせる間隔（ms）
-progressEvery :: Number
-progressEvery = 1000.0
 
 -- | ためしにランダムに置く割合は、遊んだゲーム数とともに下げる（値は Blk.Data.AI の epsDecay・epsMin）
 epsFor :: Config -> Int -> Number

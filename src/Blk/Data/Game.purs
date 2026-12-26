@@ -181,6 +181,10 @@ recentMax = 30
 stepMs :: Number
 stepMs = 1000.0 / 60.0
 
+-- | 盤面の乱数のたねは、0 からこの数の手前までから選ぶ（整数は32ビットなので、その正の範囲）
+seedRange :: Number
+seedRange = 2147483648.0
+
 -- | リプレイの記録の版。ルール（Engine やこのファイルの表）を変えて、前の記録を同じように再現できなくなったら上げる
 replayVersion :: Int
 replayVersion = 1

@@ -24,15 +24,8 @@ import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
 import Blk.Data.Text as Tx
+import Blk.Data.Ui (lateMs, reportMs)
 import Blk.Dom as D
-
--- | この間隔(ms)をこえたフレームを「遅れ」と数える（60fps の2フレームぶん）
-lateMs :: Number
-lateMs = 34.0
-
--- | 数字を書き直す間隔(ms)
-reportMs :: Number
-reportMs = 1000.0
 
 -- | 原因を切り分けるための切り替えの名前（アドレスの &名前）。
 -- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
