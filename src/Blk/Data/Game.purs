@@ -173,7 +173,7 @@ modes = [ endless, sprint, ultra ]
 
 -- | 成績に残す「最近の結果」の件数
 recentMax :: Int
-recentMax = 10
+recentMax = 30
 
 -- ===== 進み方とリプレイ =====
 
