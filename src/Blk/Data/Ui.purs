@@ -56,7 +56,8 @@ sideScale = { max: 0.5, spare: 0.2 }
 sideExtra :: Number
 sideExtra = 2.0
 
--- | HOLD・NEXT の下に「消去」「連続」の枠が入る場所も残す（小さい1マスの何倍か。約8マスぶん）
+-- | HOLD・NEXT の下に「消去」「連続」の枠が入る場所も残す（小さい1マスの何倍か。約8マスぶん。
+-- | とても小さい盤面では、枠の大きさに下限があるので足りず、NEXT に重なることがある）
 calloutUnits :: Number
 calloutUnits = 8.2
 

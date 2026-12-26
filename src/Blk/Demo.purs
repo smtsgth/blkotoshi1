@@ -118,7 +118,7 @@ simAt i = foldl (\s it -> foldl skip s it.cues) first (A.take i items)
 
 -- ===== 実演の状態 =====
 
--- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間(ms)、beat：枠の点滅の時間(ms)、
+-- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間(ms)、beat：枠の点滅の時間(ms)（どちらも、選んだ速さを掛けて進む）、
 -- | sim：先頭を始める前の盤面（置いている途中の動きは入っていない。nowGame で出す）、
 -- | playing：動かしているか、ended：最後まで見せたか
 type Show = { item :: Int, cues :: Array Cue, t :: Number, beat :: Number, sim :: Sim, playing :: Boolean, ended :: Boolean }

@@ -175,7 +175,7 @@ ghostAlpha :: Number
 ghostAlpha = 0.22
 
 -- | おじゃまの予告（盤面の左端の帯と、その上の段数の札）。
--- | 帯：幅（1マスの何倍か。最低 min px）、まだ待っている分の濃さ、ブロックと見分けるための縁の太さ（1マスの何倍か。最低 edgeMin px）、
+-- | 帯：幅（1マスの何倍か。最低 min px）、まだ待っている分の濃さ、ブロックと見分けるための縁の太さ（1マスの何倍か。最低 edgeMin px。白抜きの札の線の太さにも使う）、
 -- | 段の区切りの太さ(px)。札：文字の大きさ（1マスの何倍か。最低 fontMin px）、高さ・数字1つの幅・左右の余白（文字の大きさの何倍か）、角の丸み（高さの何倍か）
 pendingBar ::
   { width :: Number, min :: Number, waiting :: Number, edge :: Number, edgeMin :: Number, split :: Number

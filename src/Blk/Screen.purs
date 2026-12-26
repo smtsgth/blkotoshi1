@@ -704,7 +704,7 @@ boardRect app i = do
 
 -- ===== 消した行数と連続回数 =====
 
--- | 消した行数（cleared）と連続回数（combo）の枠を、盤面の右下（HOLD・NEXT と同じ列、同じ幅）に演出つきで出す。
+-- | 消した行数（cleared）と連続回数（combo）の枠を、盤面の右下（HOLD・NEXT の下。大きさと位置は placeCallout が決める）に演出つきで出す。
 -- | 消したときだけ呼ばれる。HOLD・NEXT が無いときは出さない
 callout :: Int -> Int -> Int -> Effect Unit
 callout i cleared combo = do
