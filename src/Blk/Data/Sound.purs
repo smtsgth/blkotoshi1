@@ -48,7 +48,7 @@ noiseQ = 1.0
 
 -- ===== 音の時間 =====
 
--- | 同じ効果音を続けて鳴らす最短の間隔(秒)と、鳴らし始めを今より少しあとにする時間(秒)
+-- | 同じ効果音を続けて鳴らす最短の間隔(秒。メニューの試し聴きでは間引かない)と、鳴らし始めを今より少しあとにする時間(秒)
 sfxTiming :: { minGap :: Number, lead :: Number }
 sfxTiming = { minGap: 0.06, lead: 0.005 }
 
@@ -56,7 +56,7 @@ sfxTiming = { minGap: 0.06, lead: 0.005 }
 bgmClock :: { lead :: Number, tickMs :: Int, ahead :: Number }
 bgmClock = { lead: 0.1, tickMs: 30, ahead: 0.2 }
 
--- | 音の消え方：のばす音・雑音の弱まる速さは、余韻・長さの fade 分の1。止めるのは、はじく音は減衰の rings 倍、雑音は長さの noise 倍のあと、
+-- | 音の消え方：のばす音・雑音の弱まる速さは、余韻・長さの fade 分の1。止めるのは、はじく音は減衰の rings 倍、のばす音は長さと余韻、雑音は長さの noise 倍のあと、
 -- | さらに margin 秒たってから（切れ目の「プチッ」を防ぐ）
 fading :: { fade :: Number, rings :: Number, noise :: Number, margin :: Number }
 fading = { fade: 3.0, rings: 6.0, noise: 2.0, margin: 0.05 }
@@ -291,7 +291,7 @@ arpOrder = [ 0, 2, 1, 2, 0, 2, 1, 2 ]
 
 -- | メロディの作り方（度数は音階の何番目か）
 melodyRules ::
-  { start :: Int -- 最初の音（1小節目の和音の根音からの度数）
+  { start :: Int -- 最初の音を選ぶときに「前の音」とみなす高さ（1小節目の和音の根音からの度数）
   , chordUp :: Int -- 和音の根音を、この度数だけ上で考える
   , chordEvery :: Int -- この数の8分音符ごと（表の拍）に、和音の音から選ぶ
   , chordTones :: Array Int -- 表の拍で選ぶ、和音の根音からの度数

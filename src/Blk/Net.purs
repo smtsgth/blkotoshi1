@@ -297,7 +297,7 @@ fromFile text = do
         layers <- D.field v "layers" >>= D.asArray
         case layers of
           [ l1, l2, l3 ] -> do
-            -- 今の形（入力は今の個数）を先に、だめなら入力が少なかったころの形で読む
+            -- 今の形（入力は今の個数）を先に、だめなら昔の形（legacyShapes）で読む
             w <- A.findMap (\k -> layersOf k l1 l2 l3) ([ curShape ] <> legacyShapes) >>= upgrade
             let name = case D.field v "name" >>= D.asString of
                   Just s' -> s'
@@ -342,7 +342,7 @@ toSafetensors name w = encodeSafetensors header w
     let end = st.off + 4 * count t.shape
     in { off: end, acc: A.snoc st.acc (Tuple t.name (unsafeCoerce { dtype: "F32", shape: t.shape, data_offsets: [ st.off, end ] })) }
 
--- | ファイルの中身から重みを読む。safetensors（float32／float64／float16／bfloat16）か、JSON の文字
+-- | ファイルの中身から重みを読む。safetensors（float32／float64／float16／bfloat16）か、JSON の文字か、safetensors を base64 にした文字
 fromBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromBytes bytes = case fromSafetensorsBytes bytes of
   Just r -> Just r
@@ -356,7 +356,7 @@ fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
   p <- toMaybe (safetensorsParts bytes)
   h <- toMaybe (parseJson p.header)
-  -- 今の形を先に、だめなら入力が少なかったころの形で読む
+  -- 今の形を先に、だめなら昔の形（legacyShapes）で読む
   w <- A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) ([ curShape ] <> legacyShapes) >>= upgrade
   let name = case D.field h "__metadata__" >>= \m -> D.field m "name" >>= D.asString of
         Just n -> n

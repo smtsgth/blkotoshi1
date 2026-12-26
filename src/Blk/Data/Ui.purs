@@ -191,7 +191,7 @@ extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors
 autoSaveMs :: Number
 autoSaveMs = 10000.0
 
--- | 使える処理の数が分からないときの数
+-- | 使える処理の数（学習を何本並べるかを「自動」で決めるのに使う）が分からないときの数
 fallbackCores :: Int
 fallbackCores = 2
 
@@ -209,7 +209,8 @@ screenFps = 60
 fallbackCell :: Number
 fallbackCell = 20.0
 
--- | 1フレームで AI が考えてよい時間(ms)。超えたら次のフレームに回す
+-- | AI を画面側で考えさせるとき（ワーカーが使えないとき）、1フレームで使ってよい時間(ms)。
+-- | 1人が考えたあとにこれを過ぎていたら、残りの CPU は次のフレームに回す
 aiBudget :: Number
 aiBudget = 8.0
 
