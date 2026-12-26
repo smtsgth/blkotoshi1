@@ -213,7 +213,7 @@ renderSwitches app = do
   el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
--- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。
+-- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。"result" では、出した直後だけ押せなくする。
 -- | title・text は上に出す題名と説明（text が空なら出さない）。順位と結果の数字はいったん隠し、結果のときは Blk.Main がこのあとで出す
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
@@ -314,7 +314,7 @@ keep app key f v = do
   D.storeSet key v
   renderMenu app
 
--- | ゲーム中でなければ、前のゲームの盤面を片づけて配置し直す（選んだ人数などをすぐ見た目に出す）
+-- | ゲーム中でなければ、前のゲームの盤面を片づけて、今の設定の大きさと人数で配置し直す（選んだことをすぐ見た目に出す）
 restartIdle :: App -> Effect Unit
 restartIdle app = do
   game <- inGame app
@@ -602,7 +602,7 @@ renderSound app = do
 withSound :: App -> Effect Unit -> Effect Unit
 withSound app play = Snd.unlock app.sound >>= \ok -> when ok play
 
--- | 音：最初のタップで使えるようにする、効果音の試聴、BGM・音色・音量、ボタンを押したときの音
+-- | 音：最初のタップかキーで使えるようにする、効果音の試聴、BGM・音色・音量、ボタンを押したときの音
 bindSound :: App -> Effect Unit
 bindSound app = do
   -- 最初のタップかキーで音を使えるようにし、BGM を流し始める
@@ -702,7 +702,7 @@ bindGarbage app = do
       D.getValue input >>= \v -> setGarbage app r (numOf v) *> showTip r
     D.queryAll ("[data-tip=\"" <> r.key <> "\"]") >>= traverse_ \b -> D.on b "click" \_ -> showTip r
     D.queryAll ("[data-reset=\"" <> r.key <> "\"]") >>= traverse_ \b -> D.on b "click" \_ -> setGarbage app r r.def *> showTip r
-  -- −／＋ボタン：押しっぱなしで続けて変わる
+  -- −／＋ボタン：押しっぱなしで続けて変わる（指とマウスのとき。キーで押したときは下の click）
   for_ garbageRules \r -> D.queryAll ("[data-adj=\"" <> r.key <> "\"]") >>= traverse_ \b -> do
     t1 <- Ref.new Nothing
     t2 <- Ref.new Nothing

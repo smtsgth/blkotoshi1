@@ -326,7 +326,7 @@ softOf :: Sound -> Effect Number
 softOf s = s.opts <#> \o -> max 0.0 (min 1.0 o.soft)
 
 -- | 音を使えるようにする：初めてなら Web Audio の部品を作り、止まっていれば動かす。使えないブラウザなら false。
--- | ブラウザの決まりで、音はタップなどの操作のあとでないと鳴らせないので、操作のときに呼ぶ
+-- | ブラウザの決まりで、音はタップやキーなどの操作のあとでないと鳴らせないので、操作のときに呼ぶ
 unlock :: Sound -> Effect Boolean
 unlock s = do
   g0 <- Ref.read s.graph

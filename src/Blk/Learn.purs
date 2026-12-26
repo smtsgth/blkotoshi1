@@ -96,7 +96,7 @@ type St =
   , total :: Int -- これまでに学習したゲーム数（保存する）
   , bench :: Maybe Bench, msg :: String
   , err :: { at :: String, text :: String } -- できなかったことの文と、それを出す欄（errSave・errFile）。上の msg は、下の方を開いているときや学習中は見えないので、押したボタンの下にも出す
-  , wasOnline :: Boolean, lastSave :: Number -- 学習を始める前に「遊びながら学習」がオンだったか（終わったら戻す）・前に自動で保存した時刻
+  , wasOnline :: Boolean, lastSave :: Number -- 「遊びながら学習」を、学習が終わったらオンに戻すか（始める前の値。学習中にボタンで変えられる）・前に自動で保存した時刻
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
@@ -203,7 +203,7 @@ benchText s = case s.bench of
   Just b -> Tx.learn.bench (fix1 b.avgLines) (fix1 b.avgMoves) (pct b.survived)
   Nothing -> Tx.learn.noBench
 
--- | 数字だけ更新する（ボタンは作り直さない。押している途中でボタンが入れ替わらないように）
+-- | 学習の様子（知らせの文も）と腕前の2行だけを書き直す（ボタンや入力欄は作り直さない。押している途中や打っている途中で入れ替わらないように）
 refresh :: Effect Unit
 refresh = do
   s <- Ref.read st

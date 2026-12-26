@@ -236,7 +236,7 @@ copyOf = A.mapWithIndex (\_ x -> x)
 updates :: Ref.Ref Int
 updates = unsafePerformEffect (Ref.new 0)
 
--- | 遊びながら学習するか
+-- | 遊びながら学習するか（画面なしの学習中は、設定がオンでも false にしてある）
 learnOn :: Ref.Ref Boolean
 learnOn = unsafePerformEffect (Ref.new false)
 

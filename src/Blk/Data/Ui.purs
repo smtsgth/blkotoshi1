@@ -134,7 +134,7 @@ bgPreviewScale = 0.5
 menuDuck :: Number
 menuDuck = 0.5
 
--- | 結果の画面を出してから、押せるようになるまでの時間(ms)
+-- | 結果の画面を出してから、指やマウスで押せるようになるまでの時間(ms)。連打の続きで設定を押さないため（キーはすぐ使える）
 resultGuardMs :: Int
 resultGuardMs = 700
 
