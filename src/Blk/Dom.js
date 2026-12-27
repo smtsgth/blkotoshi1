@@ -70,6 +70,8 @@ export const pointerId = e => e.pointerId;
 export const capturePointer = el => e => () => { try { el.setPointerCapture(e.pointerId); } catch { /* もう離れている指など */ } };
 export const pointerType = e => e.pointerType;
 export const buttons = e => e.buttons;
+// 最初に触れた指か（マウスはいつも true）。2本目からの指には、ブラウザは click を出さない
+export const isPrimary = e => e.isPrimary;
 export const mainButton = e => e.button === 0;
 export const withModifier = e => e.ctrlKey || e.metaKey || e.altKey;
 export const fireInput = el => () => { el.dispatchEvent(new Event('input', { bubbles: true })); };

@@ -692,6 +692,7 @@ closeReplay app = do
   showOverlay app "menu" Tx.appName ""
   layout app
   el "statsBox" >>= D.scrollIntoView
+  D.queryAll "#statsBox > summary" >>= A.head >>> traverse_ D.focus -- キーで続けられるように
 
 -- | 操作ボタンと、リプレイのボタンを入れ替える
 watchMode :: Boolean -> Effect Unit
@@ -879,6 +880,8 @@ bindPause :: App -> Effect Unit
 bindPause app = do
   onClick "resumeBtn" (resume app)
   onClick "pauseBtn" (pause app)
+  -- ほかの指で操作ボタンを押したまま、2本目の指で押したとき（click が来ないので、離したときに止める）
+  el "pauseBtn" >>= \b -> D.on b "pointerup" \e -> unless (D.isPrimary e) (pause app)
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound

@@ -32,7 +32,7 @@ import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
+import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
   ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
   , onPick, pressed, ruleNow, segBtn, targetOf, upTo )
@@ -124,10 +124,6 @@ renderRules app = do
     segBtn "next" (show n) (n == s.next) (show n))
   el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
     segBtn "hold" (show n) (n == s.hold) (if n > 0 then show n else Tx.common.none))
-  -- HOLD ありなら、下に HOLD のボタンも並べる
-  hc <- holdCount app
-  pads <- el "pads"
-  D.toggleClass pads "withHold" (hc > 0)
 
 -- | プレイヤーの欄：P1 は人か AI かを選べて、CPU には強さの調整ボタンを出す
 renderPlayers :: App -> Effect Unit

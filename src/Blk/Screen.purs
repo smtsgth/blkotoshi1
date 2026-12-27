@@ -348,12 +348,14 @@ layout app = do
   watching <- isJust <$> Ref.read app.replay
   let modeName = if n > 1 then Tx.common.versus n else S.modeLabel vm.mode vm.target
   D.setText subEl (if watching then Tx.replay.title <> Tx.common.dot <> modeName else if not human then Tx.board.watchHint else modeName)
+  -- HOLD ありなら、下に HOLD のボタンも並べる（ボタンの列の高さが変わりうるので、盤面の場所を測る前に）
+  hc <- holdCount app
+  el "pads" >>= \pads -> D.toggleClass pads "withHold" (hc > 0)
   arena <- el "arena"
   w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
   h <- (_ - arenaPad.h) <$> D.clientHeight arena
   s <- Ref.read app.set
   sz <- Ref.read app.size
-  hc <- holdCount app
   let
     cols = toNumber sz.cols
     rows = toNumber sz.rows
