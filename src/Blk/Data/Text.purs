@@ -204,7 +204,7 @@ type Learn =
   -- ボタンと項目
   , start :: String, stop :: String, players :: String, par :: String, auto :: String
   , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
-  , awake :: String, online :: String, measure :: String, randomize :: String, total :: Int -> String
+  , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, total :: Int -> String
   -- 重みの保存とファイル
   , use :: String, initial :: String, saveTitle :: Int -> Int -> String, namePlaceholder :: String, nameLabel :: String
   , emptySlot :: String, saveCurrent :: String, file :: String, writeFile :: String, readFile :: String
@@ -235,7 +235,7 @@ learn =
   , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
   , dest: "結果の保存先", same: "同じ", newSlot: "新しく保存"
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
-  , measure: "腕前を測る", randomize: "乱数から作り直す"
+  , measure: "腕前を測る", randomize: "乱数から作り直す", reallyRandomize: "本当に作り直す"
   , total: \n -> "学習したゲーム：" <> show n
   , use: "使う重み", initial: "最初の重み"
   , saveTitle: \n max -> "重みの保存（" <> show n <> "／" <> show max <> "）"

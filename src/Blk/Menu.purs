@@ -541,7 +541,7 @@ closeSub app = do
 -- | ニューラルネットCPUの学習：開くときに中身を作り、中のボタンは data-learn 属性で Learn.action に渡す
 bindLearn :: App -> Effect Unit
 bindLearn app = do
-  onClick "learnOpen" (Learn.render *> openLearn)
+  onClick "learnOpen" (Learn.opened *> openLearn)
   onClick "learnBack" (closeLearn app)
   el "learnView" >>= \v -> D.on v "input" \_ -> Learn.keepTyped
   onPick "learnView" "learn" \v -> do
