@@ -10,8 +10,8 @@ import Blk.Data.Game (maxPlayers)
 import Blk.Data.Ui (maxWorkers, slotMax)
 import Data.Tuple (Tuple(..))
 
--- | ゲームの名前（メニューの題名）。変えるときは、直に書いてある index.html（タブの名前・対戦画面の上・メニュー）と
--- | manifest.webmanifest（ホーム画面に追加したときの名前）も一緒に直す
+-- | アプリの名前。ここだけ直せば、npm run build が index.html（タブの名前・対戦画面の上・メニューの題名）と
+-- | manifest.webmanifest（ホーム画面に追加したときの名前）にも書き込む（build.mjs）
 appName :: String
 appName = "よこけし"
 
