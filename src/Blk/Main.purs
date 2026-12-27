@@ -840,7 +840,7 @@ newApp = do
     , editing, elapsed, rushT, rushFrom, match, playTime, size, clearArmed, lastTag, measuring, vis
     , stopped, replay, acc, loopGen }
 
--- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める
+-- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める。別の窓に移っただけのときは、一時停止だけする（BGM は一時停止中の小さい音）
 bindPause :: App -> Effect Unit
 bindPause app = do
   onClick "resumeBtn" (resume app)
@@ -848,6 +848,11 @@ bindPause app = do
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound
+  -- 別の窓に移ったとき（画面は見えたまま）：キーが届かないので、人が遊んでいるゲームだけ止める（観戦とリプレイは、見ながらほかのことができるように続ける）
+  D.onWindow "blur" do
+    human <- hasHuman app
+    watching <- isJust <$> Ref.read app.replay
+    when (human && not watching) (pause app)
 
 -- | 別のタブが成績や重みの保存枠を変えたら、こちらにも取り込む
 -- | （取り込まないと、次にこちらで保存したとき、別のタブで増えたぶんが消える）
