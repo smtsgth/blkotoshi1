@@ -26,7 +26,7 @@ import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( aiBudget, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
-  , replayTailMs, screenFps, swipe, vibes )
+  , replayTailMs, screenFps, swipe, tapClickMs, vibes )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
@@ -884,9 +884,15 @@ bindPause :: App -> Effect Unit
 bindPause app = do
   onClick "resumeBtn" (resume app)
   onClick "pauseBtn" (pause app)
-  -- ほかの指が画面に触れたまま（操作ボタンを押している間など）、2本目からの指で押したとき：click が来ないので、離したときに止める。
-  -- 1本目の指は click だけで止める（離したときに止めると、あとから来る click が、出たばかりのメニューに当たる）
-  el "pauseBtn" >>= \b -> D.on b "pointerup" \e -> unless (D.isPrimary e) (pause app)
+  -- 指で押したとき、ブラウザが click を出さないことがある（盤面をはらった直後の1秒ほどと、ほかの指が画面に触れているとき）。
+  -- ボタンの上で指を離して tapClickMs たっても click が来ていなければ、ここで止める。
+  -- 離してすぐには止めない（あとから来る click が、出たばかりのメニューに当たるため）。click で止まっていれば、pause は何もしない
+  el "pauseBtn" >>= \b -> D.on b "pointerup" \e -> when (D.pointerType e /= "mouse") do
+    r <- D.rect b
+    let
+      x = D.clientX e - r.left
+      y = D.clientY e - r.top
+    when (x >= 0.0 && x <= r.width && y >= 0.0 && y <= r.height) (void (D.setTimeout_ tapClickMs (pause app)))
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound

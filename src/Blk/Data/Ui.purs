@@ -109,6 +109,10 @@ keyRepeat = { delay: 170, every: 33 }
 swipe :: { minStep :: Number, down :: Number, up :: Number, flickMs :: Number, flickPx :: Number }
 swipe = { minStep: 18.0, down: 1.2, up: 1.5, flickMs: 220.0, flickPx: 40.0 }
 
+-- | 一時停止のボタンから指を離したあと、ブラウザの click を待つ時間(ms)。来なければ、その場で止める
+tapClickMs :: Int
+tapClickMs = 60
+
 -- | リプレイの再生の速さ(倍)。押すたびに次の値になる
 replaySpeeds :: Array Int
 replaySpeeds = [ 1, 2, 4 ]

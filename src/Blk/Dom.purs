@@ -96,8 +96,6 @@ foreign import keyRepeat :: Event -> Boolean
 foreign import pointerId :: Event -> Int
 foreign import pointerType :: Event -> String
 foreign import buttons :: Event -> Int
--- | 最初に触れた指か（マウスはいつも true）。2本目からの指には、ブラウザは click を出さない
-foreign import isPrimary :: Event -> Boolean
 -- | 指か、マウスの左ボタンで押したか（右クリックなどは false）
 foreign import mainButton :: Event -> Boolean
 -- | Ctrl・Alt・Command と一緒に押したか（ブラウザの操作なので、ゲームでは使わない）
