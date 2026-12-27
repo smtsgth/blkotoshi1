@@ -703,3 +703,4 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - 学習：`Train.survival` は `benchmark` を使う。空にならない配列のための仮の値（`unsafeHead`）をなくした。学習の画面は、欄の文字（`typedIn`）・知らせ（`tell`）を1か所にした。
 - CSS：同じ指定を7組まとめ、使っていない `.saveLabel`・`.saveChips` を消した。
 - 見直したが、そのままにした所：`bindSurface`（スワイプの判定。続けて読むほうが分かりやすい）、`Learn.action`（ボタンの一覧）、`Stats.html`（表の組み立て）。
+- 直したファイルの注釈を見直した（動きは変えていない）：光線は「太さが増す」のでなく薄れて消えるだけ、`finish` と `finishVs` の受け持ち、粒を足さない条件の説明の場所、`redraw`・`SideSize` の引数や項目の説明など。

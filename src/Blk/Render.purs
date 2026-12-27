@@ -370,12 +370,12 @@ drawTitle cv skin theme = do
   D.fillStyle ctx theme.acc
   for_ titleArt.stars \p -> fillStar ctx (p.x * c) (p.y * c) (p.r * c) -- きらめき
 
--- | HOLD・NEXT の見出しの文字の大きさ（帯の幅ごと）と、そのときの幅
+-- | labelFit の結果の作り置き（帯の幅ごと。鍵は、幅を決める1マスの大きさ u）
 labelFits :: Ref.Ref (O.Object { fs :: Number, m :: Number })
 labelFits = unsafePerformEffect (Ref.new O.empty)
 
 -- | HOLD・NEXT の見出しの文字の大きさ fs と、そのときの幅 m。帯の幅 w に入る大きさにする（細い帯でも切れないように）。
--- | 決めるのに何回も測るので、マスの大きさ u ごとに作り置きする
+-- | 決めるのに何回も測るので、作り置きして使い回す（labelFits）
 labelFit :: D.Ctx -> Number -> Number -> Effect { fs :: Number, m :: Number }
 labelFit ctx u w = do
   cache <- Ref.read labelFits

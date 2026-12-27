@@ -90,18 +90,18 @@ setOpt k v o = case k of
 defaultFx :: Boolean -> FxOpts
 defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text: true, vibe: true, atkShake: if reduce then 0.0 else 1.0 }
 
--- 演出の部品の中身（場所 x・y はマス、速さ vx・vy は1秒に進むマス）
+-- 演出の部品の中身（場所 x・y は盤面の左上からのマス、速さ vx・vy は1秒に進むマス）
 
 -- | はじける粒（kind：色を借りるブロックの種類）
 type DotInfo = { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number }
 
--- | きらめき（のぼるだけなので、横の速さは無い）
+-- | きらめき（size：いちばんふくらんだときの大きさ(マス)。のぼるだけなので、横の速さは無い）
 type StarInfo = { x :: Number, y :: Number, vy :: Number, size :: Number }
 
--- | 紙吹雪（rot：向き、vr：回る速さ、phase：横にゆれる始まりのずれ）
+-- | 紙吹雪（kind：粒と同じ、rot：向き、vr：回る速さ(1秒あたり)、phase：横にゆれる始まりのずれ）
 type ConfettiInfo = { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number }
 
--- | 文字（acc：テーマの強調色か、size：大きさの倍率、pop：弾ませるか、lift：上へずらした量）
+-- | 文字（acc：テーマの強調色か、size：大きさの倍率、pop：弾ませるか、lift：上へずらした量(マス)。場所は持たず、盤面の決まった高さから浮き上がる）
 type TextInfo = { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number }
 
 -- | 演出の部品の種類：置いた光・行の光・光の帯・輪・全体の光・粒・きらめき・紙吹雪・文字
@@ -166,13 +166,14 @@ onLock fx info = do
       top = toNumber (fromMaybe 0 (minimum info.rows))
       bottom = toNumber (fromMaybe 0 (maximum info.rows) + 1)
       mid = (top + bottom) / 2.0
-    -- 出ている演出が多すぎるときは、粒を足さない
+    -- いま出ている演出の数（光などを足す前に数える）
     n <- A.length <<< _.items <$> Ref.read fx.st
     when o.flash do
       push fx (item tier.life (RowFlash info.rows tier))
       when tier.sweep $ push fx (item lifeMs.sweep (Sweep top bottom))
       when tier.ring $ push fx (item lifeMs.ring (Ring (Just mid) (info.cleared >= tetrisLines)))
       when (tier.glow > 0.0) $ push fx (item tier.glow Glow)
+    -- 出ている演出が多すぎるときは、粒を足さない
     when (o.particles && n < maxItems) (scatter fx info tier width top bottom)
     -- 消した行数と連続回数は、盤面の外（横）に出す
     when o.text do
@@ -602,10 +603,9 @@ showShot s
   | s.t > s.life = showBurst s $> s
   | otherwise = showFlying s
 
--- | 光線の弾
+-- | 光線の弾：まっすぐな線が一瞬で相手まで伸び、届いたら薄れて消える（太い外側と、細い芯の2本）
 showBeam :: Shot -> Effect Unit
 showBeam s = do
-  -- まっすぐな光線：一瞬で伸び、太さが増してから消える
   let
     size = shotSize s.n
     -- 光の先が相手に届くまでの伸び具合と、そのあとの薄れ具合
@@ -617,10 +617,9 @@ showBeam s = do
     if i == 0 then beamLine e s.a x y (size * beamLines.outer.width) (beamLines.outer.alpha * fade)
     else beamLine e s.a x y (size * beamLines.inner.width) (beamLines.inner.alpha * fade)
 
--- | 届いたあとの弾
+-- | 届いたあとの弾（光線のほか）：玉と尾を隠して、小さくはじける輪を出す
 showBurst :: Shot -> Effect Unit
 showBurst s = do
-  -- 届いたあと：小さくはじける輪
   let
     -- はじける輪の進み具合（0〜1）。広がりながら、細く薄くなる
     q = (s.t - s.life) / burstMs

@@ -215,10 +215,11 @@ sideRatio app units = do
   sz <- Ref.read app.size
   pure (R.boxW * min sideScale.max ((toNumber sz.rows - sideScale.spare) / (units + calloutUnits)))
 
--- | HOLD・NEXT の帯の寸法。units：高さ（帯のマス。0 なら帯なし）、f：幅（盤面の1マスの何倍か）、gap：盤面との間(px)
+-- | HOLD・NEXT の帯の寸法。units：高さ（帯のマス）、has：帯を出すか、f：幅（盤面の1マスの何倍か）、gap：盤面との間(px)。
+-- | 帯を出さないときは、has のほかはどれも 0（盤面の幅の計算に、そのまま足せる）
 type SideSize = { units :: Number, has :: Boolean, f :: Number, gap :: Number }
 
--- | いまの設定（HOLD と NEXT の数・盤面の高さ）での、帯の寸法
+-- | いまの NEXT・HOLD の数と盤面の高さでの、帯の寸法（遊んでいる間の HOLD は、そのゲームの数。holdCount）
 sideSize :: App -> Effect SideSize
 sideSize app = do
   s <- Ref.read app.set
@@ -826,7 +827,8 @@ paint app skipMini = do
     _ -> pure Nothing
   Ref.write znow app.zpainted
   where
-  -- 1人ぶんを、前（old）と今（new）で変わったところだけ描いて、今の様子を返す。big：拡大表示のほうか、v：描く先の寸法と作り置き
+  -- i 番目の人の盤面・横の帯・名前欄を、前（old）と今（new）で変わったところだけ描いて、new を返す。
+  -- big：拡大表示のほうか、v：描く先の寸法と作り置き、ctx：盤面のキャンバス、p：その人（始まる前は Nothing）
   redraw :: forall r. Boolean -> Int -> { sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) | r } -> D.Ctx -> Maybe Player -> Maybe Painted -> Painted -> Effect Painted
   redraw big i v ctx p old new = do
     th <- Ref.read app.theme
@@ -835,8 +837,9 @@ paint app skipMini = do
     sz <- Ref.read app.size
     hc <- holdCount app
     let
+      -- 前に描いたときの様子が f を満たすか（まだ描いていなければ false なので、必ず描く）
       same f = maybe false f old
-      -- 計測用に止めているか（1回目は描く）
+      -- 計測用に止めているか（ふつうの表示だけ。1回目は描く）
       off flag = not big && isJust old && Perf.flag flag
     -- 盤面：演出が終わった次のフレームも、消すために1回描く
     unless (same (\o -> not o.busy && not new.busy && sameBoard o.g new.g) || off "nodraw") do

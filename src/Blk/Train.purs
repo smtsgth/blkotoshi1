@@ -230,7 +230,7 @@ benchmark c0 w games = do
 
 -- | おじゃまを降らせながら1人で積んで、生き残った平均の手数を測る（学習なし・ランダムなし）。
 -- | benchmark は、強い重みだと上限の手数まで積み続けて差が出ないので、比べるときはこちらを使う。
--- | every 手ごとに lines 段、最大 maxPieces 手
+-- | every 手ごとに lines 段、最大 maxPieces 手。おじゃまを降らせるほかは benchmark と同じで、結果の形も同じ
 survival :: Config -> Weights -> Int -> Int -> Int -> Effect Bench
 survival c w games every lines = benchmark (c { selfGarbage = every, selfGarbageLines = lines }) w games
 

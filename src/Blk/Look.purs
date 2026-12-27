@@ -1,4 +1,4 @@
--- | 見た目まわり：色の計算、色のテーマ（themes）、ブロックの見た目（skins）、画面の背景の模様（backgrounds）、5マスの色・見た目の切り替え。
+-- | 見た目まわり：色の計算、色のテーマ（themes）、ブロックの見た目（skins）、画面の背景の模様（backgrounds）、5マスの色・見た目の切り替え、演出や題名の絵と共通の形（星・枠線）。
 -- | テーマの色・ブロックの形の寸法・背景の模様は Blk.Data.Look の表にある
 module Blk.Look
   ( module Exports -- 背景の表（Background・backgrounds）と unknownColor

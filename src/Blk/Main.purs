@@ -372,8 +372,8 @@ gameInfo g =
   { score: g.score, lines: g.lines, placed: g.placed, maxCombo: g.maxCombo
   , quads: fromMaybe 0 (A.index g.clearCounts E.tetrisLines), pentas: fromMaybe 0 (A.index g.clearCounts E.pentaLines) }
 
--- | ゲームの終わり。対戦なら順位を決めて（最後の1人は1位）、成績に記録し（CPU だけのゲームは「CPUのゲーム」の一覧へ）、結果の画面（順位・数字）を出す。
--- | 1位が2人以上なら引き分け。一人用は finishSolo へ。
+-- | ゲームの終わり。進行を止め、対戦なら最後の1人を1位にして、最後の盤面を描く。
+-- | 成績への記録と結果の画面は、一人用は finishSolo、対戦は finishVs がする。
 -- | done：一人用のモードで目標まで遊びきったか（ラインを消しきった・時間になった）
 finish :: App -> Boolean -> Effect Unit
 finish app done = do
@@ -391,7 +391,8 @@ settleLast ps = do
   left <- unranked ps
   when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
 
--- | 対戦の結果：記録して、題名・順位・数字を出す。me は P1（人が遊んだか、CPU だけかで、記録する所と題名が違う）
+-- | 対戦の結果：記録して、題名・順位・数字を出す。1位が2人以上なら引き分け。
+-- | me は P1（人が遊んだか、CPU だけかで、記録する所と題名が違う）
 finishVs :: App -> Array Player -> Player -> Effect Unit
 finishVs app ps me = do
   ranks <- for ps \p -> Ref.read p.rank
@@ -455,7 +456,8 @@ finishSolo app me done = do
 -- | 成績に残すときに要るもの：今の時刻・遊んだ時間(ms)・ルール・保存したリプレイの名前（保存できなければ Nothing）
 type Saved = { now :: Number, ms :: Number, rule :: S.Rule, replay :: Maybe String }
 
--- | 今のゲームを成績に残す：リプレイを保存し、f で成績に足し、端末に保存する。f の value を返す（ゲームの決まりが無ければ Nothing）
+-- | 今のゲームを成績に残す：リプレイを保存し、f で成績に足し、端末に保存する。f の value を返す
+-- | （ゲームの決まり（match）が無ければ、何もせずに Nothing）
 record :: forall a. App -> Array Player -> (Saved -> S.Data -> { state :: S.Data, value :: a }) -> Effect (Maybe a)
 record app ps f = do
   m <- Ref.read app.match

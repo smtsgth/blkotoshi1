@@ -227,7 +227,7 @@ body:not(.watch) .pane { cursor: default; }
 .sfxList summary { font-size: 14px; }
 .sfxList .chips { padding-top: 4px; }
 
-/* 順位 */
+/* 結果の順位（一覧の並びと1位の色は、成績の「最近の結果」・目立たせる行と同じ） */
 .ranking, .stats .recent { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .ranking li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--bg); }
 .ranking li:first-child, .stats .srow.hot { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
@@ -259,6 +259,7 @@ body:not(.watch) .pane { cursor: default; }
   body { transition: none; }
   .pads button:active, .pads button.hold { transform: none; }
 }
+/* つまみを2列でなく縦1列に並べる（5マスの割合・おじゃまの設定） */
 #ratioBox, #garbageVols { grid-template-columns: minmax(0, 1fr); }
 
 /* 横に広く縦が短い画面：名前欄を盤面の左に */
@@ -345,7 +346,7 @@ body.wide .pane.mini .tag { width: 96px; }
 .perfhud:empty { display: none; }
 body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 
-/* おじゃまの設定：縦に並べ、説明は吹き出し（項目名や値を触ると出る） */
+/* おじゃまの設定（縦1列に並べる指定は、#ratioBox と同じ所）。説明は吹き出し（項目名や値を触ると出る） */
 .vol { position: relative; }
 .vol .vlabel { background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; flex: 1; min-height: 28px; touch-action: manipulation; text-decoration: underline dotted; text-underline-offset: 3px; }
 .vol .rst { align-self: center; white-space: nowrap; background: var(--panel); border-radius: 8px; padding: 2px 8px; font-size: 12px; color: var(--dim); min-height: 28px; touch-action: manipulation; }
