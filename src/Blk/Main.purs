@@ -39,7 +39,7 @@ import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, p1Human, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, putText, ruleNow, setHide, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -211,7 +211,7 @@ begin app ps = do
   Snd.unlock app.sound >>= flip when (Snd.play app.sound "start" true 0) -- 最初のタップで始めたときも鳴るように、force で予約する（sfx だと、音が動き始める前なので鳴らない）
   hideOverlay app
   pads <- el "pads"
-  D.toggleClass pads "off" (not (maybe false _.human (A.head ps)))
+  D.toggleClass pads "off" (not (p1Human ps))
   watching <- isReplay app
   watchMode watching
   when watching (updateReplayBar app)
@@ -924,7 +924,7 @@ bindHoldTap app = do
   D.on side0 "pointerdown" \e -> do
     vs <- Ref.read app.views
     ps <- Ref.read app.players
-    for_ (A.index vs 0) \v -> when (D.mainButton e && isJust v.sctx && maybe false _.human (A.head ps)) do
+    for_ (A.index vs 0) \v -> when (D.mainButton e && isJust v.sctx && p1Human ps) do
       r <- D.rect side0
       hc <- holdCount app
       let slot = R.holdSlotAt (D.clientY e - r.top) v.u hc

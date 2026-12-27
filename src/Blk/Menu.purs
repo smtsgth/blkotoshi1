@@ -32,7 +32,7 @@ import Blk.Look as Look
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
+import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, inGame, isHumanSlot, layout, p1Human, setSize, sfx, skinNow)
 import Blk.Settings
   ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, focusOn, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
   , onPick, pressed, putHtml, putText, ruleNow, segBtn, setHide, targetOf, upTo )
@@ -80,7 +80,7 @@ renderMenu app = do
   ps <- Ref.read app.players
   game <- inGame app
   pads <- el "pads"
-  D.toggleClass pads "off" (if game then not (maybe false _.human (A.head ps)) else s.p1 /= "human")
+  D.toggleClass pads "off" (if game then not (p1Human ps) else s.p1 /= "human")
   renderHero app
 
 -- | 遊び方：人数、一人用のモードと目標、盤面の大きさ、ブロックの種類、NEXT・HOLD の数

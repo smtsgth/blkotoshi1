@@ -58,8 +58,8 @@ import Blk.Data.Look
   , dotMove, easePow, flashLook, flyTime, glowLook, gravity, headScale, landLook, launchAt, lifeMs, maxAttackLines, maxItems, maxShots, orbs
   , ringLook, shakeKicks, shakeMs, shotLook, single, starLook, starMove, sweepLook, textCacheMax, textLook, textOutline, textScale, textStack
   , tiers, trailLook )
-import Blk.Look (Theme, colorOf)
-import Blk.Settings (upTo)
+import Blk.Look (Theme, colorOf, fillStar, innerFrame)
+import Blk.Settings (px, upTo)
 
 -- ===== 盤面の演出 =====
 
@@ -90,6 +90,20 @@ setOpt k v o = case k of
 defaultFx :: Boolean -> FxOpts
 defaultFx reduce = { flash: true, particles: not reduce, shake: not reduce, text: true, vibe: true, atkShake: if reduce then 0.0 else 1.0 }
 
+-- 演出の部品の中身（場所 x・y はマス、速さ vx・vy は1秒に進むマス）
+
+-- | はじける粒（kind：色を借りるブロックの種類）
+type DotInfo = { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number }
+
+-- | きらめき（のぼるだけなので、横の速さは無い）
+type StarInfo = { x :: Number, y :: Number, vy :: Number, size :: Number }
+
+-- | 紙吹雪（rot：向き、vr：回る速さ、phase：横にゆれる始まりのずれ）
+type ConfettiInfo = { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number }
+
+-- | 文字（acc：テーマの強調色か、size：大きさの倍率、pop：弾ませるか、lift：上へずらした量）
+type TextInfo = { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number }
+
 -- | 演出の部品の種類：置いた光・行の光・光の帯・輪・全体の光・粒・きらめき・紙吹雪・文字
 data Kind
   = Land (Array Pt)
@@ -97,10 +111,10 @@ data Kind
   | Sweep Number Number -- 上端・下端の行
   | Ring (Maybe Number) Boolean -- 中心の行（Nothing は盤面の真ん中）・大きい輪か
   | Glow
-  | Dot { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number }
-  | Star { x :: Number, y :: Number, vy :: Number, size :: Number }
-  | Conf { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number }
-  | Text { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number }
+  | Dot DotInfo
+  | Star StarInfo
+  | Conf ConfettiInfo
+  | Text TextInfo
 
 -- | 演出1つ分。t：経過時間、life：寿命、k：種類。t が life に達したら消える
 type Item = { t :: Number, life :: Number, k :: Kind }
@@ -159,42 +173,46 @@ onLock fx info = do
       when tier.sweep $ push fx (item lifeMs.sweep (Sweep top bottom))
       when tier.ring $ push fx (item lifeMs.ring (Ring (Just mid) (info.cleared >= tetrisLines)))
       when (tier.glow > 0.0) $ push fx (item tier.glow Glow)
-    when (o.particles && n < maxItems) do
-      -- かけら：消えたマスごとに、そのブロックの色で飛び散る（4行以上なら、いろいろな色）。a・b・c は乱数で、向きと寿命をばらす
-      let rainbow = info.cleared >= tetrisLines
-      forWithIndex_ info.rows \ri y ->
-        forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
-          for_ (upTo 1 tier.dots) \_ -> do
-            t <- if rainbow then pick "I" tetro else pure kind
-            a <- random
-            b <- random
-            c <- random
-            push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
-      -- きらめき：消えた行のあたりから、ゆっくりのぼる
-      for_ (upTo 1 tier.stars) \_ -> do
-        a <- random
-        b <- random
-        c <- random
-        d <- random
-        e <- random
-        push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
-      -- 紙ふぶき：盤面の上から舞い落ちる
-      for_ (upTo 1 tier.confetti) \_ -> do
-        t <- pick "I" tetro
-        a <- random
-        b <- random
-        c <- random
-        d <- random
-        e <- random
-        f <- random
-        g <- random
-        h <- random
-        push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -confettiMove.drop - b * confettiMove.dropVar, vx: (c - 0.5) * confettiMove.vx, vy: confettiMove.vy + d * confettiMove.vyVar, rot: e * confettiMove.rot, vr: (f - 0.5) * confettiMove.spin, phase: g * confettiMove.phase }))
+    when (o.particles && n < maxItems) (scatter fx info tier width top bottom)
     -- 消した行数と連続回数は、盤面の外（横）に出す
     when o.text do
       f <- Ref.read fx.callout
       f info.cleared info.combo
     kick fx tier.shake
+
+-- | 行を消したときの粒を足す：かけら・きらめき・紙ふぶき（数と速さは tier。width：盤面の幅、top・bottom：消えた行の上端と下端。マス）
+scatter :: Fx -> LockInfo -> Tier -> Number -> Number -> Number -> Effect Unit
+scatter fx info tier width top bottom = do
+  -- かけら：消えたマスごとに、そのブロックの色で飛び散る（4行以上なら、いろいろな色）。a・b・c は乱数で、向きと寿命をばらす
+  let rainbow = info.cleared >= tetrisLines
+  forWithIndex_ info.rows \ri y ->
+    forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
+      for_ (upTo 1 tier.dots) \_ -> do
+        t <- if rainbow then pick "I" tetro else pure kind
+        a <- random
+        b <- random
+        c <- random
+        push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
+  -- きらめき：消えた行のあたりから、ゆっくりのぼる
+  for_ (upTo 1 tier.stars) \_ -> do
+    a <- random
+    b <- random
+    c <- random
+    d <- random
+    e <- random
+    push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
+  -- 紙ふぶき：盤面の上から舞い落ちる
+  for_ (upTo 1 tier.confetti) \_ -> do
+    t <- pick "I" tetro
+    a <- random
+    b <- random
+    c <- random
+    d <- random
+    e <- random
+    f <- random
+    g <- random
+    h <- random
+    push fx (item (debrisMs.confetti + h * debrisMs.confettiVar) (Conf { kind: t, x: a * width, y: -confettiMove.drop - b * confettiMove.dropVar, vx: (c - 0.5) * confettiMove.vx, vy: confettiMove.vy + d * confettiMove.vyVar, rot: e * confettiMove.rot, vr: (f - 0.5) * confettiMove.spin, phase: g * confettiMove.phase }))
 
 -- | おじゃまを送ったとき（送った側）
 sent :: Fx -> Int -> String -> Effect Unit
@@ -353,34 +371,19 @@ drawGlow { c, cell, theme, cols, rows } p = do
   D.fillStyle c theme.acc
   D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
   D.alpha c (1.0 - p)
-  let lw = cell * glowLook.edge * (1.0 - p)
-  D.lineWidth c lw
-  D.strokeStyle c theme.acc
-  D.strokeRect c (lw / 2.0) (lw / 2.0) (cols * cell - lw) (rows * cell - lw)
+  innerFrame c 0.0 0.0 (cols * cell) (rows * cell) (cell * glowLook.edge * (1.0 - p)) theme.acc
   D.alpha c 1.0
 
 -- | 4つ角のきらめき
-drawStar :: Board -> { x :: Number, y :: Number, vy :: Number, size :: Number } -> Number -> Effect Unit
+drawStar :: Board -> StarInfo -> Number -> Effect Unit
 drawStar { c, cell } d p = do
-  let
-    -- 大きさは、出てから消えるまでに、ふくらんでしぼむ
-    sz = d.size * cell * sin (pi * p)
-    cx = d.x * cell
-    cy = d.y * cell
   D.fillStyle c starLook.color
   D.alpha c starLook.alpha
-  D.beginPath c
-  -- 上→右→下→左と、中心へ引っ張った曲線でつなぐと、4つ角の星になる
-  D.moveTo c cx (cy - sz)
-  D.quadTo c cx cy (cx + sz) cy
-  D.quadTo c cx cy cx (cy + sz)
-  D.quadTo c cx cy (cx - sz) cy
-  D.quadTo c cx cy cx (cy - sz)
-  D.fill c
+  fillStar c (d.x * cell) (d.y * cell) (d.size * cell * sin (pi * p)) -- 大きさは、出てから消えるまでに、ふくらんでしぼむ
   D.alpha c 1.0
 
 -- | 紙吹雪
-drawConfetti :: Board -> { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number, rot :: Number, vr :: Number, phase :: Number } -> Number -> Effect Unit
+drawConfetti :: Board -> ConfettiInfo -> Number -> Effect Unit
 drawConfetti { c, cell, theme } d p = do
   D.save c
   D.alpha c (if p > confettiLook.fadeFrom then (1.0 - p) / confettiLook.fadeLen else 1.0)
@@ -398,7 +401,7 @@ drawLand { c, cell } cells p = do
   for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
 
 -- | はじける粒
-drawDot :: Board -> { kind :: String, x :: Number, y :: Number, vx :: Number, vy :: Number } -> Number -> Effect Unit
+drawDot :: Board -> DotInfo -> Number -> Effect Unit
 drawDot { c, cell, theme } d p = do
   let sz = cell * dotLook.size * (1.0 - p * dotLook.shrink)
   D.alpha c (1.0 - p * p)
@@ -408,7 +411,7 @@ drawDot { c, cell, theme } d p = do
   D.alpha c 1.0
 
 -- | 浮き上がる文字（t は出てからの時間(ms)）
-drawText :: Board -> { text :: String, acc :: Boolean, size :: Number, pop :: Boolean, lift :: Number } -> Number -> Number -> Effect Unit
+drawText :: Board -> TextInfo -> Number -> Number -> Effect Unit
 drawText { c, cell, theme, cols, rows } d t p = do
   let
     px = max textLook.minPx (cell * textLook.size * d.size)
@@ -538,7 +541,7 @@ newParts layer style size = do
       e <- D.appendDiv layer cls
       D.setStyle e "opacity" "0"
       pure e
-    sized r e = D.setStyle e "width" (cssPx (2.0 * r)) *> D.setStyle e "height" (cssPx (2.0 * r)) *> pure e
+    sized r e = D.setStyle e "width" (px (2.0 * r)) *> D.setStyle e "height" (px (2.0 * r)) *> pure e
   -- 先に作ったものが下になるので、尾 → 玉 の順に作る
   trail <- if style == "comet" then for (A.range 1 trailLook.len) \_ -> mk "dot" >>= sized size else pure []
   head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * headScale))
@@ -592,56 +595,66 @@ drawShots fx = do
   -- 流れ星の尾を覚えておく（動かしている間に増えた弾は残す）
   Ref.modify_ (\now -> updated <> A.drop (A.length updated) now) fx.shots
 
--- | 弾の今の経過時間（t）に合わせて、部品の位置・透明度を更新する（種類ごとに動きが違う。t を進めるのは別の処理）
+-- | 弾の今の経過時間（t）に合わせて、部品の位置・濃さを更新する（t を進めるのは updateShots）。尾を覚えた弾を返す
 showShot :: Shot -> Effect Shot
 showShot s
-  | s.style == "beam" = do
-      -- まっすぐな光線：一瞬で伸び、太さが増してから消える
-      let
-        size = shotSize s.n
-        -- 光の先が相手に届くまでの伸び具合と、そのあとの薄れ具合
-        grow = min 1.0 (s.t / beamMs.reach)
-        fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - beamMs.reach) / (s.life - beamMs.reach))
-        x = s.a.x + (s.b.x - s.a.x) * grow
-        y = s.a.y + (s.b.y - s.a.y) * grow
-      forWithIndex_ s.parts.beam \i e ->
-        if i == 0 then beamLine e s.a x y (size * beamLines.outer.width) (beamLines.outer.alpha * fade)
-        else beamLine e s.a x y (size * beamLines.inner.width) (beamLines.inner.alpha * fade)
-      pure s
-  | s.t > s.life = do
-      -- 届いたあと：小さくはじける輪
-      let
-        -- はじける輪の進み具合（0〜1）。広がりながら、細く薄くなる
-        q = (s.t - s.life) / burstMs
-        bw = burstRing.width * (1.0 - q) + burstRing.minWidth
-        r = shotSize s.n * (1.0 + q * burstRing.grow) + bw / 2.0
-      traverse_ hidePart (s.parts.head <> s.parts.trail)
-      for_ s.parts.ring \e -> do
-        D.setStyle e "width" (cssPx (2.0 * r))
-        D.setStyle e "height" (cssPx (2.0 * r))
-        D.setStyle e "borderWidth" (cssPx bw)
-        D.setStyle e "transform" (cssTranslate (s.b.x - r) (s.b.y - r))
-        D.setStyle e "opacity" (show (1.0 - q))
-      pure s
-  | otherwise = do
-      let
-        size = shotSize s.n
-        -- いまの位置（中間の点に引っ張られた曲線の上。終わりに近いほどゆっくり）
-        pt = bezier s.a s.mid s.b (easeOut (min 1.0 (s.t / s.life)))
-        trail = if s.style == "comet" then A.takeEnd trailLook.len (A.snoc s.trail pt) else []
-        len = toNumber (A.length trail)
-      -- 流れ星：通った跡が尾になる（新しい点ほど大きく濃い）
-      forWithIndex_ s.parts.trail \i e -> case A.index trail i of
-        Just q -> do
-          let k = toNumber (i + 1) / len
-          D.setStyle e "transform" (cssTranslate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
-          D.setStyle e "opacity" (show (k * trailLook.alpha))
-        Nothing -> hidePart e
-      -- 玉の本体
-      for_ s.parts.head \e -> do
-        D.setStyle e "transform" (cssTranslate (pt.x - size * headScale) (pt.y - size * headScale))
-        D.setStyle e "opacity" "1"
-      pure s { trail = trail }
+  | s.style == "beam" = showBeam s $> s
+  | s.t > s.life = showBurst s $> s
+  | otherwise = showFlying s
+
+-- | 光線の弾
+showBeam :: Shot -> Effect Unit
+showBeam s = do
+  -- まっすぐな光線：一瞬で伸び、太さが増してから消える
+  let
+    size = shotSize s.n
+    -- 光の先が相手に届くまでの伸び具合と、そのあとの薄れ具合
+    grow = min 1.0 (s.t / beamMs.reach)
+    fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - beamMs.reach) / (s.life - beamMs.reach))
+    x = s.a.x + (s.b.x - s.a.x) * grow
+    y = s.a.y + (s.b.y - s.a.y) * grow
+  forWithIndex_ s.parts.beam \i e ->
+    if i == 0 then beamLine e s.a x y (size * beamLines.outer.width) (beamLines.outer.alpha * fade)
+    else beamLine e s.a x y (size * beamLines.inner.width) (beamLines.inner.alpha * fade)
+
+-- | 届いたあとの弾
+showBurst :: Shot -> Effect Unit
+showBurst s = do
+  -- 届いたあと：小さくはじける輪
+  let
+    -- はじける輪の進み具合（0〜1）。広がりながら、細く薄くなる
+    q = (s.t - s.life) / burstMs
+    bw = burstRing.width * (1.0 - q) + burstRing.minWidth
+    r = shotSize s.n * (1.0 + q * burstRing.grow) + bw / 2.0
+  traverse_ hidePart (s.parts.head <> s.parts.trail)
+  for_ s.parts.ring \e -> do
+    D.setStyle e "width" (px (2.0 * r))
+    D.setStyle e "height" (px (2.0 * r))
+    D.setStyle e "borderWidth" (px bw)
+    D.setStyle e "transform" (cssTranslate (s.b.x - r) (s.b.y - r))
+    D.setStyle e "opacity" (show (1.0 - q))
+
+-- | 飛んでいる弾（玉・流れ星）。流れ星は、通った跡を足して返す
+showFlying :: Shot -> Effect Shot
+showFlying s = do
+  let
+    size = shotSize s.n
+    -- いまの位置（中間の点に引っ張られた曲線の上。終わりに近いほどゆっくり）
+    pt = bezier s.a s.mid s.b (easeOut (min 1.0 (s.t / s.life)))
+    trail = if s.style == "comet" then A.takeEnd trailLook.len (A.snoc s.trail pt) else []
+    len = toNumber (A.length trail)
+  -- 流れ星：通った跡が尾になる（新しい点ほど大きく濃い）
+  forWithIndex_ s.parts.trail \i e -> case A.index trail i of
+    Just q -> do
+      let k = toNumber (i + 1) / len
+      D.setStyle e "transform" (cssTranslate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
+      D.setStyle e "opacity" (show (k * trailLook.alpha))
+    Nothing -> hidePart e
+  -- 玉の本体
+  for_ s.parts.head \e -> do
+    D.setStyle e "transform" (cssTranslate (pt.x - size * headScale) (pt.y - size * headScale))
+    D.setStyle e "opacity" "1"
+  pure s { trail = trail }
 
 -- | a から (x, y) への線（端は丸い）。太さ w、濃さ alpha
 beamLine :: D.Element -> Point -> Number -> Number -> Number -> Number -> Effect Unit
@@ -649,9 +662,9 @@ beamLine e a x y w alpha = do
   let
     dx = x - a.x
     dy = y - a.y
-  D.setStyle e "width" (cssPx (sqrt (dx * dx + dy * dy) + w))
-  D.setStyle e "height" (cssPx w)
-  D.setStyle e "transformOrigin" (cssPx (w / 2.0) <> " " <> cssPx (w / 2.0))
+  D.setStyle e "width" (px (sqrt (dx * dx + dy * dy) + w))
+  D.setStyle e "height" (px w)
+  D.setStyle e "transformOrigin" (px (w / 2.0) <> " " <> px (w / 2.0))
   D.setStyle e "transform" (cssTranslate (a.x - w / 2.0) (a.y - w / 2.0) <> " rotate(" <> show (atan2 dy dx) <> "rad)")
   D.setStyle e "opacity" (show alpha)
 
@@ -659,13 +672,9 @@ beamLine e a x y w alpha = do
 hidePart :: D.Element -> Effect Unit
 hidePart e = D.setStyle e "opacity" "0"
 
--- | 数を CSS の px の長さにする
-cssPx :: Number -> String
-cssPx n = show n <> "px"
-
 -- | CSS の translate(…) の文字を作る
 cssTranslate :: Number -> Number -> String
-cssTranslate x y = "translate(" <> cssPx x <> "," <> cssPx y <> ")"
+cssTranslate x y = "translate(" <> px x <> "," <> px y <> ")"
 
 -- | 動きの緩急（はじめ速く、終わりゆっくり）
 easeOut :: Number -> Number

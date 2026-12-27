@@ -35,7 +35,7 @@ import Blk.Data.Look
 import Blk.Data.Text as Tx
 import Blk.Effects as Fx
 import Blk.Engine (Game, ghostY, pending, pendingReady, cellsOf)
-import Blk.Look (Skin, Theme, colorOf, skinFor, unknownColor)
+import Blk.Look (Skin, Theme, colorOf, fillStar, skinFor, unknownColor)
 import Blk.Perf as Perf
 import Blk.Settings (upTo)
 
@@ -301,24 +301,7 @@ drawSide ctx gameN u theme skin next hold full = do
     game = toMaybe gameN
     w = boxW * u
   when full (D.clearRect ctx 0.0 0.0 (w + 1.0) (sideUnits next hold * u + 2.0))
-  -- 見出しは枠の幅に入る大きさに（細い帯でも「HOLD」「NEXT」が切れないように）
-  let
-    widest fs = do
-      D.font ctx (D.roundedFont fs)
-      a <- D.measure ctx Tx.board.hold
-      b <- D.measure ctx Tx.board.next
-      pure (max a b)
-    fit fs = do
-      m <- widest fs
-      if fs > labelFont.floor && m > w - labelFont.fitPad then fit (fs - labelFont.step) else pure { fs, m }
-  -- 文字の大きさを決めるのに何回も測るので、帯の幅ごとに作り置きする（字体が読み込まれたら clearLabelCache で捨てる）
-  cache <- Ref.read labelFits
-  lf <- if not full then pure { fs: 0.0, m: 0.0 } else case O.lookup (show u) cache of
-    Just x -> pure x
-    Nothing -> do
-      x <- fit (max labelFont.min (u * labelFont.scale))
-      Ref.write (O.insert (show u) x (if O.size cache > labelCacheMax then O.empty else cache)) labelFits
-      pure x
+  lf <- if full then labelFit ctx u w else pure { fs: 0.0, m: 0.0 }
   when full do
     D.font ctx (D.roundedFont lf.fs)
     D.textBaseline ctx "middle"
@@ -385,23 +368,32 @@ drawTitle cv skin theme = do
   -- ブロック（形と色は、いま選んでいる見た目とテーマ）
   for_ titleArt.cells \p -> skin.draw ctx (p.x * c) (p.y * c) c (fromMaybe unknownColor (O.lookup p.t theme.blocks))
   D.fillStyle ctx theme.acc
-  -- きらめき（描き方は、演出の drawStar と同じ4つ角の星）
-  for_ titleArt.stars \s -> do
-    let
-      x = s.x * c
-      y = s.y * c
-      r = s.r * c
-    D.beginPath ctx
-    D.moveTo ctx x (y - r)
-    D.quadTo ctx x y (x + r) y
-    D.quadTo ctx x y x (y + r)
-    D.quadTo ctx x y (x - r) y
-    D.quadTo ctx x y x (y - r)
-    D.fill ctx
+  for_ titleArt.stars \p -> fillStar ctx (p.x * c) (p.y * c) (p.r * c) -- きらめき
 
 -- | HOLD・NEXT の見出しの文字の大きさ（帯の幅ごと）と、そのときの幅
 labelFits :: Ref.Ref (O.Object { fs :: Number, m :: Number })
 labelFits = unsafePerformEffect (Ref.new O.empty)
+
+-- | HOLD・NEXT の見出しの文字の大きさ fs と、そのときの幅 m。帯の幅 w に入る大きさにする（細い帯でも切れないように）。
+-- | 決めるのに何回も測るので、マスの大きさ u ごとに作り置きする
+labelFit :: D.Ctx -> Number -> Number -> Effect { fs :: Number, m :: Number }
+labelFit ctx u w = do
+  cache <- Ref.read labelFits
+  case O.lookup (show u) cache of
+    Just x -> pure x
+    Nothing -> do
+      x <- fit (max labelFont.min (u * labelFont.scale))
+      Ref.write (O.insert (show u) x (if O.size cache > labelCacheMax then O.empty else cache)) labelFits
+      pure x
+  where
+  -- 入るまで、文字を少しずつ小さくする
+  fit fs = do
+    m <- widest fs
+    if fs > labelFont.floor && m > w - labelFont.fitPad then fit (fs - labelFont.step) else pure { fs, m }
+  -- 2つの見出しの、広いほうの幅
+  widest fs = do
+    D.font ctx (D.roundedFont fs)
+    max <$> D.measure ctx Tx.board.hold <*> D.measure ctx Tx.board.next
 
 -- | 字体が変わったとき（読み込みが終わったとき）に捨てる
 clearLabelCache :: Effect Unit

@@ -693,3 +693,13 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - `Main.record`：「リプレイを保存 → 成績に足す → 端末に保存」を1つにして、対戦・一人用・CPU だけ・中断の4か所が使う。記録の種類を足すときも、これを通す。
 - `Main.settleLast`：最後に残った1人を1位にする処理（ゲームの終わりとリプレイの終わり）。`finish` から対戦の結果を `finishVs` に分け、人が遊んだ場合と CPU だけの場合を別々に書いた。
 - `Settings` の `putText`・`putHtml`・`setHide`：id で選んだ部品の文字・中身・出す隠すを変える短い書き方（約70か所）。
+
+## リファクタリング：残っていた重なりと長い関数
+
+- 持ち主の頼みで、一通り見直した。動きと見た目は変えていない。ファイルは分けていない。
+- 描画：4つ角の星 `Look.fillStar`（演出のきらめきと題名の絵）、内側の枠線 `Look.innerFrame`（ブロックの見た目と全体の光）を1つにした。`Screen.paint` は、ふつうの表示と拡大表示が同じ `redraw`（変わった所だけ描く）を使う。
+- 配置：HOLD・NEXT の帯の寸法は `Screen.sideSize`・`fitSide`、名前欄の時間は `clockText`、P1 が人かは `p1Human` にまとめた。
+- 長い関数：行を消したときの粒は `Effects.scatter`、送る演出の動きは `showBeam`・`showBurst`・`showFlying`、見出しの文字の大きさは `Render.labelFit` に分けた（どれも同じファイルの中）。
+- 学習：`Train.survival` は `benchmark` を使う。空にならない配列のための仮の値（`unsafeHead`）をなくした。学習の画面は、欄の文字（`typedIn`）・知らせ（`tell`）を1か所にした。
+- CSS：同じ指定を7組まとめ、使っていない `.saveLabel`・`.saveChips` を消した。
+- 見直したが、そのままにした所：`bindSurface`（スワイプの判定。続けて読むほうが分かりやすい）、`Learn.action`（ボタンの一覧）、`Stats.html`（表の組み立て）。

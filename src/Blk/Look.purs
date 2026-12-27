@@ -14,6 +14,8 @@ module Blk.Look
   , setPentoSkin
   , colorOf
   , skinFor
+  , fillStar
+  , innerFrame
   ) where
 
 import Prelude
@@ -156,6 +158,25 @@ skins = map mkSkin skinSpecs
 mkSkin :: SkinSpec -> Skin
 mkSkin k = { id: k.id, name: k.name, draw: drawShape k.shape }
 
+-- | 4つ角の星を、いまの色で塗る（(x, y) は中心、r は角までの長さ）。演出のきらめきと、題名の絵が使う
+fillStar :: D.Ctx -> Number -> Number -> Number -> Effect Unit
+fillStar c x y r = do
+  D.beginPath c
+  -- 上→右→下→左と、中心へ引っ張った曲線でつなぐと、4つ角の星になる
+  D.moveTo c x (y - r)
+  D.quadTo c x y (x + r) y
+  D.quadTo c x y x (y + r)
+  D.quadTo c x y (x - r) y
+  D.quadTo c x y x (y - r)
+  D.fill c
+
+-- | 左上が (x, y) の w×h の四角の内側に、太さ lw・色 col の枠を描く（線は太さの真ん中が基準なので、半分だけ内へ寄せる）
+innerFrame :: D.Ctx -> Number -> Number -> Number -> Number -> Number -> String -> Effect Unit
+innerFrame c x y w h lw col = do
+  D.strokeStyle c col
+  D.lineWidth c lw
+  D.strokeRect c (x + lw / 2.0) (y + lw / 2.0) (w - lw) (h - lw)
+
 -- | id から見た目を探す（なければつやつや）
 skinById :: String -> Skin
 skinById id = fromMaybe glossSkin (A.find (\k -> k.id == id) skins)
@@ -169,16 +190,11 @@ drawShape shape c x y s col = case shape of
     D.fillStyle c (shade col k.light) *> D.fillRect c x y s (s * k.topH)
     D.fillStyle c (shade col k.dark) *> D.fillRect c x (y + s * k.bottomY) s (s * k.bottomH)
     D.fillStyle c k.shine *> D.fillRect c (x + s * k.shineX) (y + s * k.shineY) (s * k.shineW) (s * k.shineH)
-    D.strokeStyle c (shade col k.edge)
-    D.lineWidth c k.edgeW
-    D.strokeRect c (x + k.edgeW / 2.0) (y + k.edgeW / 2.0) (s - k.edgeW) (s - k.edgeW)
+    innerFrame c x y s s k.edgeW (shade col k.edge)
   -- ベタ塗り（少し濃いふち取りつき）
   Flat k -> do
     D.fillStyle c col *> D.fillRect c x y s s
-    let w = max k.edgeMin (s * k.edgeW)
-    D.strokeStyle c (shade col k.edge)
-    D.lineWidth c w
-    D.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
+    innerFrame c x y s s (max k.edgeMin (s * k.edgeW)) (shade col k.edge)
   -- 左上が明るく右下が暗い、立体的な枠
   Retro k -> do
     let b = max k.bevelMin (s * k.bevel)
@@ -206,7 +222,7 @@ drawShape shape c x y s col = case shape of
     D.alpha c (a * k.body) *> D.fillStyle c col *> D.fillRect c x y s s
     D.alpha c a
     let w = max k.edgeMin (s * k.edge)
-    D.strokeStyle c col *> D.lineWidth c w *> D.strokeRect c (x + w / 2.0) (y + w / 2.0) (s - w) (s - w)
+    innerFrame c x y s s w col
     D.fillStyle c k.shine
     D.beginPath c
     D.moveTo c (x + w) (y + w)

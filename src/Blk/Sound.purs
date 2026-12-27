@@ -188,13 +188,21 @@ type Graph =
 -- | 鳴らすときの道具：音の配線・効果音のやわらかさ（0〜1）・効果音の音色の id（BGM も同じ形で使う）
 type Kit = { g :: Graph, soft :: Number, inst :: String }
 
+-- | この流れに効かせる、やわらかさ（効果音だけ。BGM は 0）
+softIn :: Kit -> Bus -> Number
+softIn kit b = if b.sfx then kit.soft else 0.0
+
+-- | この流れの、長さの倍率（効果音は短めに鳴らす）
+shortIn :: Bus -> Number
+shortIn b = if b.sfx then sfxShort else 1.0
+
 -- | 音を1つ鳴らす：発振器→フィルター→音量の変化（立ち上がり・減衰・余韻）→通り道
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b oRaw = do
   let
-    sh = if b.sfx then sfxShort else 1.0
+    sh = shortIn b
     o0 = oRaw { dur = oRaw.dur * sh, decay = oRaw.decay * sh, release = oRaw.release * sh }
-    k = if b.sfx then kit.soft else 0.0
+    k = softIn kit b
     o =
       if k == 0.0 then o0
       else
@@ -226,9 +234,9 @@ tone kit b oRaw = do
 noise :: Kit -> Bus -> NoiseOpts -> Effect Unit
 noise kit b o = do
   let
-    k = if b.sfx then kit.soft else 0.0
+    k = softIn kit b
     ac = kit.g.ac
-    sh = if b.sfx then sfxShort else 1.0
+    sh = shortIn b
   src <- source ac kit.g.noiseBuf
   f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) noiseQ -- 雑音を弱く、こもった音に
   g <- gain ac
@@ -281,7 +289,7 @@ note kit b o
 -- | オルゴールのような鐘の音（基音＋小さな倍音 bellOvertone）
 bell :: Kit -> Bus -> Number -> Number -> Number -> Number -> Effect Unit
 bell kit b m t amp decay = do
-  let k = if b.sfx then kit.soft else 0.0 -- やわらかいほど、きらっとした倍音を弱く
+  let k = softIn kit b -- やわらかいほど、きらっとした倍音を弱く
   if b.sfx && not (original (timbreOf kit.inst)) then note kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }
   else do
     tone kit b tone0 { f = mtof m, t = t, gain = amp, decay = decay }

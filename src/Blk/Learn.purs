@@ -299,11 +299,17 @@ render = do
 -- | 打っている途中の名前と base64 の欄の文字を覚える（欄の文字が変わるたびに呼ぶ）
 keepTyped :: Effect Unit
 keepTyped = do
-  name <- typed "slotName"
-  b64 <- typed "b64Box"
+  name <- typedIn "slotName"
+  b64 <- typedIn "b64Box"
   Ref.modify_ (\s -> s { slotName = fromMaybe s.slotName name, b64 = fromMaybe s.b64 b64 }) st
-  where
-  typed id = toMaybe <$> D.byIdN id >>= traverse D.getValue
+
+-- | id の欄に打ってある文字（欄が出ていなければ Nothing）
+typedIn :: String -> Effect (Maybe String)
+typedIn id = toMaybe <$> D.byIdN id >>= traverse D.getValue
+
+-- | 読み込んだ重みに付ける名前（名前が書いていなければ d）
+nameOr :: String -> String -> String
+nameOr d name = if Str.trim name == "" then d else name
 
 -- | HTML に入れる文字（保存した重みの名前など）の記号を、タグと見なされない形にする
 esc :: String -> String
@@ -588,7 +594,7 @@ broken = do
   for_ s.workers D.terminate
   Ref.modify_ (_ { workers = [] }) st
   if s.running then ended s.games Tx.learn.broken
-  else when (s.msg == Tx.learn.measuring) (Ref.modify_ (_ { msg = Tx.learn.broken }) st *> render)
+  else when (s.msg == Tx.learn.measuring) (tell Tx.learn.broken *> render)
 
 -- | 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
 restoreOnline :: Effect Unit
@@ -622,10 +628,10 @@ action a ts = do
       cur <- N.current
       now <- D.dateNow
       writeFile s.fmt now Tx.learn.current cur
-      Ref.modify_ (_ { msg = Tx.learn.exportedCurrent }) st
+      tell Tx.learn.exportedCurrent
     _ | Just i <- idxOf "export:" -> for_ (A.index s.slots i) \sl -> do
       writeFile s.fmt sl.t sl.name sl.w
-      Ref.modify_ (_ { msg = Tx.learn.exported sl.name }) st
+      tell (Tx.learn.exported sl.name)
     _ | Just v <- after "fmt:" -> do
       let f = fmtOr v
       Ref.modify_ (_ { fmt = f }) st
@@ -669,7 +675,7 @@ action a ts = do
 -- | 腕前は、今の重みそのものを測ってあるときだけ付ける（別の重みを測った数字は付けない）
 saveCurrent :: St -> Effect Unit
 saveCurrent s = do
-  typed <- toMaybe <$> D.byIdN "slotName" >>= maybe (pure "") D.getValue
+  typed <- fromMaybe "" <$> typedIn "slotName"
   now <- D.dateNow
   cur <- N.current
   let
@@ -688,9 +694,13 @@ copyWeights = do
   let text = toBase64 (toSafetensors Tx.learn.current cur)
   Ref.modify_ (_ { b64 = text }) st
   D.copyText text \ok -> do
-    if ok then Ref.modify_ (_ { msg = Tx.learn.copied (Str.length text) }) st
+    if ok then tell (Tx.learn.copied (Str.length text))
     else cannot errFile Tx.learn.copyFailed
     render
+
+-- | 画面の上の知らせを text にする（出すには、このあと render）
+tell :: String -> Effect Unit
+tell text = Ref.modify_ (_ { msg = text }) st
 
 -- | できなかったことを、画面の上と、押したボタンの欄（at）に出す
 cannot :: String -> String -> Effect Unit
@@ -699,10 +709,10 @@ cannot at text = Ref.modify_ (_ { msg = text, err = { at, text } }) st
 -- | 欄に貼り付けた base64 の文字を読み込んで、保存枠に入れる（今の重みは変わらない）
 pasteWeights :: Effect Unit
 pasteWeights = do
-  typed <- toMaybe <$> D.byIdN "b64Box" >>= maybe (pure "") D.getValue
+  typed <- fromMaybe "" <$> typedIn "b64Box"
   case fromBase64Text typed of
     Just r -> do
-      ok <- putSlot { at: errFile, name: if Str.trim r.name /= "" then r.name else Tx.learn.pastedName, keepName: false, w: r.w, done: Tx.learn.pasted }
+      ok <- putSlot { at: errFile, name: nameOr Tx.learn.pastedName r.name, keepName: false, w: r.w, done: Tx.learn.pasted }
       when ok (Ref.modify_ (_ { b64 = "" }) st)
     Nothing -> cannot errFile Tx.learn.badText
 
@@ -714,7 +724,7 @@ importFile = do
   if isNothing (overwriting s) && isFull s then cannot errFile (Tx.learn.full slotMax)
   else D.pickBytes acceptFiles \fname bytes -> do
     case fromBytes bytes of
-      Just r -> void (putSlot { at: errFile, name: if Str.trim r.name /= "" then r.name else stripExt fname, keepName: false, w: r.w, done: Tx.learn.loaded })
+      Just r -> void (putSlot { at: errFile, name: nameOr (stripExt fname) r.name, keepName: false, w: r.w, done: Tx.learn.loaded })
       Nothing -> cannot errFile Tx.learn.badFile
     render
 
@@ -741,8 +751,8 @@ startTraining :: St -> TrainSettings -> Effect Unit
 startTraining s ts = do
   ws <- poolOf
   let fresh = s.dest == destNew
-  if A.null ws then Ref.modify_ (_ { msg = Tx.learn.noWorker }) st
-  else if fresh && isFull s then Ref.modify_ (_ { msg = Tx.learn.full slotMax }) st
+  if A.null ws then tell Tx.learn.noWorker
+  else if fresh && isFull s then tell (Tx.learn.full slotMax)
   else do
     on <- Ref.read N.learnOn
     cur <- targetWeights s
@@ -778,4 +788,4 @@ runBench s ts = do
   for_ (A.head ws) \w -> do
     cur <- targetWeights s
     D.postMsg w { cmd: "bench", w: N.copyOf cur, cfg: configOf s.players ts, periodic: false, k: 1 }
-    Ref.modify_ (_ { msg = Tx.learn.measuring }) st
+    tell Tx.learn.measuring

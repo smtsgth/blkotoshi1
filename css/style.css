@@ -51,7 +51,7 @@ body.watch .pads:not(.replaybar), .pads[hidden], body.replay .helpbar { display:
 .arena { position: relative; flex: 1; min-height: 0; display: grid; justify-content: safe center; justify-items: center; align-content: center; align-items: start; gap: 14px 10px; overflow: hidden; padding: 6px; }
 /* 2〜4人でも1画面に収める（スクロールしない） */
 .pane { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
-.pane canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
+.pane canvas, .zoom canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
 body:not(.watch) .pane { cursor: default; }
 #p1 { touch-action: none; }
 .brow { display: flex; align-items: flex-start; gap: 6px; }
@@ -118,7 +118,6 @@ body:not(.watch) .pane { cursor: default; }
 .zoom .tag .lvb b { font-size: 21px; }
 .zoom .tag .sub { width: 100%; }
 .zoom .tag .sub .r { justify-content: center; }
-.zoom canvas { display: block; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--panel), 0 3px 8px rgba(0,0,0,.07); }
 .zoom .side { box-shadow: none; border-radius: 0; touch-action: auto; } /* HOLD・NEXT の所からもスワイプでめくれるように */
 .znav { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; }
 .znav button { min-width: 52px; min-height: 48px; border-radius: 14px; background: var(--panel); font-size: 26px; font-weight: 800; box-shadow: 0 3px 0 rgba(0,0,0,.1); }
@@ -171,14 +170,14 @@ body:not(.watch) .pane { cursor: default; }
 .card.hero h1::before, .card.hero h1::after { content: "✦"; color: var(--acc); font-size: .55em; vertical-align: middle; margin: 0 .35em; }
 .card.hero h1 span { display: inline-block; text-shadow: 0 3px 0 rgba(0, 0, 0, .14); transform: rotate(-5deg); }
 .card.hero h1 span:nth-of-type(even) { transform: translateY(3px) rotate(5deg); }
-.field { display: flex; flex-direction: column; gap: 6px; }
+.field, .players { display: flex; flex-direction: column; gap: 6px; }
 .field[hidden] { display: none; }
 .label { font-size: 13px; color: var(--dim-d); }
 .seg { display: flex; gap: 3px; background: var(--bg); padding: 3px; border-radius: 14px; }
 .seg button { flex: 1; min-height: 44px; border-radius: 10px; background: transparent; font-size: 15px; }
 .seg button[aria-pressed=true] { background: var(--panel); font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
 
-.swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.swatches, .skins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .swatch {
   display: flex; flex-direction: column; align-items: center; gap: 3px;
   padding: 6px 2px; min-height: 56px; border-radius: 14px; background: var(--sw-bg);
@@ -198,7 +197,6 @@ body:not(.watch) .pane { cursor: default; }
 .card .hint.warn { color: var(--acc); font-weight: 800; }
 
 /* プレイヤー一覧 */
-.players { display: flex; flex-direction: column; gap: 6px; }
 .prow { display: grid; grid-template-columns: 34px 96px minmax(0, 1fr); align-items: center; gap: 6px; background: var(--bg); border-radius: 14px; padding: 4px 4px 4px 10px; }
 .pn { font-weight: 800; }
 .seg.mini { padding: 2px; gap: 2px; background: var(--panel); border-radius: 11px; }
@@ -209,7 +207,6 @@ body:not(.watch) .pane { cursor: default; }
 .tune small { font-weight: 500; font-size: 13px; color: var(--acc); white-space: nowrap; }
 
 /* ブロックの見た目・演出 */
-.skins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .skin { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 6px; border-radius: 14px; background: var(--bg); font-size: 12px; line-height: 1.2; box-shadow: inset 0 0 0 2px transparent; }
 .skin canvas { display: block; max-width: 100%; }
 .skin[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--acc); font-weight: 800; }
@@ -223,7 +220,7 @@ body:not(.watch) .pane { cursor: default; }
 .vol { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 14px; padding: 8px 12px; font-size: 13px; color: var(--dim-d); }
 .vol span { display: flex; justify-content: space-between; gap: 6px; }
 .vol output { font-weight: 800; color: var(--acc); font-variant-numeric: tabular-nums; }
-.vol input { width: 100%; height: 32px; margin: 0; accent-color: var(--acc); }
+.vol input, .param input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--acc); }
 .fine { display: flex; gap: 6px; }
 .fine button { flex: 1; min-height: 40px; border-radius: 10px; background: var(--panel); font-size: 20px; font-weight: 800; touch-action: manipulation; }
 .fine button:active { background: var(--btn); }
@@ -231,9 +228,9 @@ body:not(.watch) .pane { cursor: default; }
 .sfxList .chips { padding-top: 4px; }
 
 /* 順位 */
-.ranking { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.ranking, .stats .recent { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .ranking li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--bg); }
-.ranking li:first-child { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
+.ranking li:first-child, .stats .srow.hot { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
 .ranking .num { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* AI調整 */
@@ -251,7 +248,6 @@ body:not(.watch) .pane { cursor: default; }
 .param label { display: flex; justify-content: space-between; gap: 8px; }
 .param output { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--acc); }
 .param small { font-size: 13px; color: var(--dim); }
-.param input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--acc); }
 .toggle { flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer; }
 .toggle > span { display: flex; flex-direction: column; }
 .toggle input { width: 26px; height: 26px; flex: none; accent-color: var(--acc); }
@@ -263,7 +259,7 @@ body:not(.watch) .pane { cursor: default; }
   body { transition: none; }
   .pads button:active, .pads button.hold { transform: none; }
 }
-#ratioBox { grid-template-columns: minmax(0, 1fr); }
+#ratioBox, #garbageVols { grid-template-columns: minmax(0, 1fr); }
 
 /* 横に広く縦が短い画面：名前欄を盤面の左に */
 body.wide .pane { flex-direction: row; align-items: flex-start; gap: 10px; }
@@ -328,10 +324,8 @@ body.wide .pane.mini .tag { width: 96px; }
 .stats .replayBtn:active { transform: translateY(1px); }
 .stats .replayBtn:disabled { opacity: .4; }
 .stats .srow small { font-size: 13px; color: var(--dim); font-weight: 500; }
-.stats .srow.hot { background: color-mix(in srgb, var(--acc) 22%, var(--panel)); }
 .stats .srow.hot b { color: var(--acc); }
 .stats .hint.sr { text-align: right; margin: -2px 4px 2px; font-size: 13px; }
-.stats .recent { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .stats .recent li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 6px 12px; border-radius: 12px; background: var(--bg); font-size: 15px; }
 .stats .recent .dt { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
 .stats .recent small { display: block; font-size: 12px; color: var(--dim); }
@@ -352,7 +346,6 @@ body.wide .pane.mini .tag { width: 96px; }
 body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 
 /* おじゃまの設定：縦に並べ、説明は吹き出し（項目名や値を触ると出る） */
-#garbageVols { grid-template-columns: minmax(0, 1fr); }
 .vol { position: relative; }
 .vol .vlabel { background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; flex: 1; min-height: 28px; touch-action: manipulation; text-decoration: underline dotted; text-underline-offset: 3px; }
 .vol .rst { align-self: center; white-space: nowrap; background: var(--panel); border-radius: 8px; padding: 2px 8px; font-size: 12px; color: var(--dim); min-height: 28px; touch-action: manipulation; }
@@ -373,8 +366,6 @@ body.flat canvas { border-radius: 0 !important; box-shadow: none !important; }
 .sl input { flex: 1; min-width: 0; }
 .sl button { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--panel); font-size: 17px; font-weight: 800; touch-action: manipulation; }
 .sl button:active { background: var(--btn); }
-.saveLabel { display: block; margin-top: 16px; }
-.saveChips { gap: 8px; margin: 8px 0 10px; }
 .slotname { width: 100%; box-sizing: border-box; min-height: 40px; margin: 6px 0; padding: 6px 12px; border-radius: 12px; border: 2px solid var(--btn); background: var(--panel); font-size: 15px; color: var(--ink); }
 
 /* 操作方法 */

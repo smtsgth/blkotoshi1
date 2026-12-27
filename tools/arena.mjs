@@ -8,7 +8,6 @@ import * as AC from '../output/Blk.AIControl/index.js';
 import * as N from '../output/Blk.Net/index.js';
 import * as NI from '../output/Blk.Data.NetInit/index.js';
 import * as M from '../output/Data.Maybe/index.js';
-import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';
 N.replace(process.env.NET ? loadWeights(process.env.NET) : NI.initial)();
 const [nameA = 'neural', nameB = 'max', games = '10'] = process.argv.slice(2);

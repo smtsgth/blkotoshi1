@@ -142,6 +142,10 @@ hasHuman app = do
     Just p | g -> p.human
     _ -> s.p1 == "human"
 
+-- | P1 が人か（ps が空なら false）
+p1Human :: Array Player -> Boolean
+p1Human ps = maybe false _.human (A.head ps)
+
 -- | i 番目のプレイヤーが人か
 humanAt :: App -> Int -> Effect Boolean
 humanAt app i = do
@@ -191,7 +195,7 @@ heard app p
   | otherwise = do
       ps <- Ref.read app.players
       z <- Ref.read app.zoomIdx
-      pure (not (maybe false _.human (A.head ps)) && p.i == fromMaybe 0 z)
+      pure (not (p1Human ps) && p.i == fromMaybe 0 z)
 
 -- | 名前欄に出すモード（ゲーム中はそのゲームの決まり、始まる前はメニューで選んでいるもの）
 viewMode :: App -> Effect { mode :: String, target :: Int }
@@ -210,6 +214,24 @@ sideRatio :: App -> Number -> Effect Number
 sideRatio app units = do
   sz <- Ref.read app.size
   pure (R.boxW * min sideScale.max ((toNumber sz.rows - sideScale.spare) / (units + calloutUnits)))
+
+-- | HOLD・NEXT の帯の寸法。units：高さ（帯のマス。0 なら帯なし）、f：幅（盤面の1マスの何倍か）、gap：盤面との間(px)
+type SideSize = { units :: Number, has :: Boolean, f :: Number, gap :: Number }
+
+-- | いまの設定（HOLD と NEXT の数・盤面の高さ）での、帯の寸法
+sideSize :: App -> Effect SideSize
+sideSize app = do
+  s <- Ref.read app.set
+  hc <- holdCount app
+  let units = R.sideUnits s.next hc
+  if units == 0.0 then pure { units, has: false, f: 0.0, gap: 0.0 }
+  else sideRatio app units <#> \f -> { units, has: true, f, gap: sideGap }
+
+-- | 帯のキャンバスを、帯の1マスが u の大きさにする（帯が無ければ隠して Nothing）
+fitSide :: D.Element -> SideSize -> Number -> Effect (Maybe D.Ctx)
+fitSide e side u = do
+  D.setHidden e (not side.has)
+  if side.has then Just <$> D.sizeCanvas (D.toCanvas e) (R.sideWidth u) (side.units * u + sideExtra) else pure Nothing
 
 -- | 盤面の部品（名前欄・キャンバス・消去の枠）を、人数ぶんの数にそろえる。2人目以降は HTML を足して作る
 buildPanes :: App -> Int -> Effect Unit
@@ -358,16 +380,11 @@ layout app = do
   arena <- el "arena"
   w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
   h <- (_ - arenaPad.h) <$> D.clientHeight arena
-  s <- Ref.read app.set
   sz <- Ref.read app.size
+  side <- sideSize app
   let
     cols = toNumber sz.cols
     rows = toNumber sz.rows
-    units = R.sideUnits s.next hc
-    hasSide = units /= 0.0
-  f <- if hasSide then sideRatio app units else pure 0.0
-  let
-    sg = if hasSide then sideGap else 0.0
     -- 横に広く縦が短い画面（スマホの横向きなど）では、名前欄を盤面の左に置いて、縦を盤面に使う
     wide = w > h * wideRatio
   D.toggleClass bodyEl "wide" wide
@@ -384,7 +401,7 @@ layout app = do
   Ref.write false app.measuring
   big <- tagSize wide (join (A.index panes 0))
   small <- if n > 1 then tagSize wide (join (A.index panes 1)) else pure big
-  let res = choosePlan { n, human, w, h, cols, rows, f, sg, big, small }
+  let res = choosePlan { n, human, w, h, cols, rows, f: side.f, sg: side.gap, big, small }
   placePanes arena res.plan panes
 
   dpr <- D.pixelRatio
@@ -392,15 +409,14 @@ layout app = do
     let
       -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
       cell = max minCell (N.floor (fromMaybe minCell (A.index res.cells i) * dpr) / dpr)
-      u = if hasSide then cell * f / R.boxW else 0.0
+      u = cell * side.f / R.boxW
     ctx <- D.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
-    D.setHidden v.side (not hasSide)
-    sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas v.side) (R.sideWidth u) (units * u + sideExtra) else pure Nothing
+    sctx <- fitSide v.side side u
     -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
     for_ (join (A.index panes i)) \p ->
-      D.setStyle p "width" (if wide then "" else px (cols * cell + (if hasSide then sg + R.sideWidth u else 0.0)))
+      D.setStyle p "width" (if wide then "" else px (cols * cell + side.gap + R.sideWidth u))
     co <- D.byIdN ("co" <> show i)
-    placeCallout app (toMaybe co) cell u hasSide
+    placeCallout app (toMaybe co) cell u side.has
     pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
   Ref.write views app.views
   -- キャンバスの位置が画素の途中（1.25倍で 784.32 など）にならないよう、ずれを打ち消す
@@ -435,7 +451,7 @@ snapToPixel dpr e = do
     snap x = N.round (x * dpr) / dpr - x
     dx = snap r.left
     dy = snap r.top
-  when (dx /= 0.0 || dy /= 0.0) (D.setStyle e "translate" (jsNum dx <> "px " <> jsNum dy <> "px"))
+  when (dx /= 0.0 || dy /= 0.0) (D.setStyle e "translate" (px dx <> " " <> px dy))
 
 -- ===== 拡大表示：全員の盤面を横に並べ、左右にスクロールして切り替える =====
 
@@ -464,30 +480,23 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
   Nothing -> pure unit
   Just zi -> do
     z <- el "zpages"
-    s <- Ref.read app.set
     sz <- Ref.read app.size
-    hc <- holdCount app
+    side <- sideSize app
     let
-      units = R.sideUnits s.next hc
-      hasSide = units /= 0.0
       cols = toNumber sz.cols
       rows = toNumber sz.rows
-    -- 横の帯の幅（盤面1マスの何倍か）
-    f <- if hasSide then sideRatio app units else pure 0.0
     w <- (_ - zoomPad.w) <$> D.clientWidth z
     h <- (_ - zoomPad.h) <$> D.clientHeight z
     -- 幅と高さの両方に入る、いちばん大きいマス
-    let cell = max zoomMinCell (N.floor (min (h / rows) ((w - (if hasSide then sideGap else 0.0)) / (cols + f))))
+    let cell = max zoomMinCell (N.floor (min (h / rows) ((w - side.gap) / (cols + side.f))))
     ps <- Ref.read app.players
     zv <- for ps \p -> do
-      let u = cell * f / R.boxW
+      let u = cell * side.f / R.boxW
       cv <- el ("zcv" <> show p.i)
       ctx <- D.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
-      side <- el ("zside" <> show p.i)
-      D.setHidden side (not hasSide)
-      sctx <- if hasSide then Just <$> D.sizeCanvas (D.toCanvas side) (R.sideWidth u) (units * u + sideExtra) else pure Nothing
+      sctx <- el ("zside" <> show p.i) >>= \e -> fitSide e side u
       co <- D.byIdN ("zco" <> show p.i)
-      placeCallout app (toMaybe co) cell u hasSide
+      placeCallout app (toMaybe co) cell u side.has
       layer <- Ref.new Nothing
       pure { ctx, sctx, cell, u, layer }
     Ref.write zv app.zoomViews
@@ -553,7 +562,7 @@ bindZoom app = do
       _, _, Just pe -> do
         i <- maybe 0 intOf <$> dataOf pe "i"
         ps <- Ref.read app.players
-        unless (maybe false _.human (A.head ps)) (openZoom app i)
+        unless (p1Human ps) (openZoom app i)
       _, _, _ -> pure unit
   zpages <- el "zpages"
   D.on zpages "click" \e -> closestN (D.target e) ".zpage" >>= \z -> when (isJust z) (closeZoom app) -- 盤面をタップで閉じる
@@ -573,7 +582,7 @@ bindZoom app = do
   D.onDoc "keydown" \e -> do
     zi <- Ref.read app.zoomIdx
     ps <- Ref.read app.players
-    when (isJust zi && not (D.withModifier e) && not (maybe false _.human (A.head ps))) do
+    when (isJust zi && not (D.withModifier e) && not (p1Human ps)) do
       case D.key e of
         "ArrowLeft" -> D.preventDefault e *> goZoom app (-1)
         "ArrowRight" -> D.preventDefault e *> goZoom app 1
@@ -692,15 +701,22 @@ setTag app i who sub big lvEl = do
     rk = maybe "" (\r -> "<b class=\"rank\">" <> Tx.common.rank r <> "</b>") rank
     score = line rk Tx.common.score (S.num (maybe 0 _.score g))
     lines = S.num (maybe 0 _.lines g)
-    time = if isJust g then pt else 0.0
+    clock = clockText m (if isJust g then pt else 0.0)
     html = case m.mode of
-      "sprint" -> line "" Tx.common.time (S.fmtTime time 1) <> line "" Tx.common.lines (lines <> "<small>/" <> show m.target <> "</small>")
-      "ultra" -> score <> line "" Tx.board.timeLeft (S.fmtTime (S.ultraLimit m.target - time) 1)
+      "sprint" -> line "" Tx.common.time clock <> line "" Tx.common.lines (lines <> "<small>/" <> show m.target <> "</small>")
+      "ultra" -> score <> line "" Tx.board.timeLeft clock
       _ -> score <> line "" Tx.common.lines lines
   fitHTML measuring sub html (fontFor subFont big mini) subFont.min
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
   let lv = Tx.board.level <> "<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> Tx.board.perRow (fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0)) <> "</small>"
   void (D.setHtmlCached lvEl lv)
+
+-- | 名前欄に出す時間（ライン消し：かかった時間、時間制限：残り時間、ほかは出さないので空）。time は遊んだ時間(ms)
+clockText :: forall r. { mode :: String, target :: Int | r } -> Number -> String
+clockText m time = case m.mode of
+  "sprint" -> S.fmtTime time 1
+  "ultra" -> S.fmtTime (S.ultraLimit m.target - time) 1
+  _ -> ""
 
 -- | i 番目の順位（まだ決まっていなければ Nothing）
 rankAt :: Array Player -> Int -> Effect (Maybe Int)
@@ -785,11 +801,6 @@ paint :: App -> Boolean -> Effect Unit
 paint app skipMini = do
   vs <- Ref.read app.views
   ps <- Ref.read app.players
-  th <- Ref.read app.theme
-  sk <- skinNow app
-  s <- Ref.read app.set
-  sz <- Ref.read app.size
-  hc <- holdCount app
   prev <- Ref.read app.painted
   -- ふつうの表示。前と比べるもの：盤面（g）、演出が動いているか（busy）、名前欄の中身（tag）
   now <- forWithIndex vs \i v -> for v.ctx \ctx -> do
@@ -798,16 +809,8 @@ paint app skipMini = do
     busy <- maybe (pure false) (\q -> F.busy q.fx) p
     tag <- tagKey app i g
     let old = join (A.index prev i)
-    if skipMini && isMini (A.length ps) (maybe false _.human (A.head ps)) i && isJust old then pure (fromMaybe { g, busy, tag } old) else do
-      -- 盤面：演出が終わった次のフレームも、消すために1回描く
-      unless (maybe false (\o -> not o.busy && not busy && sameBoard o.g g) old || (Perf.flag "nodraw" && isJust old)) do
-        R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe false _.human p) (toNullable (_.fx <$> p)) v.layer
-      -- 横の帯
-      unless (maybe false (\o -> sameSide o.g g) old || (Perf.flag "nodraw" && isJust old)) do
-        for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
-      -- 名前欄
-      unless (maybe false (\o -> o.tag == tag) old || (Perf.flag "notag" && isJust old)) (setTagFor app i false)
-      pure { g, busy, tag }
+    if skipMini && isMini (A.length ps) (p1Human ps) i && isJust old then pure (fromMaybe { g, busy, tag } old) else do
+      redraw false i v ctx p old { g, busy, tag }
   Ref.write now app.painted
   -- 拡大表示は、見ている盤面と両隣だけ描く（描かなかった盤面は、次に見えたとき描き直す）
   zi <- Ref.read app.zoomIdx
@@ -819,14 +822,31 @@ paint app skipMini = do
       busy <- F.busy p.fx
       tag <- tagKey app i (Just g)
       let old = join (A.index zprev i)
-      unless (maybe false (\o -> not o.busy && not busy && sameBoard o.g (Just g)) old) do
-        R.drawBoard v.ctx (toNullable (Just g)) sz.cols sz.rows v.cell th sk false (toNullable (Just p.fx)) v.layer
-      unless (maybe false (\o -> sameSide o.g (Just g)) old) do
-        for_ v.sctx \sc -> R.drawSide sc (toNullable (Just g)) v.u th sk s.next g.cfg.holdCount (isNothing old)
-      unless (maybe false (\o -> o.tag == tag) old) (setTagFor app i true)
-      pure (Just { g: Just g, busy, tag })
+      Just <$> redraw true i v v.ctx (Just p) old { g: Just g, busy, tag }
     _ -> pure Nothing
   Ref.write znow app.zpainted
+  where
+  -- 1人ぶんを、前（old）と今（new）で変わったところだけ描いて、今の様子を返す。big：拡大表示のほうか、v：描く先の寸法と作り置き
+  redraw :: forall r. Boolean -> Int -> { sctx :: Maybe D.Ctx, cell :: Number, u :: Number, layer :: Ref (Maybe R.Layer) | r } -> D.Ctx -> Maybe Player -> Maybe Painted -> Painted -> Effect Painted
+  redraw big i v ctx p old new = do
+    th <- Ref.read app.theme
+    sk <- skinNow app
+    s <- Ref.read app.set
+    sz <- Ref.read app.size
+    hc <- holdCount app
+    let
+      same f = maybe false f old
+      -- 計測用に止めているか（1回目は描く）
+      off flag = not big && isJust old && Perf.flag flag
+    -- 盤面：演出が終わった次のフレームも、消すために1回描く
+    unless (same (\o -> not o.busy && not new.busy && sameBoard o.g new.g) || off "nodraw") do
+      R.drawBoard ctx (toNullable new.g) sz.cols sz.rows v.cell th sk (not big && maybe false _.human p) (toNullable (_.fx <$> p)) v.layer
+    -- 横の帯
+    unless (same (\o -> sameSide o.g new.g) || off "nodraw") do
+      for_ v.sctx \sc -> R.drawSide sc (toNullable new.g) v.u th sk s.next hc (isNothing old)
+    -- 名前欄
+    unless (same (\o -> o.tag == new.tag) || off "notag") (setTagFor app i big)
+    pure new
 
 -- | 盤面の絵が同じか（置かれたブロック・落ちているブロック・おじゃまの帯・終わったか）
 sameBoard :: Maybe Game -> Maybe Game -> Boolean
@@ -849,12 +869,7 @@ tagKey app i g = do
   rank <- rankAt ps i
   pt <- Ref.read app.playTime
   m <- viewMode app
-  let
-    time = if isJust g then pt else 0.0
-    shown = case m.mode of
-      "sprint" -> S.fmtTime time 1
-      "ultra" -> S.fmtTime (S.ultraLimit m.target - time) 1
-      _ -> ""
+  let shown = clockText m (if isJust g then pt else 0.0)
   pure $ maybe "-" (\x -> show x.score <> "|" <> show x.lines <> "|" <> show x.level) g
     <> "|" <> maybe "" show rank <> "|" <> shown
 

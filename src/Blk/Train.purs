@@ -83,6 +83,10 @@ fill c s
       more <- newBag c
       fill c s { bag = s.bag <> more }
 
+-- | 1つをランダムに選ぶ（空なら Nothing）
+randomOf :: forall a. Array a -> Effect (Maybe a)
+randomOf xs = if A.null xs then pure Nothing else A.index xs <$> randomInt 0 (A.length xs - 1)
+
 -- ===== 1手 =====
 
 -- | 1手：①今のブロック（と、HOLD を使う設定なら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
@@ -110,46 +114,41 @@ move c env w s0 = do
             pendAfter = max 0 (pend - atk)
             f = N.features env p.b pendAfter o.next o.hold
           in
-            { p, atk, f, q: N.moveReward p.cleared atk + N.gamma * N.value w f, o }
+            { p, atk, combo: combo', f, q: N.moveReward p.cleared atk + N.gamma * N.value w f, o }
       )
       (placements env s.bits o.kind)
     cands = A.concatMap candsOf options
-  if A.null cands then do
-    -- 置ける場所がない：前の盤面は負けにつながった
-    learnPrev s N.deathValue
-    pure { me: s { alive = false }, send: 0 }
-  else do
-    let
-      best = foldl (\b x -> if x.q > b.q then x else b) (fromMaybe (unsafeHead cands) (A.head cands)) cands
-    learnPrev s best.q
-    -- ときどきランダムに置く（いろいろな盤面を経験するため）
-    u <- random
-    chosen <- if u < c.eps then (\i -> fromMaybe best (A.index cands i)) <$> randomInt 0 (A.length cands - 1) else pure best
-    let
-      combo' = if chosen.p.cleared > 0 then s.combo + 1 else 0
-      cancel = offsetGarbage chosen.atk s.incoming
-      ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
-    -- 消せなかったときは、せり上がれるおじゃまがせり上がる
-    rising <-
-      if chosen.p.cleared == 0 && ready.n > 0 then do
-        hole <- randomInt 0 (c.cols - 1)
-        pure (Tuple ready.n (riseGarbage env chosen.p.b ready.n hole))
-      else pure (Tuple 0 (Just chosen.p.b))
-    let
-      incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
-      base = s { combo = combo', incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f
-               , bag = A.drop chosen.o.used s.bag, hold = chosen.o.hold }
-    case rising of
-      Tuple _ Nothing -> do
-        -- せり上がりで積み上がりきった
-        learnPrev base N.deathValue
-        pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left }
-      Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left }
+  case A.uncons cands of
+    Nothing -> do
+      -- 置ける場所がない：前の盤面は負けにつながった
+      learnPrev s N.deathValue
+      pure { me: s { alive = false }, send: 0 }
+    Just { head, tail } -> do
+      let best = foldl (\b x -> if x.q > b.q then x else b) head tail
+      learnPrev s best.q
+      -- ときどきランダムに置く（いろいろな盤面を経験するため）
+      u <- random
+      chosen <- if u < c.eps then fromMaybe best <$> randomOf cands else pure best
+      let
+        cancel = offsetGarbage chosen.atk s.incoming
+        ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
+      -- 消せなかったときは、せり上がれるおじゃまがせり上がる
+      rising <-
+        if chosen.p.cleared == 0 && ready.n > 0 then do
+          hole <- randomInt 0 (c.cols - 1)
+          pure (Tuple ready.n (riseGarbage env chosen.p.b ready.n hole))
+        else pure (Tuple 0 (Just chosen.p.b))
+      let
+        incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
+        base = s { combo = chosen.combo, incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f
+                 , bag = A.drop chosen.o.used s.bag, hold = chosen.o.hold }
+      case rising of
+        Tuple _ Nothing -> do
+          -- せり上がりで積み上がりきった
+          learnPrev base N.deathValue
+          pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left }
+        Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left }
   where
-  -- cands は空でないので、Nothing のほうは通らない（型を合わせるための値）
-  unsafeHead xs = case A.head xs of
-    Just x -> x
-    Nothing -> { p: { r: 0, x: 0, b: [], cleared: 0 }, atk: 0, f: [], q: 0.0, o: { kind: "I", next: "", hold: "", used: 1 } }
   -- 前の盤面の価値を target に近づける
   learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
 
@@ -183,7 +182,7 @@ playGame c0 w = do
                   -- 自分の手のあとの盤面と、おじゃまを送れる相手（生き残っているほかの人）
                   sides1 = fromMaybe sides (A.updateAt i r.me sides)
                   others = A.filter (\k -> k /= i && maybe false _.alive (A.index sides1 k)) (A.range 0 (np - 1))
-                target <- if r.send > 0 && not (A.null others) then (\k -> A.index others k) <$> randomInt 0 (A.length others - 1) else pure Nothing
+                target <- if r.send > 0 then randomOf others else pure Nothing
                 let
                   -- 送り先の待ち（incoming）に足す。せり上がるのは、その人の手番のとき
                   sides2 = case target of
@@ -203,10 +202,9 @@ playGame c0 w = do
 resolve :: Config -> Effect Config
 resolve c
   | c.pieces == "any" = do
-      let kinds = [ "tetro", "mix", "pento" ]
-      i <- randomInt 0 (A.length kinds - 1)
+      kind <- randomOf [ "tetro", "mix", "pento" ]
       r <- randomInt anyRatio.lo anyRatio.hi
-      pure c { pieces = fromMaybe "tetro" (A.index kinds i), pentoRatio = toNumber r / 10.0 }
+      pure c { pieces = fromMaybe "tetro" kind, pentoRatio = toNumber r / 10.0 }
   -- any5：any より5マスを多めにする
   | c.pieces == "any5" = do
       i <- randomInt 0 9
@@ -223,7 +221,7 @@ type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived ::
 -- | 学習なし・ランダムなしで1人で積み上げて、平均の消したライン数と手数を測る（条件の selfGarbage が 0 なら、おじゃまも降らない）
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
-  let c = c0 { eps = 0.0, lr = 0.0, players = 1, maxPieces = c0.maxPieces }
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1 }
   rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
   let
     n = toNumber games
@@ -233,12 +231,8 @@ benchmark c0 w games = do
 -- | おじゃまを降らせながら1人で積んで、生き残った平均の手数を測る（学習なし・ランダムなし）。
 -- | benchmark は、強い重みだと上限の手数まで積み続けて差が出ないので、比べるときはこちらを使う。
 -- | every 手ごとに lines 段、最大 maxPieces 手
-survival :: Config -> Weights -> Int -> Int -> Int -> Effect { games :: Int, avgMoves :: Number, survived :: Number }
-survival c0 w games every lines = do
-  let c = c0 { eps = 0.0, lr = 0.0, players = 1, selfGarbage = every, selfGarbageLines = lines }
-  rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
-  let n = toNumber games
-  pure { games, avgMoves: toNumber (sum (map _.moves rs)) / n, survived: toNumber (A.length (A.filter (\r -> r.moves >= c.maxPieces) rs)) / n }
+survival :: Config -> Weights -> Int -> Int -> Int -> Effect Bench
+survival c w games every lines = benchmark (c { selfGarbage = every, selfGarbageLines = lines }) w games
 
 -- ===== 学習ワーカー =====
 -- ニューラルネットの学習を、画面とは別の処理（ワーカー）で続ける。画面には何も描かない。
