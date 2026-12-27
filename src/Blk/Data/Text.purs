@@ -10,7 +10,8 @@ import Blk.Data.Game (maxPlayers)
 import Blk.Data.Ui (maxWorkers, slotMax)
 import Data.Tuple (Tuple(..))
 
--- | ゲームの名前（メニューの題名。index.html にも同じ名前がある）
+-- | ゲームの名前（メニューの題名）。変えるときは、直に書いてある index.html（タブの名前・対戦画面の上・メニュー）と
+-- | manifest.webmanifest（ホーム画面に追加したときの名前）も一緒に直す
 appName :: String
 appName = "よこけし"
 
