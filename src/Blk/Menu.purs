@@ -35,7 +35,7 @@ import Blk.Replay as Rp
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
   ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, focusOn, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
-  , onPick, pressed, ruleNow, segBtn, targetOf, upTo )
+  , onPick, pressed, putHtml, putText, ruleNow, segBtn, setHide, targetOf, upTo )
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -89,40 +89,40 @@ renderRules app = do
   s <- Ref.read app.set
   game <- inGame app
   sz <- Ref.read app.size
-  el "countSeg" >>= flip D.setHtml (seg (A.range 1 E.maxPlayers) \n ->
+  putHtml "countSeg" (seg (A.range 1 E.maxPlayers) \n ->
     segBtn "count" (show n) (n == s.count) (Tx.common.people n))
 
   -- 1人のときのモードと目標（modes の表から作る）
-  el "modeField" >>= flip D.setHidden (s.count /= 1)
-  el "modeSeg" >>= flip D.setHtml (seg S.modes \m ->
+  setHide "modeField" (s.count /= 1)
+  putHtml "modeSeg" (seg S.modes \m ->
     segBtn "mode" m.id (m.id == s.mode) m.menu)
   let mm = S.modeOf s.mode
-  el "targetSeg" >>= flip D.setHidden (A.null mm.targets)
-  el "targetSeg" >>= flip D.setHtml (seg mm.targets \t ->
+  setHide "targetSeg" (A.null mm.targets)
+  putHtml "targetSeg" (seg mm.targets \t ->
     segBtn "target" (show t) (t == targetOf s s.mode) (show t <> mm.unit))
-  el "modeHint" >>= flip D.setText mm.hint
+  putText "modeHint" mm.hint
 
   -- 盤面の大きさ（遊んでいる盤面と違うときだけ「次のゲームから」と出す）
   el "colsIn" >>= flip D.setValue (show s.cols)
   el "rowsIn" >>= flip D.setValue (show s.rows)
-  el "colsOut" >>= flip D.setText (show s.cols)
-  el "rowsOut" >>= flip D.setText (show s.rows)
-  el "sizeNote" >>= flip D.setHidden (not game || (s.cols == sz.cols && s.rows == sz.rows))
+  putText "colsOut" (show s.cols)
+  putText "rowsOut" (show s.rows)
+  setHide "sizeNote" (not game || (s.cols == sz.cols && s.rows == sz.rows))
 
   -- ブロックの種類と、5マスの割合・色（関係ある種類を選んでいるときだけ出す）
-  el "pieceSeg" >>= flip D.setHtml (seg E.pieceSets \k ->
+  putHtml "pieceSeg" (seg E.pieceSets \k ->
     segBtn "pieces" k.id (k.id == s.pieces) k.name)
-  el "ratioBox" >>= flip D.setHidden (s.pieces /= "mix")
+  setHide "ratioBox" (s.pieces /= "mix")
   el "ratioIn" >>= flip D.setValue (show s.pentoRatio)
-  el "ratioOut" >>= flip D.setText (show s.pentoRatio <> "%")
-  el "pcolSeg" >>= flip D.setHtml (seg [ true /\ Tx.menu.pentoOwn, false /\ Tx.menu.pentoSame ] \(v /\ name) ->
+  putText "ratioOut" (show s.pentoRatio <> "%")
+  putHtml "pcolSeg" (seg [ true /\ Tx.menu.pentoOwn, false /\ Tx.menu.pentoSame ] \(v /\ name) ->
     segBtn "pcol" (attrBool v) (v == s.pentoColor) name)
-  el "pcolField" >>= flip D.setHidden (s.pieces == "tetro")
+  setHide "pcolField" (s.pieces == "tetro")
 
   -- NEXT・HOLD の数
-  el "nextSeg" >>= flip D.setHtml (seg (upTo 0 maxNext) \n ->
+  putHtml "nextSeg" (seg (upTo 0 maxNext) \n ->
     segBtn "next" (show n) (n == s.next) (show n))
-  el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
+  putHtml "holdSeg" (seg (upTo 0 maxHold) \n ->
     segBtn "hold" (show n) (n == s.hold) (if n > 0 then show n else Tx.common.none))
 
 -- | プレイヤーの欄：P1 は人か AI かを選べて、CPU には強さの調整ボタンを出す
@@ -140,19 +140,19 @@ renderPlayers app = do
         if human then "<span class=\"you\">" <> Tx.menu.youPlay <> "</span>"
         else button (attr "class" "tune" <> attr "data-tune" (show i)) ("<span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small>")
     pure ("<div class=\"prow\"><b class=\"pn\">" <> Tx.common.player i <> "</b>" <> kind <> right <> "</div>")
-  el "playerList" >>= flip D.setHtml (Str.joinWith "" rows)
+  putHtml "playerList" (Str.joinWith "" rows)
 
 -- | 見た目：色のテーマ、画面の背景、ブロックの見た目（4マス・5マス）
 renderLooks :: App -> Effect Unit
 renderLooks app = do
   s <- Ref.read app.set
   th <- Ref.read app.theme
-  el "themeSeg" >>= flip D.setHtml (seg Look.themes \t ->
+  putHtml "themeSeg" (seg Look.themes \t ->
     "\n    " <> button (attr "class" "swatch" <> attr "data-theme-id" t.id <> pressed (t.id == s.theme) <> attr "style" ("--sw-bg:" <> t.bg <> ";--sw-acc:" <> t.acc))
       ( "\n      <span class=\"dots\">" <> seg swatchPieces (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
           <> "      <span>" <> t.name <> "</span>\n    " ))
 
-  el "bgSeg" >>= flip D.setHtml (seg Look.backgrounds \k ->
+  putHtml "bgSeg" (seg Look.backgrounds \k ->
     "\n    " <> button (attr "class" "swatch bgsw" <> attr "data-bg" k.id <> pressed (k.id == s.bg) <> attr "style" ("--sw-acc:" <> th.acc))
       ("\n      <span class=\"bgprev\" data-bgprev=\"" <> k.id <> "\"></span><span>" <> k.name <> "</span>\n    "))
   D.queryAll "[data-bgprev]" >>= traverse_ \e -> do
@@ -164,13 +164,13 @@ renderLooks app = do
     samples key draw1 = D.queryAll ("[data-" <> key <> "]") >>= traverse_ \cv -> do
       id <- fromMaybe "" <<< toMaybe <$> D.getData cv key
       draw1 (D.toCanvas cv) (Look.skinById id) th
-  el "skinSeg" >>= flip D.setHtml (seg Look.skins \k -> skinBtn "skin" "sample" k (k.id == s.skin))
+  putHtml "skinSeg" (seg Look.skins \k -> skinBtn "skin" "sample" k (k.id == s.skin))
   samples "sample" R.drawSample
 
   -- 5マスの見た目（5マスが出るルールのときだけ表示）
-  el "skin5Seg" >>= flip D.setHtml (seg Look.skins \k -> skinBtn "skin5" "sample5" k (k.id == s.skin5))
+  putHtml "skin5Seg" (seg Look.skins \k -> skinBtn "skin5" "sample5" k (k.id == s.skin5))
   samples "sample5" R.drawSample5
-  el "skin5Field" >>= flip D.setHidden (s.pieces == "tetro")
+  setHide "skin5Field" (s.pieces == "tetro")
 
 -- | 最初の画面の飾り（menuView が hero のとき）：題名の上の絵と、題名の1文字ずつの色。テーマや見た目を変えたら描き直す
 renderHero :: App -> Effect Unit
@@ -187,7 +187,7 @@ renderHero app = do
           color = A.index titleColors (i `mod` A.length titleColors) >>= \t -> O.lookup t th.blocks
         in
           "<span aria-hidden=\"true\" style=\"color:" <> fromMaybe th.ink color <> "\">" <> Str.singleton ch <> "</span>"
-    el "ovTitle" >>= flip D.setHtml (A.fold (A.mapWithIndex letter (Str.toCodePointArray Tx.appName)))
+    putHtml "ovTitle" (A.fold (A.mapWithIndex letter (Str.toCodePointArray Tx.appName)))
 
 -- | ブロックの見た目のボタン（data-<key> に id を持たせ、中の canvas には data-<sample> を付けて、あとで見本を描く）
 skinBtn :: String -> String -> Look.Skin -> Boolean -> String
@@ -200,17 +200,17 @@ renderSwitches :: App -> Effect Unit
 renderSwitches app = do
   s <- Ref.read app.set
   o <- Ref.read app.fxo
-  el "atkShakeSeg" >>= flip D.setHtml (seg F.attackShake \k ->
+  putHtml "atkShakeSeg" (seg F.attackShake \k ->
     segBtn "atk-shake" (jsNum k.v) (k.v == o.atkShake) k.name)
 
   pf <- Perf.shown
-  el "helpSeg" >>= flip D.setHtml (yesNo "help" s.help)
-  el "miniFpsSeg" >>= flip D.setHtml (seg miniFpsChoices \f -> segBtn "minifps" (show f) (f == s.miniFps) (Tx.menu.fps f))
-  el "perfSeg" >>= flip D.setHtml (segBtn "perf" "1" pf Tx.common.on <> segBtn "perf" "0" (not pf) Tx.common.off)
+  putHtml "helpSeg" (yesNo "help" s.help)
+  putHtml "miniFpsSeg" (seg miniFpsChoices \f -> segBtn "minifps" (show f) (f == s.miniFps) (Tx.menu.fps f))
+  putHtml "perfSeg" (segBtn "perf" "1" pf Tx.common.on <> segBtn "perf" "0" (not pf) Tx.common.off)
 
-  el "atkSeg" >>= flip D.setHtml (seg F.attackStyles \k -> chipBtn "atk" k.id (k.id == s.attackFx) k.name)
+  putHtml "atkSeg" (seg F.attackStyles \k -> chipBtn "atk" k.id (k.id == s.attackFx) k.name)
 
-  el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
+  putHtml "fxSeg" (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
 -- | メニューの枠の中で、入れ替えて出す画面の id（メニュー・CPU の調整・学習）。増やしたら closeSub にも足す
@@ -219,7 +219,7 @@ views = [ "menuView", "aiView", "learnView" ]
 
 -- | views のうち、id の画面だけを出して、ほかを隠す
 showView :: String -> Effect Unit
-showView id = for_ views \v -> el v >>= flip D.setHidden (v /= id)
+showView id = for_ views \v -> setHide v (v /= id)
 
 -- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。"result" では、出した直後だけ押せなくする。
 -- | 出している間は、後ろの画面（#app）を押すこともキーで選ぶこともできなくする（hideOverlay で戻す）
@@ -227,15 +227,15 @@ showView id = for_ views \v -> el v >>= flip D.setHidden (v /= id)
 showOverlay :: App -> String -> String -> String -> Effect Unit
 showOverlay app kind title text = do
   closeZoom app -- 拡大表示はメニューより手前に出るので、閉じる（一時停止や結果が隠れていた）
-  el "ovTitle" >>= flip D.setText title
+  putText "ovTitle" title
   el "ovTitle" >>= \h -> D.setAttr h "aria-label" title -- 1文字ずつ分けて色を付けても、読み上げは1つの題名
   el "menuView" >>= \v -> D.toggleClass v "hero" (kind == "menu") -- 最初の画面だけ、題名を飾って絵を出す
-  el "ovText" >>= flip D.setText text
-  el "ovText" >>= flip D.setHidden (text == "")
-  el "ranking" >>= flip D.setHidden true
-  el "resultStats" >>= flip D.setHidden true
-  el "resumeBtn" >>= flip D.setHidden (kind /= "pause")
-  el "startBtn" >>= flip D.setText (if kind == "menu" then Tx.menu.start else if kind == "pause" then Tx.menu.restart else Tx.menu.again)
+  putText "ovText" text
+  setHide "ovText" (text == "")
+  setHide "ranking" true
+  setHide "resultStats" true
+  setHide "resumeBtn" (kind /= "pause")
+  putText "startBtn" (if kind == "menu" then Tx.menu.start else if kind == "pause" then Tx.menu.restart else Tx.menu.again)
   showView "menuView"
   renderMenu app
   ov <- el "overlay"
@@ -419,7 +419,7 @@ renderPresets app = do
   e <- Ref.read app.editing
   c <- aiCfg app e
   let cur = AC.presetOf c
-  el "presetSeg" >>= flip D.setHtml (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) p.name)
+  putHtml "presetSeg" (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) p.name)
     <> button (disabledIf true <> pressed (isNothing cur)) Tx.common.custom)
 
 -- | AI 調整画面を、AIControl.params の表から作る（項目を足すときは、値と範囲を Blk.Data.AI に書いて、この表に1行足す）。
@@ -428,7 +428,7 @@ renderAI :: App -> Effect Unit
 renderAI app = do
   e <- Ref.read app.editing
   c <- aiCfg app e
-  el "aiTitle" >>= flip D.setText (Tx.menu.aiTitle (Tx.common.player e))
+  putText "aiTitle" (Tx.menu.aiTitle (Tx.common.player e))
   renderPresets app
   let
     -- 項目を順に HTML にしてつなぐ。前と見出し（group）が違えば、その前に小見出しを入れる
@@ -445,7 +445,7 @@ renderAI app = do
               <> "        <small>" <> p.hint <> "</small>\n      </div>"
       in
         { group: if p.group /= "" then p.group else acc.group, html: acc.html <> head <> body }
-  el "paramList" >>= flip D.setHtml (A.foldl step { group: "", html: "" } AC.params).html
+  putHtml "paramList" (A.foldl step { group: "", html: "" } AC.params).html
 
 -- | AI の調整画面を開く（i 番目の CPU）。メニューの代わりに出す
 openAI :: App -> Int -> Effect Unit
@@ -488,7 +488,7 @@ bindAI app = do
         Slider sl -> do
           v <- numOf <$> D.getValue t
           modifyAI app i (sl.set v)
-          el ("out-" <> key) >>= flip D.setText (fmtParam sl.step sl.unit v)
+          putText ("out-" <> key) (fmtParam sl.step sl.unit v)
       saveAIs app
       -- プリセットと同じ値になったか、外れたか（カスタム）を出し直す
       renderPresets app
@@ -555,10 +555,10 @@ renderRecord :: App -> Effect Unit
 renderRecord app = do
   s <- Ref.read app.set
   d <- Ref.read app.stats
-  el "record" >>= flip D.setText (if s.p1 /= "human" then "" else S.summary d { count: s.count, mode: s.mode, target: targetOf s s.mode, rule: ruleNow s })
+  putText "record" (if s.p1 /= "human" then "" else S.summary d { count: s.count, mode: s.mode, target: targetOf s s.mode, rule: ruleNow s })
   open <- el "statsBox" >>= D.isOpen
   busy <- inGame app
-  when open (el "statsBody" >>= flip D.setHtml (S.html d (ruleNow s) (not busy)))
+  when open (putHtml "statsBody" (S.html d (ruleNow s) (not busy)))
 
 -- | 成績を端末（localStorage の blk-stats）に保存して、できたかを返す（空きが足りないと false）
 saveStats :: App -> Effect Boolean
@@ -607,14 +607,14 @@ volumes =
 renderSound :: App -> Effect Unit
 renderSound app = do
   s <- Ref.read app.snd
-  el "bgmSeg" >>= flip D.setHtml (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: Tx.common.off } ]) \k ->
+  putHtml "bgmSeg" (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: Tx.common.off } ]) \k ->
     chipBtn "track" k.id (k.id == s.track) k.name)
-  el "instSeg" >>= flip D.setHtml (seg Snd.instruments \k ->
+  putHtml "instSeg" (seg Snd.instruments \k ->
     chipBtn "inst" k.id (k.id == s.inst) k.name)
   for_ volumes \r -> do
     input <- el r.id
     D.setValue input (show (floor (r.get s * 100.0 + 0.5)))
-    D.getValue input >>= \v -> el r.out >>= flip D.setText v
+    D.getValue input >>= \v -> putText r.out v
 
 -- | 音を使えるようにしてから鳴らす（ボタンを押したその場で音が出るように）
 withSound :: App -> Effect Unit -> Effect Unit
@@ -631,7 +631,7 @@ bindSound app = do
       s <- Ref.read app.snd
       when (not has && s.track /= "off") (Snd.setBgm app.sound s.track)
     pure ok
-  el "sfxSummary" >>= flip D.setText (Tx.menu.sfxTitle (A.length Snd.sfxList))
+  putText "sfxSummary" (Tx.menu.sfxTitle (A.length Snd.sfxList))
   sfxGrid <- el "sfxGrid"
   D.setHtml sfxGrid (seg Snd.sfxList \x -> button (attr "class" "chip" <> attr "data-sfx" x.id) x.name)
   onPick "sfxGrid" "sfx" \id -> withSound app (Snd.play app.sound id true 0)
@@ -650,7 +650,7 @@ bindSound app = do
     D.on input "input" \_ -> do
       raw <- D.getValue input
       Ref.modify_ (r.set (numOf raw / 100.0)) app.snd
-      el r.out >>= flip D.setText raw
+      putText r.out raw
       Snd.applyVolume app.sound
       saveSound app
   -- やわらかさ・効果音の音量を決めたら、試しに鳴らす
@@ -686,9 +686,9 @@ renderGarbage app = do
   s <- Ref.read app.set
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= flip D.setValue (jsNum (r.get s))
-    el (r.id <> "Out") >>= flip D.setText (r.fmt (r.get s))
+    putText (r.id <> "Out") (r.fmt (r.get s))
   let ex = Str.joinWith Tx.common.dot (map (\c -> Tx.menu.comboExample c (E.comboBonus s.comboRate c)) comboExamples)
-  el "comboTip" >>= flip D.setText (comboRule.desc <> Tx.menu.comboNow ex)
+  putText "comboTip" (comboRule.desc <> Tx.menu.comboNow ex)
 
 -- | 値を変えて保存し、表示を直す
 setGarbage :: App -> GarbageRule -> Number -> Effect Unit
@@ -707,13 +707,13 @@ adjust app r d = do
 -- | （項目を足すときは、値を Blk.Data.Game に、設定の項目を Blk.Data.Ui の Settings と loadSettings に足して、表に1行足す）
 bindGarbage :: App -> Effect Unit
 bindGarbage app = do
-  el "garbageVols" >>= flip D.setHtml (A.foldMap garbageHtml garbageRules)
+  putHtml "garbageVols" (A.foldMap garbageHtml garbageRules)
   tipT <- Ref.new Nothing
   let
     showTip r = do
-      for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden (q.key /= r.key)
+      for_ garbageRules \q -> setHide (q.id <> "Tip") (q.key /= r.key)
       Ref.read tipT >>= traverse_ D.clearTimeout_
-      t <- D.setTimeout_ tipMs (for_ garbageRules \q -> el (q.id <> "Tip") >>= flip D.setHidden true)
+      t <- D.setTimeout_ tipMs (for_ garbageRules \q -> setHide (q.id <> "Tip") true)
       Ref.write (Just t) tipT
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
@@ -749,15 +749,15 @@ changeSize app cols rows = do
   Ref.modify_ (_ { cols = cols, rows = rows }) app.set
   D.storeSet "cols" cols
   D.storeSet "rows" rows
-  el "colsOut" >>= flip D.setText (show cols)
-  el "rowsOut" >>= flip D.setText (show rows)
+  putText "colsOut" (show cols)
+  putText "rowsOut" (show rows)
   game <- inGame app
   unless game do
     setSize app cols rows
     clearPlayers app
     layout app
   sz <- Ref.read app.size
-  el "sizeNote" >>= flip D.setHidden (not game || (cols == sz.cols && rows == sz.rows))
+  setHide "sizeNote" (not game || (cols == sz.cols && rows == sz.rows))
   renderRecord app
 
 -- | 盤面の大きさのスライダーと、5マスの割合のスライダー。スライダーの範囲・刻みと「標準に戻す」の文字は、Engine の値から付ける
@@ -768,7 +768,7 @@ bindSizes app = do
     D.setAttr input "min" (show lim.min)
     D.setAttr input "max" (show lim.max)
   el "ratioIn" >>= \input -> D.setAttr input "step" (show (100 / E.mixBagSize)) -- 1セット（mixBagSize 個）でぴったりの割合になる刻み
-  el "sizeReset" >>= flip D.setText (Tx.menu.sizeReset E.defaultSize.cols E.defaultSize.rows)
+  putText "sizeReset" (Tx.menu.sizeReset E.defaultSize.cols E.defaultSize.rows)
   el "colsIn" >>= \input -> D.on input "input" \_ -> do
     v <- intOf <$> D.getValue input
     s <- Ref.read app.set
@@ -783,5 +783,5 @@ bindSizes app = do
     v <- intOf <$> D.getValue input
     Ref.modify_ (_ { pentoRatio = v }) app.set
     D.storeSet "pentoRatio" v
-    el "ratioOut" >>= flip D.setText (show v <> "%")
+    putText "ratioOut" (show v <> "%")
     renderRecord app

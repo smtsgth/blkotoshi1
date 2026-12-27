@@ -25,7 +25,7 @@ import Blk.Engine as E
 import Blk.Look (Theme)
 import Blk.Render as R
 import Blk.Screen (App, skinNow)
-import Blk.Settings (el, getN, intOf, jsNum, numOf, onClick, onPick, px, segBtn, upTo)
+import Blk.Settings (el, getN, intOf, jsNum, numOf, onClick, onPick, putHtml, putText, px, segBtn, upTo)
 
 -- ===== 進み方（盤面の計算だけ。画面には触らない） =====
 
@@ -187,7 +187,7 @@ bindDemo app = do
     -- 速さのボタン（選んでいるものに印を付ける）
     showSpeed = do
       k <- Ref.read speed
-      el "demoSpeed" >>= flip D.setHtml (A.foldMap (\x -> segBtn "speed" (jsNum x) (x == k) (Tx.demo.speed (jsNum x))) speeds.list)
+      putHtml "demoSpeed" (A.foldMap (\x -> segBtn "speed" (jsNum x) (x == k) (Tx.demo.speed (jsNum x))) speeds.list)
     -- くり返しを始める（もう動いていれば何もしない）。実演の大きさが変わったとき＝折り畳みを開いたときにも呼ばれる
     wake = do
       on <- Ref.read looping
@@ -217,11 +217,11 @@ onScreen stage = do
 caption :: Ref.Ref Show -> Effect Unit
 caption st = do
   s <- Ref.read st
-  el "demoSeg" >>= flip D.setHtml (A.foldMap (\i -> segBtn "rule" (show i) (i == s.item) (show (i + 1))) (upTo 0 (A.length items - 1)))
+  putHtml "demoSeg" (A.foldMap (\i -> segBtn "rule" (show i) (i == s.item) (show (i + 1))) (upTo 0 (A.length items - 1)))
   for_ (A.index items s.item) \it -> do
-    el "demoTitle" >>= flip D.setText (Tx.demo.title (s.item + 1) it.title)
-    el "demoText" >>= flip D.setText it.text
-  el "demoPlay" >>= flip D.setText (if s.ended then Tx.demo.again else if s.playing then Tx.demo.stop else Tx.demo.play)
+    putText "demoTitle" (Tx.demo.title (s.item + 1) it.title)
+    putText "demoText" it.text
+  putText "demoPlay" (if s.ended then Tx.demo.again else if s.playing then Tx.demo.stop else Tx.demo.play)
 
 -- | いまの配置。幅・画面の高さ・画素の倍率・テーマ・見た目のどれかが変わったときだけ、決め直す
 planFor :: D.Element -> D.Element -> Pane -> Pane -> String -> Number -> Ref.Ref (Maybe { w :: Number, p :: Plan }) -> Effect Plan

@@ -30,7 +30,7 @@ import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
 import Blk.Engine (Game, Size)
 import Blk.Engine as E
-import Blk.Settings (closestN, dataOf, el, fixed2, intOf, jsNum, onClick, px, targetOf, upTo)
+import Blk.Settings (closestN, dataOf, el, fixed2, intOf, jsNum, onClick, putHtml, putText, px, setHide, targetOf, upTo)
 import Blk.Perf as Perf
 import Blk.Replay as Rp
 import Blk.Look as Look
@@ -502,7 +502,7 @@ openZoom app i = do
   when (isJust (A.index ps i)) do
     Ref.write (Just i) app.zoomIdx
     buildZoom app
-    el "zoom" >>= flip D.setHidden false
+    setHide "zoom" false
     layoutZoom app
     showZoomPos app
     draw app
@@ -511,16 +511,16 @@ openZoom app i = do
 closeZoom :: App -> Effect Unit
 closeZoom app = do
   Ref.write Nothing app.zoomIdx
-  el "zoom" >>= flip D.setHidden true
+  setHide "zoom" true
   Ref.write [] app.zoomViews
-  el "zpages" >>= flip D.setHtml ""
+  putHtml "zpages" ""
 
 -- | 拡大表示の「n / 人数」と、前へ・次への矢印の有効・無効を更新する
 showZoomPos :: App -> Effect Unit
 showZoomPos app = do
   zi <- fromMaybe 0 <$> Ref.read app.zoomIdx
   n <- A.length <$> Ref.read app.players
-  el "zpos" >>= flip D.setText (show (zi + 1) <> " / " <> show n)
+  putText "zpos" (show (zi + 1) <> " / " <> show n)
   el "zprev" >>= flip D.setDisabled (zi <= 0)
   el "znext" >>= flip D.setDisabled (zi >= n - 1)
 

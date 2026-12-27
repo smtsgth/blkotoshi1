@@ -40,7 +40,7 @@ import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
 import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
-import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, ruleNow, targetOf, upTo)
+import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, putText, ruleNow, setHide, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -381,46 +381,43 @@ finish app done = do
   Learn.finished
   dropStopped app -- 中断で記録した行は、結果の行に置き換える
   ps <- Ref.read app.players
-  let n = A.length ps
-  -- まだ順位の無い最後の1人は、1位
-  left <- unranked ps
-  when (n > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
+  settleLast ps
   draw app
-  for_ (A.head ps) \me ->
-    if n == 1 then finishSolo app me done
-    else do
-      ranks <- for ps \p -> Ref.read p.rank
-      myRank <- fromMaybe 0 <$> Ref.read me.rank
-      g <- Ref.read me.game
-      -- 最後の2人が同時に詰まったときは引き分け（1位が2人以上）
-      let tie = A.length (A.filter (_ == Just 1) ranks) > 1
-      title <-
-        -- 人が遊んだ対戦：成績とリプレイを残し、勝ち負けの音と振動を出す
-        if me.human then do
-          m <- Ref.read app.match
-          pt <- Ref.read app.playTime
-          now <- D.dateNow
-          for_ m \x -> do
-            replay <- saveReplay app ps
-            Ref.modify_ (S.recordVs now { n, rank: myRank, tie: tie && myRank == 1, game: gameInfo g, ms: pt, rule: x.rule, replay }) app.stats
-            keepStats app
-          vibrate app (if myRank == 1 then vibes.win else vibes.lose)
-          sfx app (if myRank == 1 then "win" else "lose")
-          pure if myRank == 1 then (if tie then Tx.common.tie else Tx.result.youWin) else Tx.result.youRank myRank
-        else do
-          -- CPU だけの対戦：勝った CPU を題名に出し、「CPUのゲーム」に残す
-          let w = A.findIndex (_ == Just 1) ranks
-          sfx app "win"
-          label <- maybe (pure "") (aiLabel app) w
-          recordCpu app ps $ Tx.common.versus n <> Tx.common.space <> case w of
-            Just wi | not tie -> Tx.stats.cpuWinner (Tx.common.player wi) label
-            _ -> Tx.common.tie
-          pure case w of
-            Just wi | not tie -> Tx.result.winner (Tx.common.player wi)
-            _ -> Tx.common.tie
-      showOverlay app "result" title ""
-      showRanking app
-      showResultStats app me false Nothing
+  for_ (A.head ps) \me -> if A.length ps == 1 then finishSolo app me done else finishVs app ps me
+
+-- | 対戦で、まだ順位の決まっていない人が最後の1人だけなら、1位にする（リプレイの終わりにも使う）
+settleLast :: Array Player -> Effect Unit
+settleLast ps = do
+  left <- unranked ps
+  when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
+
+-- | 対戦の結果：記録して、題名・順位・数字を出す。me は P1（人が遊んだか、CPU だけかで、記録する所と題名が違う）
+finishVs :: App -> Array Player -> Player -> Effect Unit
+finishVs app ps me = do
+  ranks <- for ps \p -> Ref.read p.rank
+  -- 最後の2人が同時に詰まったときは引き分け（1位が2人以上）
+  let tie = A.length (A.filter (_ == Just 1) ranks) > 1
+  title <- if me.human then byHuman tie else byCpu tie (A.findIndex (_ == Just 1) ranks)
+  showOverlay app "result" title ""
+  showRanking app
+  showResultStats app me false Nothing
+  where
+  n = A.length ps
+  -- 人が遊んだ対戦：成績とリプレイを残し、勝ち負けの音と振動を出す
+  byHuman tie = do
+    myRank <- fromMaybe 0 <$> Ref.read me.rank
+    g <- Ref.read me.game
+    void $ record app ps \x -> only (S.recordVs x.now { n, rank: myRank, tie: tie && myRank == 1, game: gameInfo g, ms: x.ms, rule: x.rule, replay: x.replay })
+    vibrate app (if myRank == 1 then vibes.win else vibes.lose)
+    sfx app (if myRank == 1 then "win" else "lose")
+    pure if myRank == 1 then (if tie then Tx.common.tie else Tx.result.youWin) else Tx.result.youRank myRank
+  -- CPU だけの対戦：勝った CPU（first 番目）を題名に出し、「CPUのゲーム」に残す
+  byCpu tie first = do
+    sfx app "win"
+    label <- maybe (pure "") (aiLabel app) first
+    let winner = if tie then Nothing else first
+    recordCpu app ps (Tx.common.versus n <> Tx.common.space <> maybe Tx.common.tie (\i -> Tx.stats.cpuWinner (Tx.common.player i) label) winner)
+    pure (maybe Tx.common.tie (Tx.result.winner <<< Tx.common.player) winner)
 
 -- | 一人用の結果。モード（sprint・ultra・endless）ごとのタイトルを決め、人なら記録して新記録かどうかを画面に出す。CPU なら「CPUのゲーム」の一覧に残す
 finishSolo :: App -> Player -> Boolean -> Effect Unit
@@ -439,16 +436,11 @@ finishSolo app me done = do
       _ -> Tx.result.over
   -- 記録する。res：新記録かどうかと、これまでのベスト（CPU のときは無し）
   res <-
-    if me.human then case m of
-      Just x -> do
-        now <- D.dateNow
-        replay <- saveReplay app [ me ]
-        d <- Ref.read app.stats
-        let r = S.recordSolo now { mode, target, rule: x.rule, game: gameInfo g, ms: pt, done, replay } d
-        Ref.write r.data app.stats
-        keepStats app
-        pure (Just { isNew: r.isNew, best: toMaybe r.rec.best })
-      Nothing -> pure Nothing
+    if me.human then record app [ me ] \x d ->
+      let
+        r = S.recordSolo x.now { mode, target, rule: x.rule, game: gameInfo g, ms: x.ms, done, replay: x.replay } d
+      in
+        { state: r.data, value: { isNew: r.isNew, best: toMaybe r.rec.best } }
     else do
       strength <- aiLabel app me.i
       recordCpu app [ me ] (label <> Tx.common.space <> S.soloResult { mode, target, game: gameInfo g, ms: pt, done } <> Tx.result.strength strength)
@@ -460,14 +452,28 @@ finishSolo app me done = do
   vibrate app (if done then vibes.win else vibes.lose)
   sfx app (if done || isNew then "win" else "lose")
 
+-- | 成績に残すときに要るもの：今の時刻・遊んだ時間(ms)・ルール・保存したリプレイの名前（保存できなければ Nothing）
+type Saved = { now :: Number, ms :: Number, rule :: S.Rule, replay :: Maybe String }
+
+-- | 今のゲームを成績に残す：リプレイを保存し、f で成績に足し、端末に保存する。f の value を返す（ゲームの決まりが無ければ Nothing）
+record :: forall a. App -> Array Player -> (Saved -> S.Data -> { state :: S.Data, value :: a }) -> Effect (Maybe a)
+record app ps f = do
+  m <- Ref.read app.match
+  ms <- Ref.read app.playTime
+  now <- D.dateNow
+  for m \x -> do
+    replay <- saveReplay app ps
+    out <- Ref.modify' (f { now, ms, rule: x.rule, replay }) app.stats
+    keepStats app
+    pure out
+
+-- | record に渡す f で、返すものが無いとき
+only :: (S.Data -> S.Data) -> S.Data -> { state :: S.Data, value :: Unit }
+only f d = { state: f d, value: unit }
+
 -- | CPU だけのゲームを、成績の「CPUのゲーム」にリプレイ付きで残す
 recordCpu :: App -> Array Player -> String -> Effect Unit
-recordCpu app ps text = do
-  now <- D.dateNow
-  Ref.read app.match >>= traverse_ \x -> do
-    replay <- saveReplay app ps
-    Ref.modify_ (S.recordCpu now { text, rule: x.rule, replay }) app.stats
-    keepStats app
+recordCpu app ps text = void $ record app ps \x -> only (S.recordCpu x.now { text, rule: x.rule, replay: x.replay })
 
 -- | 中断したゲームもリプレイ付きで残す（まだ1つも置いていないときは残さない）。
 -- | やり直すのもページを閉じるのも一時停止を通るので、一時停止のときに呼ぶ。再開して終われば、結果の行に置き換わる
@@ -489,13 +495,11 @@ recordStopped app = do
               S.modeLabel x.mode x.target <> Tx.common.space
                 <> (if x.mode == "sprint" then lines else Tx.common.points (S.num g.score))
                 <> strength
-      now <- D.dateNow
       -- 前に一時停止したときの行があれば、置き換える
       dropStopped app
-      replay <- saveReplay app ps
-      Ref.modify_ (S.recordStopped now { human: me.human, text: result <> Tx.stats.stopped, rule: x.rule, replay }) app.stats
-      Ref.write (Just now) app.stopped
-      keepStats app
+      at <- record app ps \r d ->
+        { state: S.recordStopped r.now { human: me.human, text: result <> Tx.stats.stopped, rule: r.rule, replay: r.replay } d, value: r.now }
+      Ref.write at app.stopped
 
 -- | このゲームを中断で記録していたら、その行を成績から外す（このあと記録し直して保存する）
 dropStopped :: App -> Effect Unit
@@ -657,7 +661,7 @@ bindReplay app = do
       unless busy do
         maybe (pure Nothing) Rp.load name >>= case _ of
           Just tape -> startReplay app tape (fromMaybe 1 (A.head replaySpeeds))
-          Nothing -> el "replayMsg" >>= flip D.setText Tx.stats.replayGone
+          Nothing -> putText "replayMsg" Tx.stats.replayGone
   -- 下のボタン：再生／一時停止、速さ（押すたびに次へ）、始めから、閉じる
   onClick "repPlay" do
     paused <- Ref.read app.paused
@@ -703,8 +707,8 @@ watchMode :: Boolean -> Effect Unit
 watchMode on = do
   body <- D.body
   D.toggleClass body "replay" on
-  el "pads" >>= flip D.setHidden on
-  el "replayBar" >>= flip D.setHidden (not on)
+  setHide "pads" on
+  setHide "replayBar" (not on)
 
 -- | 再生／一時停止と速さのボタンの文字
 updateReplayBar :: App -> Effect Unit
@@ -714,7 +718,7 @@ updateReplayBar app = do
     play <- el "repPlay"
     D.setText play (if paused then Tx.replay.play else Tx.replay.pause)
     D.setAttr play "aria-label" (if paused then Tx.replay.playLabel else Tx.replay.pauseLabel)
-    el "repSpeed" >>= flip D.setText (Tx.replay.speed x.speed)
+    putText "repSpeed" (Tx.replay.speed x.speed)
 
 -- | リプレイの1フレーム：速さのぶんだけ、盤面を進める
 replayStep :: App -> Number -> Array Player -> Rp.Playback -> Effect Unit
@@ -781,8 +785,7 @@ replayNext app dt ps = Ref.read app.replay >>= case _ of
     else if x.tail < replayTailMs then Ref.write (Just x { tail = x.tail + dt }) app.replay $> true
     -- 終わり：最後の1人を1位にして、止まった状態にする（▶ でまた始めから見られる）
     else do
-      left <- unranked ps
-      when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
+      settleLast ps
       Ref.write x.tape.time app.playTime
       Ref.write (Just x { ended = true }) app.replay
       Ref.write true app.paused

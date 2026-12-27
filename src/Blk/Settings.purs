@@ -1,6 +1,6 @@
 -- | メニューの設定（端末に「blk-」のキーで保存するもの）の読み込み。項目と初期値は Blk.Data.Ui。
 -- | おじゃまの調整の表（garbageRules。値は Blk.Data.Game）、AI 設定の読み込み、一人用モードの目標、
--- | 画面まわりの小さな道具（数の書き方・ボタンの HTML の組み立て・data-○○ の読み取り・キーで選んでいる所の移動・押しっぱなしのくり返し）もここ
+-- | 画面まわりの小さな道具（数の書き方・ボタンの HTML の組み立て・data-○○ の読み取り・id の部品の文字や中身を変える・キーで選んでいる所の移動・押しっぱなしのくり返し）もここ
 module Blk.Settings where
 
 import Prelude
@@ -160,6 +160,18 @@ ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max E.maxPieceLen s.
 -- | id の要素を取る
 el :: String -> Effect D.Element
 el = D.byId
+
+-- | id の要素の文字を s にする
+putText :: String -> String -> Effect Unit
+putText id s = el id >>= flip D.setText s
+
+-- | id の要素の中身を HTML で作り直す（打った文字を入れるときは、esc してから渡す）
+putHtml :: String -> String -> Effect Unit
+putHtml id s = el id >>= flip D.setHtml s
+
+-- | id の要素を隠す（true）・出す（false）
+setHide :: String -> Boolean -> Effect Unit
+setHide id b = el id >>= flip D.setHidden b
 
 -- | 数を JavaScript と同じ書き方で（16.0 ではなく 16）
 jsNum :: Number -> String
