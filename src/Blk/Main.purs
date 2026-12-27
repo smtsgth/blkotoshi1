@@ -840,7 +840,8 @@ newApp = do
     , editing, elapsed, rushT, rushFrom, match, playTime, size, clearArmed, lastTag, measuring, vis
     , stopped, replay, acc, loopGen }
 
--- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、自動で一時停止して音も止める。別の窓に移っただけのときは、一時停止だけする（BGM は一時停止中の小さい音）
+-- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、観戦やリプレイも含めて自動で一時停止し、音も止める。
+-- | 別の窓に移っただけのときは、人が遊んでいるゲームだけ一時停止する（音は止めず、BGM は一時停止中の小さい音で続く）
 bindPause :: App -> Effect Unit
 bindPause app = do
   onClick "resumeBtn" (resume app)
@@ -848,7 +849,7 @@ bindPause app = do
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     if hidden then pause app *> Snd.suspend app.sound else Snd.resume app.sound
-  -- 別の窓に移ったとき（画面は見えたまま）：キーが届かないので、人が遊んでいるゲームだけ止める（観戦とリプレイは、見ながらほかのことができるように続ける）
+  -- 別の窓に移ったとき（画面は見えたまま）：人のゲームは、キーが届かないまま進まないように止める。観戦とリプレイは、見ながらほかのことができるように続ける
   D.onWindow "blur" do
     human <- hasHuman app
     watching <- isJust <$> Ref.read app.replay
@@ -1029,7 +1030,7 @@ bindSurface c = do
 
 -- | キーボード。押しっぱなしのくり返しは、パソコンのキーリピートに任せずに自分でする
 -- | （キーリピートは、ほかのキーを押すと止まる。← を押したまま回転すると、移動が止まっていた）。
--- | 左右は、あとから押したほうだけをくり返す
+-- | くり返しは左右（side）と下（down）で1つずつ。左右は、あとから押したほうだけをくり返す
 bindKeyboard :: Controls -> Effect Unit
 bindKeyboard c = do
   side <- newHeld
@@ -1040,7 +1041,7 @@ bindKeyboard c = do
     press e a = do
       let h = heldOf a
       code <- Ref.read h.code
-      unless (D.keyRepeat e && code == D.code e) do -- もう自分でくり返している
+      unless (D.keyRepeat e && code == D.code e) do -- もう自分でくり返しているので、OS のくり返しは使わない（押したまま再開したときなどは、OS のくり返しから始める）
         Ref.write (D.code e) h.code
         c.act a
         h.again.start (c.act a)

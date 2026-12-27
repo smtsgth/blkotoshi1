@@ -115,8 +115,9 @@ items =
     }
   ]
 
--- | 動きの時間(ms。実際は、speeds の base と選んだ速さで割った長さになる。台本の Look・Wait の時間も同じ)：置く前の間、回す・横へ動かす1回、1段落ちる、着いてから固定するまで、固定したあと（消える演出）、
--- | おじゃまが飛ぶ、項目が変わるときの間、1フレームで進める上限（速さを掛ける前）
+-- | 動きの時間(ms)：置く前の間、回す・横へ動かす1回、1段落ちる、着いてから固定するまで、固定したあと（消える演出）、
+-- | おじゃまが飛ぶ、項目が変わるときの間、1フレームで進める上限（これだけは実際の時間）。
+-- | 実際の長さは、speeds の base と選んだ速さで割ったものになる（台本の Look・Wait の時間も同じ）
 pace :: { ready :: Number, step :: Number, fall :: Number, land :: Number, after :: Number, shot :: Number, item :: Number, frame :: Number }
 pace = { ready: 350.0, step: 170.0, fall: 45.0, land: 160.0, after: 650.0, shot: 750.0, item: 500.0, frame: 50.0 }
 
