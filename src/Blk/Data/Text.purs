@@ -204,7 +204,7 @@ type Learn =
   -- ボタンと項目
   , start :: String, stop :: String, players :: String, par :: String, auto :: String
   , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
-  , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, total :: Int -> String
+  , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, reallyInitial :: String, total :: Int -> String
   -- 重みの保存とファイル
   , use :: String, initial :: String, saveTitle :: Int -> Int -> String, namePlaceholder :: String, nameLabel :: String
   , emptySlot :: String, saveCurrent :: String, file :: String, writeFile :: String, readFile :: String
@@ -237,7 +237,7 @@ learn =
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
   , measure: "腕前を測る", randomize: "乱数から作り直す", reallyRandomize: "本当に作り直す"
   , total: \n -> "学習したゲーム：" <> show n
-  , use: "使う重み", initial: "最初の重み"
+  , use: "使う重み", initial: "最初の重み", reallyInitial: "本当に戻す"
   , saveTitle: \n max -> "重みの保存（" <> show n <> "／" <> show max <> "）"
   , namePlaceholder: "名前（空なら日時と腕前）", nameLabel: "保存する重みの名前"
   , emptySlot: "新しい枠", saveCurrent: "今の重みを保存"
@@ -280,7 +280,7 @@ learnTips =
   , Tuple "dest" "学習した結果の書き込み先です。「同じ」は学習する重みに、「新しく保存」は、学習を始めるときに新しい保存枠を作って、そこに書き込みます（枠がいっぱいのときは使えません）。次に始めると、その枠の続きから学習します。保存先以外の重みは変わりません。"
   , Tuple "awake" "オンだと、学習を始めてから止めるまで画面が自動で暗くならず、学習が止まりにくくなります（電池は減ります）。"
   , Tuple "online" "ふつうに遊んでいるとき、ニューラルネットCPUが自分の手から少しずつ学びます（CPUの設定で「ニューラルネット」を選んだとき）。ゲームが終わると保存します。"
-  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（学習中は変えられません）。"
+  , Tuple "use" "CPUが使う重みです。押した重みに切り替わります（最初の重みは2回押し。学習中は変えられません）。"
   , Tuple "save" $ "枠を選ぶと、その枠を今の重みで上書きします（名前を打ったときだけ名前も変わります）。「新しい枠」は新しく保存します（" <> show slotMax <> "個まで。いっぱいのときは、不要な重みを削除してください）。学習中は、上書きと、結果を書き込んでいる枠の削除はできません。学習の前に保存しておくと、あとで元に戻せます。"
   , Tuple "file" "読み込みは、上で選んだ保存先（新しい枠か、上書きする枠）に入ります。書き出す形式は選べます。JSON は層ごとの行列、safetensors は float32 で fc1〜fc3 の weight／bias、base64 は safetensors を文字にしたもの（コピーして貼り付けられます）。読み込みは形式を自動で見分け、数の並びだけの JSON や float64・float16 の safetensors も読めます。"
   ]

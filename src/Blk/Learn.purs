@@ -101,7 +101,7 @@ type St =
   , wasOnline :: Boolean, lastSave :: Number -- 「遊びながら学習」を、学習が終わったらオンに戻すか（始める前の値。学習中にボタンで変えられる）・前に自動で保存した時刻
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
-  , rndAsk :: Boolean -- 「乱数から作り直す」を1回押して、確認待ちか（ほかのボタンを押すか、画面を開き直すと取り消し）
+  , ask :: String -- 1回押して確認待ちのボタン（"random"：乱数から作り直す、"initial"：最初の重みに戻す、""：無し。ほかのボタンを押すか、画面を開き直すと取り消し）
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   , fmt :: String -- ファイルに書き出す形式（formats の id。保存は blk-learnfmt）
   , b64 :: String -- base64 の欄の文字（書き出した safetensors の中身か、貼り付けた文字）
@@ -117,7 +117,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
-    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, rndAsk: false, target: Nothing }
+    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, ask: "", target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
@@ -244,7 +244,7 @@ refresh = do
 
 -- | 学習の画面を開くとき：前に開いたときの確認待ち（削除・作り直し）を取り消して、中身を作る
 opened :: Effect Unit
-opened = Ref.modify_ (_ { delAsk = Nothing, rndAsk = false }) st *> render
+opened = Ref.modify_ (_ { delAsk = Nothing, ask = "" }) st *> render
 
 -- | メニューの「ニューラルネットCPUの学習」の中身を作り直す
 render :: Effect Unit
@@ -276,7 +276,7 @@ render = do
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
         <> learnBtn "bench" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.measure
-        <> learnBtn "random" (attr "class" "chip all" <> disabledIf s.running <> (if s.rndAsk then pressed true else "")) (if s.rndAsk then Tx.learn.reallyRandomize else Tx.learn.randomize)
+        <> learnBtn "random" (attr "class" "chip all" <> disabledIf s.running <> (if s.ask == "random" then pressed true else "")) (if s.ask == "random" then Tx.learn.reallyRandomize else Tx.learn.randomize)
         <> "</div><p class=\"hint\">" <> Tx.learn.total s.total <> "</p>"
     -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
     toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
@@ -333,7 +333,7 @@ errHtml s at = if s.err.at == at then "<p class=\"hint warn\" role=\"alert\">" <
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
   field "use" Tx.learn.use "chips"
-    (slotChip s "initial" (cur == initial) Tx.learn.initial <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) sl.name) s.slots))
+    (slotChip s "initial" (cur == initial) (if s.ask == "initial" then Tx.learn.reallyInitial else Tx.learn.initial) <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) sl.name) s.slots))
     <> "<div class=\"field\">" <> lab "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"" <> Tx.learn.namePlaceholder <> "\" aria-label=\"" <> Tx.learn.nameLabel <> "\">"
     <> "<div class=\"chips\">"
@@ -565,7 +565,7 @@ action :: String -> TrainSettings -> Effect Unit
 action a ts = do
   Ref.modify_ (_ { err = noErr }) st -- 次のボタンを押したら、できなかったことの文は消す
   s <- Ref.read st
-  Ref.modify_ (_ { rndAsk = false }) st -- 作り直しの確認は、続けて押したときだけ有効（1回目なら、下でまた立てる）
+  Ref.modify_ (_ { ask = "" }) st -- 確認は、続けて押したときだけ有効（1回目なら、下でまた立てる）
   case a of
     _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> do
       -- 学習中は、終わったら戻す値のほうを変える
@@ -612,20 +612,23 @@ action a ts = do
       Ref.modify_ (_ { stopping = true }) st
       for_ s.workers \w -> D.postMsg w { cmd: "stop" }
     "bench" -> unless s.running (runBench s ts)
-    "initial" -> unless s.running do
+    -- 押し間違えると今の重みが消えるので、2回目で戻す・作り直す（もう最初の重みなら、消えるものが無いので聞かない）
+    "initial" -> unless s.running $ askFirst s do
       ok <- N.replace initial
       unless ok (N.fresh >>= void <<< N.replace)
       Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetInitial }) st
       save
-    -- 押し間違えると今の重みが消えるので、2回目で作り直す
-    "random" | not s.rndAsk -> unless s.running (Ref.modify_ (_ { rndAsk = true }) st)
-    "random" -> unless s.running do
+    "random" -> unless s.running $ askFirst s do
       N.fresh >>= void <<< N.replace
       Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetRandom }) st
       save
     _ -> pure unit
   render
   where
+  -- 続けて2回押したときだけ go をする（1回目は、確認待ちにするだけ）
+  askFirst s go = do
+    cur <- N.current
+    if s.ask == a || (a == "initial" && cur == initial) then go else Ref.modify_ (_ { ask = a }) st
   -- 「種類:番号」の番号を読む
   idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
   -- 学習の人数を変えて保存する
