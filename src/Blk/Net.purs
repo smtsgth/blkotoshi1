@@ -7,11 +7,9 @@
 module Blk.Net
   ( Weights
   , nIn
-  , nW
   , upgrade
   , curShape
   , module Blk.Data.AI -- 学習の加点（gamma・deathValue・attackWeight・lineRewards）と、ネットの形・ファイルの形式（nH1・nH2・legacyShapes・fileFormat など）
-  , lineReward
   , moveReward
   , features
   , value
@@ -23,7 +21,6 @@ module Blk.Net
   , updates
   , learnOn
   , toFile
-  , fromFile
   , toSafetensors
   , fromBytes
   , toBase64

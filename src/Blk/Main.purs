@@ -39,8 +39,8 @@ import Blk.Menu as Menu
 import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
-import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
-import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, ruleNow, targetOf, upTo)
+import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
+import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -114,7 +114,7 @@ onEvent app p = case _ of
   -- 振動も消した行数で変える
   Cleared n -> when (p.human && p.i == 0) (vibrate app (fromMaybe [ 0 ] (A.index buzz (min n (A.length buzz - 1)))))
   Attack lines -> do
-    watching <- isJust <$> Ref.read app.replay
+    watching <- isReplay app
     unless watching (attack app p lines) -- リプレイでは、受け取った側の記録から出す
 
 -- | 攻撃（lines 段のおじゃま）を、まだ残っているほかのプレイヤーからランダムに1人へ送る。
@@ -212,7 +212,7 @@ begin app ps = do
   hideOverlay app
   pads <- el "pads"
   D.toggleClass pads "off" (not (maybe false _.human (A.head ps)))
-  watching <- isJust <$> Ref.read app.replay
+  watching <- isReplay app
   watchMode watching
   when watching (updateReplayBar app)
   layout app
@@ -297,10 +297,14 @@ stepPlayers app dt ps = do
         when (mustThink && canThink) (Ref.write true thought)
       times n (tickBoard app p)
 
+-- | まだ順位が決まっていない（残っている）人
+unranked :: Array Player -> Effect (Array Player)
+unranked = A.filterA \p -> isNothing <$> Ref.read p.rank
+
 -- | 脱落した人に順位をつける（同時なら同じ順位）
 rankOut :: App -> Array Player -> Effect Unit
 rankOut app ps = do
-  alive <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+  alive <- unranked ps
   out <- A.filterA (\p -> _.over <$> Ref.read p.game) alive
   for_ out \p -> do
     Ref.write (Just (A.length alive - A.length out + 1)) p.rank
@@ -312,7 +316,7 @@ rankOut app ps = do
 nextFrame :: App -> Array Player -> Effect Boolean
 nextFrame app ps = do
   let n = A.length ps
-  left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+  left <- unranked ps
   m <- Ref.read app.match
   pt <- Ref.read app.playTime
   me <- for (A.head ps) \p -> { p, g: _, r: _ } <$> Ref.read p.game <*> Ref.read p.rank
@@ -379,7 +383,7 @@ finish app done = do
   ps <- Ref.read app.players
   let n = A.length ps
   -- まだ順位の無い最後の1人は、1位
-  left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+  left <- unranked ps
   when (n > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
   draw app
   for_ (A.head ps) \me ->
@@ -604,7 +608,7 @@ resume app = do
 act :: App -> String -> Int -> Effect Unit
 act app a slot = do
   live <- playing app
-  watching <- isJust <$> Ref.read app.replay
+  watching <- isReplay app
   ps <- Ref.read app.players
   for_ (A.head ps) \me -> do
     g <- Ref.read me.game
@@ -692,7 +696,7 @@ closeReplay app = do
   showOverlay app "menu" Tx.appName ""
   layout app
   el "statsBox" >>= D.scrollIntoView
-  D.queryAll "#statsBox > summary" >>= A.head >>> traverse_ D.focus -- キーで続けられるように
+  focusOn "#statsBox > summary" -- キーで続けられるように
 
 -- | 操作ボタンと、リプレイのボタンを入れ替える
 watchMode :: Boolean -> Effect Unit
@@ -777,7 +781,7 @@ replayNext app dt ps = Ref.read app.replay >>= case _ of
     else if x.tail < replayTailMs then Ref.write (Just x { tail = x.tail + dt }) app.replay $> true
     -- 終わり：最後の1人を1位にして、止まった状態にする（▶ でまた始めから見られる）
     else do
-      left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
+      left <- unranked ps
       when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
       Ref.write x.tape.time app.playTime
       Ref.write (Just x { ended = true }) app.replay
@@ -889,7 +893,7 @@ bindPause app = do
   -- 別の窓に移ったとき（画面は見えたまま）：人のゲームは、キーが届かないまま進まないように止める。観戦とリプレイは、見ながらほかのことができるように続ける
   D.onWindow "blur" do
     human <- hasHuman app
-    watching <- isJust <$> Ref.read app.replay
+    watching <- isReplay app
     when (human && not watching) (pause app)
 
 -- | 別のタブが成績や重みの保存枠を変えたら、こちらにも取り込む
@@ -936,7 +940,7 @@ bindKeys app = do
     -- メニューが開いている間・リプレイ・観戦中は、キーをゲームに使わない（スライダーやボタンをキーで操作できるように）
     , active: do
         menu <- D.hasClass overlay "on"
-        watching <- isJust <$> Ref.read app.replay
+        watching <- isReplay app
         human <- hasHuman app
         pure (not menu && not watching && human)
     }

@@ -12,15 +12,12 @@ module Blk.Bits
   , dropAt
   , placements
   , topFrom
-  , topRow
   , colHeight
-  , bitCountFrom
   , holesFrom
   , sumFrom
   , bumpFrom
   , maxFrom
   , wellFrom
-  , garbageRow
   , riseGarbage
   ) where
 

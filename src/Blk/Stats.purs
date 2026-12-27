@@ -11,17 +11,15 @@ module Blk.Stats
   , Recent
   , Data
   , GameInfo
+  , Entry
   , modeOf
   , modeLabel
-  , minuteMs
   , ultraLimit
   , fmtTime
   , num
-  , ruleKey
   , ruleName
   , empty
   , load
-  , soloBest
   , recordSolo
   , recordVs
   , recordCpu
@@ -223,9 +221,12 @@ addTotal g ms t = t
   , maxCombo = max t.maxCombo g.maxCombo
   }
 
+-- | 一覧に足す1行（文・ルール・リプレイの名前）
+type Entry = { text :: String, rule :: Rule, replay :: Maybe String }
+
 -- | 一覧（「最近の結果」か「CPUのゲーム」）の先頭に1件足す（recentMax 件まで）
-addRecent :: Number -> String -> String -> Maybe String -> Array Recent -> Array Recent
-addRecent now text rule replay xs = A.take recentMax (A.cons { t: now, text, rule, replay: toNullable replay } xs)
+addRecent :: Number -> Entry -> Array Recent -> Array Recent
+addRecent now { text, rule, replay } xs = A.take recentMax (A.cons { t: now, text, rule: ruleName rule, replay: toNullable replay } xs)
 
 -- | 一人用の記録の鍵（モード・目標・ルールの組。ルールが違うと別の記録にする）
 soloKey :: String -> Int -> Rule -> String
@@ -272,7 +273,7 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     { data: d
         { solo = O.insert key rec d.solo
         , total = addTotal game ms d.total
-        , recent = addRecent now text (ruleName rule) replay d.recent
+        , recent = addRecent now { text, rule, replay } d.recent
         }
     , isNew
     , rec
@@ -285,13 +286,13 @@ soloResult { mode, target, game, ms, done } =
   else Tx.common.points (num game.score)
 
 -- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す
-recordCpu :: Number -> { text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
-recordCpu now { text, rule, replay } d = d { cpu = addRecent now text (ruleName rule) replay d.cpu }
+recordCpu :: Number -> Entry -> Data -> Data
+recordCpu now row d = d { cpu = addRecent now row d.cpu }
 
 -- | 中断したゲームを、一覧にだけ足す（human：人のゲームは「最近の結果」へ。ベスト・勝率・通算には入れない）
 recordStopped :: Number -> { human :: Boolean, text :: String, rule :: Rule, replay :: Maybe String } -> Data -> Data
 recordStopped now { human, text, rule, replay } d
-  | human = d { recent = addRecent now text (ruleName rule) replay d.recent }
+  | human = d { recent = addRecent now { text, rule, replay } d.recent }
   | otherwise = recordCpu now { text, rule, replay } d
 
 -- | 時刻 t に記録した行を、一覧から外す（中断で記録した行を、置き換えるとき）
@@ -320,7 +321,7 @@ recordVs now { n, rank, tie, game, ms, rule, replay } d =
     d
       { vs = O.insert key v' d.vs
       , total = addTotal game ms d.total
-      , recent = addRecent now text (ruleName rule) replay d.recent
+      , recent = addRecent now { text, rule, replay } d.recent
       }
 
 -- | 成績から使っているリプレイの名前（これ以外は消してよい）

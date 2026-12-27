@@ -34,7 +34,7 @@ import Blk.Render as R
 import Blk.Replay as Rp
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
-  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
+  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, focusOn, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
   , onPick, pressed, ruleNow, segBtn, targetOf, upTo )
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -379,10 +379,8 @@ chooseShake app v = do
 chooseHelp :: App -> String -> Effect Unit
 chooseHelp app v = do
   let on = v == "1"
-  Ref.modify_ (_ { help = on }) app.set
-  D.storeSet "help" on
+  keep app "help" (_ { help = on }) on
   applyHelp app
-  renderMenu app
 
 -- | 計測表示を出すか
 choosePerf :: App -> String -> Effect Unit
@@ -464,7 +462,7 @@ closeAI app = do
   renderMenu app
   draw app
   i <- Ref.read app.editing
-  D.queryAll ("[data-tune=\"" <> show i <> "\"]") >>= A.head >>> traverse_ D.focus
+  focusOn ("[data-tune=\"" <> show i <> "\"]")
 
 -- | 全 CPU の設定を端末（localStorage の blk-ais）に保存する
 saveAIs :: App -> Effect Unit

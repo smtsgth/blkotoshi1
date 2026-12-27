@@ -107,13 +107,15 @@ drawBase c look board = do
     h = toNumber look.rows * cell
   D.fillStyle c look.theme.board
   D.fillRect c 0.0 0.0 (w + 1.0) (h + 1.0)
-  D.strokeStyle c (look.theme.ink <> gridInk)
-  D.lineWidth c 1.0
-  D.beginPath c
+  gridPen c look
   for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h
   for_ (upTo 1 (look.rows - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w (toNumber y * cell + 0.5)
   D.stroke c
   forWithIndex_ board (drawRowCells c look)
+
+-- | 方眼の線を引き始める用意（色と太さ）
+gridPen :: D.Ctx -> BoardLook -> Effect Unit
+gridPen c look = D.strokeStyle c (look.theme.ink <> gridInk) *> D.lineWidth c 1.0 *> D.beginPath c
 
 -- | 1行だけ描き直す（背景・方眼・その行のブロック）。変わった行だけ直すとき用
 drawBaseRow :: D.Ctx -> BoardLook -> Array (Array String) -> Int -> Effect Unit
@@ -124,9 +126,7 @@ drawBaseRow c look board y = do
     y0 = toNumber y * cell
   D.fillStyle c look.theme.board
   D.fillRect c 0.0 y0 (w + 1.0) (cell + (if y == look.rows - 1 then 1.0 else 0.0))
-  D.strokeStyle c (look.theme.ink <> gridInk)
-  D.lineWidth c 1.0
-  D.beginPath c
+  gridPen c look
   for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
   when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w (y0 + 0.5))
   D.stroke c

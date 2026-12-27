@@ -18,7 +18,6 @@ module Blk.AIControl
   , waitSince
   , update
   , stop
-  , request
   , died
   ) where
 

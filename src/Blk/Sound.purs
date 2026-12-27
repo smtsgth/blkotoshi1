@@ -26,9 +26,7 @@ module Blk.Sound
   , resume
   , play
   , setBgm
-  , stopBgm
   , hasBgm
-  , composeSong
   ) where
 
 import Prelude

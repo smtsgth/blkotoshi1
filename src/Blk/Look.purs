@@ -2,9 +2,6 @@
 -- | テーマの色・ブロックの形の寸法・背景の模様は Blk.Data.Look の表にある
 module Blk.Look
   ( module Exports -- 背景の表（Background・backgrounds）と unknownColor
-  , shade
-  , hexToSL
-  , hslToHex
   , Theme
   , sodaTheme
   , themes
@@ -12,7 +9,6 @@ module Blk.Look
   , Draw
   , skins
   , skinById
-  , findBackground
   , applyBackground
   , setPentoColors
   , setPentoSkin

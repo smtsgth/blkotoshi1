@@ -128,6 +128,10 @@ shownCount app = do
   s <- Ref.read app.set
   pure if g && not (A.null ps) then A.length ps else s.count
 
+-- | リプレイを見ているところか
+isReplay :: App -> Effect Boolean
+isReplay app = isJust <$> Ref.read app.replay
+
 -- | 人が操作する盤面があるか（なければ AI 観戦の画面にする）
 hasHuman :: App -> Effect Boolean
 hasHuman app = do
@@ -177,7 +181,7 @@ sfx app name = Snd.play app.sound name false 0
 vibrate :: App -> Array Int -> Effect Unit
 vibrate app p = do
   o <- Ref.read app.fxo
-  watching <- isJust <$> Ref.read app.replay
+  watching <- isReplay app
   when (o.vibe && not watching) (D.vibrate p)
 
 -- | 音を鳴らす相手：人が操作する盤面。全員 AI のときは拡大中の盤面（なければ P1）
@@ -345,7 +349,7 @@ layout app = do
   D.toggleClass bodyEl "multi" (n > 1)
   vm <- viewMode app
   subEl <- el "subtitle"
-  watching <- isJust <$> Ref.read app.replay
+  watching <- isReplay app
   let modeName = if n > 1 then Tx.common.versus n else S.modeLabel vm.mode vm.target
   D.setText subEl (if watching then Tx.replay.title <> Tx.common.dot <> modeName else if not human then Tx.board.watchHint else modeName)
   -- HOLD ありなら、下に HOLD のボタンも並べる（遊んでいる間は、設定を変えてもそのゲームの数のまま。holdCount）

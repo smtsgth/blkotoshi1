@@ -15,7 +15,6 @@ module Blk.Engine
   , maxPieceLen
   , pentaLines
   , speedAt
-  , manySets
   , comboBonus
   , attackFor
   , offsetGarbage
@@ -23,10 +22,7 @@ module Blk.Engine
   , totalGarbage
   , newGame
   , speed
-  , collides
-  , dropY
   , ghostY
-  , grounded
   , move
   , rotate
   , rotateLeft
@@ -43,7 +39,6 @@ module Blk.Engine
   , pento
   , types
   , cellsOf
-  , boxOf
   , colorKey
   , rotateCells
   , spawnAt

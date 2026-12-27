@@ -260,12 +260,15 @@ onPick id key f = do
     hit <- closestN (D.target e) ("[data-" <> key <> "]")
     for_ hit \b -> dataOf b key >>= traverse_ \v -> keepFocus e key v (f v)
 
+-- | CSS の選び方 q に合う最初の要素を、キーで選んでいる所にする（無ければ何もしない）
+focusOn :: String -> Effect Unit
+focusOn q = D.queryAll q >>= A.head >>> traverse_ D.focus
+
 -- | data-<key> が v のボタンを押したときの処理 f をする。キーで押したときは、画面を作り直しても、同じボタンを選んだままにする
 -- | （作り直すとボタンが入れ替わって、選んでいる所が先頭に戻る）。key は dataset の名前（themeId なら data-theme-id）
 keepFocus :: D.Event -> String -> String -> Effect Unit -> Effect Unit
 keepFocus e key v f = do
   f
-  when (D.clickCount e == 0) do
-    D.queryAll ("[data-" <> kebab key <> "=\"" <> v <> "\"]") >>= A.head >>> traverse_ D.focus
+  when (D.clickCount e == 0) (focusOn ("[data-" <> kebab key <> "=\"" <> v <> "\"]"))
   where
   kebab = Str.toLower <<< Re.replace (unsafeRegex "[A-Z]" global) "-$&"
