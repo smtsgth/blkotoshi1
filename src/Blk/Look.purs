@@ -81,6 +81,7 @@ hexToSL hex =
 hslToHex :: Number -> Number -> Number -> String
 hslToHex h s l =
   let
+    -- HSL から RGB への決まった式。f 0・f 8・f 4 が、赤・緑・青
     k n = fmod (n + h / 30.0) 12.0
     a = s * min l (1.0 - l)
     f n =
@@ -88,10 +89,12 @@ hslToHex h s l =
         v = round (255.0 * (l - a * max (-1.0) (min (k n - 3.0) (min (9.0 - k n) 1.0))))
         str = toStringAs hexadecimal v
       in
+        -- 16進数で必ず2けたにする
         if Str.length str < 2 then "0" <> str else str
   in
     "#" <> f 0.0 <> f 8.0 <> f 4.0
   where
+  -- 小数の余り（負の数でも 0 以上になる）
   fmod x m = x - m * toNumber (floorInt (x / m))
   floorInt x = let r = round x in if toNumber r > x then r - 1 else r
 

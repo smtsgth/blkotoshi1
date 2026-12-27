@@ -212,6 +212,7 @@ buildPanes :: App -> Int -> Effect Unit
 buildPanes app n = do
   vs <- Ref.read app.views
   unless (A.length vs == n) do
+    -- 2人目以降をいったん全部消して、作り直す（1人目は index.html にある）
     D.queryAll ".pane.extra" >>= traverse_ D.remove
     arena <- el "arena"
     D.appendHtml arena $ A.foldMap
@@ -226,6 +227,7 @@ buildPanes app n = do
               <> "    </section>"
       )
       (upTo 0 (n - 2))
+    -- 盤面ごとの描く先。大きさ（cell・u）とキャンバスの描く道具は、あとで配置のときに決める
     views <- for (upTo 0 (n - 1)) \i -> do
       cv <- el (if i > 0 then "cv" <> show i else "p1")
       side <- el ("side" <> show i)
@@ -310,16 +312,19 @@ placePanes :: D.Element -> Plan -> Array (Maybe D.Element) -> Effect Unit
 placePanes arena plan panes = for_ (join (A.head panes)) \mainEl -> do
   let others = A.mapMaybe identity (A.drop 1 panes)
   case plan.kind of
+    -- 自分の盤面を左に大きく、ほかの人を右に縦に並べる
     "side" -> do
       D.setStyle arena "gridTemplateColumns" "auto auto"
       D.setStyle mainEl "gridColumn" "1"
       D.setStyle mainEl "gridRow" ("1 / span " <> show plan.m)
       for_ others \p -> D.setStyle p "gridColumn" "2"
+    -- 自分の盤面を上に大きく、ほかの人を下に横に並べる
     "below" -> do
       D.setStyle arena "gridTemplateColumns" ("repeat(" <> show plan.m <> ", auto)")
       D.setStyle mainEl "gridColumn" "1 / -1"
       D.setStyle mainEl "gridRow" ""
       for_ others \p -> D.setStyle p "gridColumn" ""
+    -- 同じ大きさで、格子に並べる（前の並べ方の指定が残らないように消す）
     _ -> do
       D.setStyle arena "gridTemplateColumns" ("repeat(" <> show plan.cols <> ", auto)")
       D.setStyle mainEl "gridColumn" ""
@@ -460,9 +465,11 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
       hasSide = units /= 0.0
       cols = toNumber sz.cols
       rows = toNumber sz.rows
+    -- 横の帯の幅（盤面1マスの何倍か）
     f <- if hasSide then sideRatio app units else pure 0.0
     w <- (_ - zoomPad.w) <$> D.clientWidth z
     h <- (_ - zoomPad.h) <$> D.clientHeight z
+    -- 幅と高さの両方に入る、いちばん大きいマス
     let cell = max zoomMinCell (N.floor (min (h / rows) ((w - (if hasSide then sideGap else 0.0)) / (cols + f))))
     ps <- Ref.read app.players
     zv <- for ps \p -> do
@@ -477,6 +484,7 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
       layer <- Ref.new Nothing
       pure { ctx, sctx, cell, u, layer }
     Ref.write zv app.zoomViews
+    -- 大きさが変わると横スクロールの位置がずれるので、見ていた盤面に合わせ直す
     cw <- D.clientWidth z
     D.setScrollLeft z (toNumber zi * cw)
 
@@ -776,6 +784,7 @@ paint app skipMini = do
   sz <- Ref.read app.size
   hc <- holdCount app
   prev <- Ref.read app.painted
+  -- ふつうの表示。前と比べるもの：盤面（g）、演出が動いているか（busy）、名前欄の中身（tag）
   now <- forWithIndex vs \i v -> for v.ctx \ctx -> do
     let p = A.index ps i
     g <- for p \q -> Ref.read q.game
@@ -783,10 +792,13 @@ paint app skipMini = do
     tag <- tagKey app i g
     let old = join (A.index prev i)
     if skipMini && isMini (A.length ps) (maybe false _.human (A.head ps)) i && isJust old then pure (fromMaybe { g, busy, tag } old) else do
+      -- 盤面：演出が終わった次のフレームも、消すために1回描く
       unless (maybe false (\o -> not o.busy && not busy && sameBoard o.g g) old || (Perf.flag "nodraw" && isJust old)) do
         R.drawBoard ctx (toNullable g) sz.cols sz.rows v.cell th sk (maybe false _.human p) (toNullable (_.fx <$> p)) v.layer
+      -- 横の帯
       unless (maybe false (\o -> sameSide o.g g) old || (Perf.flag "nodraw" && isJust old)) do
         for_ v.sctx \sc -> R.drawSide sc (toNullable g) v.u th sk s.next hc (isNothing old)
+      -- 名前欄
       unless (maybe false (\o -> o.tag == tag) old || (Perf.flag "notag" && isJust old)) (setTagFor app i false)
       pure { g, busy, tag }
   Ref.write now app.painted

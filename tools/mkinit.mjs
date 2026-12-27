@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { loadWeights } from './netfile.mjs';
 const w = loadWeights(process.argv[2]);
+// 小数4けたに丸め、10個ずつの行にする（負の数は PureScript の書き方に合わせて括弧で囲む）
 const round = x => Math.round(x * 1e4) / 1e4;
 const lines = [];
 for (let i = 0; i < w.length; i += 10) lines.push('  ' + (i === 0 ? '[ ' : ', ') + w.slice(i, i + 10).map(x => { const r = round(x); return r < 0 ? `(${r.toFixed(4)})` : r.toFixed(4); }).join(', '));

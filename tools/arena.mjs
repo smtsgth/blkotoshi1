@@ -18,13 +18,16 @@ const rules = { ...E.defaultSize, holdCount: 1, garbageDelay: 600, comboRate: 0.
 const frameMs = 16, maxFrames = Number(process.env.MAXFRAMES ?? 3000);
 
 function match(seed, swap) {
+  // P：対戦する2人（盤面 g・設定名 name・操作する ctl）
   const mk = s => E.newGame(rules)(s);
   const P = [{ g: mk(seed), name: swap ? nameB : nameA }, { g: mk(seed + 7919), name: swap ? nameA : nameB }];
+  // i 番目の盤面を進めた結果を入れ、攻撃があれば相手におじゃまを送る
   const apply = (i, step) => {
     P[i].g = step.game;
     for (const ev of step.events) if (ev instanceof E.Attack) P[1 - i].g = E.receive(ev.value0)(P[1 - i].g);
   };
   for (const [i, p] of P.entries()) {
+    // AIControl に渡す操作（できたら true）。画面の代わりに、エンジンを直接動かす
     const tryS = f => () => { const r = unJust(f(p.g)); if (r) { p.g = r; return true; } return false; };
     const run = f => () => apply(i, f(p.g));
     const h = { game: () => p.g, move: dx => tryS(E.move(dx)), rotate: tryS(E.rotate), hold: tryS(E.hold(E.anySlot)), hardDrop: run(E.hardDrop), softDrop: run(E.softDrop) };

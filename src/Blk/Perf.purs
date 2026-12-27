@@ -114,12 +114,14 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
     , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
   now <- D.perfNow
   a <- Ref.read acc
+  -- reportMs ごとに、たまったぶんを平均して表示し、数え直す
   when (now - a.since >= reportMs && a.frames > 0) do
     d <- D.devicePixelRatio
     r <- D.pixelRatio
     let
       n = toNumber a.frames
       sec = (now - a.since) / 1000.0
+      -- 小数1けたの ms
       ms x = show (toNumber (round (x * 10.0)) / 10.0)
       ai = if a.ai == 0 then "-" else Tx.perf.aiTime (ms (a.aiSum / toNumber a.ai)) (ms a.aiMax)
     D.setText e

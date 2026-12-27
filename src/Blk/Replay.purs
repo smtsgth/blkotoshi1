@@ -167,6 +167,7 @@ prune keep = do
 -- | 保存してあった値は、型を確かめて読む
 decode :: D.Json -> Maybe Tape
 decode j
+  -- ルールの版が違う記録は、同じ動きにならないので読まない
   | (D.field j "v" >>= D.asNumber) /= Just (toNumber replayVersion) = Nothing
   | otherwise = do
       boards <- D.field j "boards" >>= D.asArray <#> A.mapMaybe board
@@ -180,12 +181,15 @@ decode j
         , boards
         }
   where
+  -- 記録に無かった項目に使う値
   cfg0 = { cols: defaultSize.cols, rows: defaultSize.rows, holdCount: 1, garbageDelay: 0.0, comboRate: 1.0, pieces: "tetro", pentoRatio: 0.0 }
+  -- 壊れた記録でも盤面を作れるように、大きさと HOLD の数を範囲に収める
   fit c =
     let
       size = E.clampSize c.cols c.rows
     in
       c { cols = size.cols, rows = size.rows, holdCount = clamp 0 maxHold c.holdCount }
+  -- 盤面1つぶん。種・操作・終わりのどれかが読めなければ、その盤面は使わない
   board b = do
     seed <- D.field b "seed" >>= D.asNumber
     log <- D.field b "log" >>= D.asString

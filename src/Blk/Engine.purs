@@ -215,6 +215,7 @@ randInt n s =
 shuffle :: forall a. Array a -> Int -> { xs :: Array a, seed :: Int }
 shuffle xs0 seed0 = go (A.length xs0 - 1) xs0 seed0
   where
+  -- 後ろの i 番目から順に、0〜i 番目のどれかと入れ替えていく
   go i xs s
     | i <= 0 = { xs, seed: s }
     | otherwise =
@@ -225,6 +226,7 @@ shuffle xs0 seed0 = go (A.length xs0 - 1) xs0 seed0
           xs' = fromMaybe xs (A.updateAt i b xs >>= A.updateAt r.v a)
         in
           go (i - 1) xs' r.seed
+  -- i 番目。範囲の外にはならないが、型の上で値が要るので、そのときは先頭を返す
   at' xs i = case A.index xs i of
     Just v -> v
     Nothing -> unsafeHead xs
@@ -298,7 +300,9 @@ refill g =
       "pento" -> shuffle pento g.seed
       "mix" ->
         let
+          -- 5マスのブロックの数
           n5 = round (toNumber mixBagSize * g.cfg.pentoRatio)
+          -- 足りるだけ何セットも並べた中から、必要な数を取って混ぜる
           five = manySets mixBagSize pento g.seed
           four = manySets mixBagSize tetro five.seed
           picked = A.take n5 five.xs <> A.take (mixBagSize - n5) four.xs
@@ -345,23 +349,29 @@ newGame :: Cfg -> Int -> Game
 newGame cfg seed =
   spawn ""
     { cfg
+    -- 盤面と、これから出るブロック（bag：混ぜた残り、queue：NEXT に見える順番）
     , board: emptyBoard { cols: cfg.cols, rows: cfg.rows }
     , bag: []
     , queue: []
     , score: 0
     , lines: 0
     , level: 1
+    -- 受け取ったおじゃま（せり上がるまで待つ）と、その時間を測る時計
     , incoming: []
     , clock: 0.0
     , over: false
+    -- 何個目のブロックか（spawn が進めるので、最初は 1 から）
     , pieceId: 0
     , combo: 0
     , maxCombo: 0
     , placed: 0
     , clearCounts: A.replicate (pentaLines + 1) 0
+    -- HOLD の枠（空は ""）と、このブロックでまだ HOLD できるか
     , holds: A.replicate cfg.holdCount ""
     , canHold: true
+    -- 仮のブロック。すぐ spawn が本物に替える
     , piece: { kind: "I", cells: [], x: 0, y: 0, rot: 0 }
+    -- 落下・固定までの時間と、固定を延ばした回数
     , gravityT: 0.0
     , lockT: 0.0
     , resets: 0
@@ -433,15 +443,19 @@ update dt g0
   | g0.over = { game: g0, events: [] }
   | otherwise =
       let
+        -- おじゃまの「遅れ」を測る時計は、着地していても進める
         g = g0 { clock = g0.clock + dt }
       in
+        -- 着地している：固定までの時間を進める
         if grounded g then
           let
             g' = g { lockT = g.lockT + dt }
           in
             if g'.lockT >= lockDelay then lock false g' else { game: g', events: [] }
+        -- 浮いている：固定までの時間は数え直し
         else { game: fall (g { lockT = 0.0, gravityT = g.gravityT + dt }), events: [] }
   where
+  -- たまった時間が1段ぶんに足りなくなるか、着地するまで、1段ずつ落とす
   fall g
     | g.gravityT >= speed g && not (grounded g) = fall (g { gravityT = g.gravityT - speed g, piece = g.piece { y = g.piece.y + 1 } })
     | otherwise = g

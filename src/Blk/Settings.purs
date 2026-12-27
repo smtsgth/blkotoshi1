@@ -100,6 +100,7 @@ loadAIs = do
 -- | 保存してあるメニューの設定を全部読む（なかった項目は初期値）
 loadSettings :: Effect Settings
 loadSettings = do
+  -- 名前に 0 の付くものは、保存してあったままの値（下で範囲を確かめる）
   count0 <- getI "count" defaults.count
   mode0 <- getS "mode" defaults.mode
   sprint0 <- getI "sprintLines" defaults.sprintLines

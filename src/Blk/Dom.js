@@ -66,6 +66,8 @@ export const code = e => e.code;
 export const clickCount = e => e.detail;
 export const keyRepeat = e => e.repeat;
 export const pointerId = e => e.pointerId;
+// この指（マウス）の動きを、el の外に出ても el に届ける
+export const capturePointer = el => e => () => { try { el.setPointerCapture(e.pointerId); } catch { /* もう離れている指など */ } };
 export const pointerType = e => e.pointerType;
 export const buttons = e => e.buttons;
 export const mainButton = e => e.button === 0;

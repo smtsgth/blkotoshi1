@@ -180,16 +180,20 @@ playGame c0 w = do
             | otherwise -> do
                 r <- move c env w me
                 let
+                  -- 自分の手のあとの盤面と、おじゃまを送れる相手（生き残っているほかの人）
                   sides1 = fromMaybe sides (A.updateAt i r.me sides)
                   others = A.filter (\k -> k /= i && maybe false _.alive (A.index sides1 k)) (A.range 0 (np - 1))
                 target <- if r.send > 0 && not (A.null others) then (\k -> A.index others k) <$> randomInt 0 (A.length others - 1) else pure Nothing
                 let
+                  -- 送り先の待ち（incoming）に足す。せり上がるのは、その人の手番のとき
                   sides2 = case target of
                     Just t -> fromMaybe sides1 (A.modifyAt t (\x -> x { incoming = A.snoc x.incoming { n: r.send, age: 0 } }) sides1)
                     Nothing -> sides1
                   alive = A.filter _.alive sides2
+                -- 1人用は、詰まるまで続ける
                 if np == 1 then
                   if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
+                -- 残り1人になったら、その人の勝ち
                 else if A.length alive <= 1 then
                   pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
@@ -299,18 +303,23 @@ trainLoop st gen = do
     go t0
     s <- Ref.read st
     t <- D.perfNow
+    -- progressEvery ごとに、重みと数字を画面側へ知らせる
     when (t - s.lastPost >= progressEvery) do
       Ref.modify_ (_ { lastPost = t }) st
       D.postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
     t2 <- D.perfNow
+    -- ときどき腕前を測る（測る間は学習が止まる）
     when (s.periodic && t2 - s.lastBench >= benchEvery) do
       Ref.modify_ (_ { lastBench = t2 }) st
       postBench s.cfg s.w
+    -- いったん戻って、画面側からの頼み（止める・重みの配り直し）を受け取れるようにする
     D.later (trainLoop st gen)
   where
+  -- sliceMs が過ぎるまで、1ゲームずつ学習する。eps は、わざと違う手を選ぶ割合（ゲーム数で減らす）
   go t0 = do
     s <- Ref.read st
     r <- playGame (s.cfg { eps = epsFor s.cfg (s.games * s.k) }) s.w
+    -- ema：新しい値を少しずつ混ぜる平均
     let ema old x = old + (x - old) * emaRate
     Ref.modify_
       ( \x -> x

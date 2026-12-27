@@ -62,6 +62,7 @@ import Blk.Dom (Bytes)
 -- | 重み全部を1本にした配列
 type Weights = Array Number
 
+-- | 配列の i 番目を読む（getN）・書き換える（setN）、0 で埋めた n 個の配列を作る（newN）。速さのため、範囲は確かめない
 foreign import getN :: Fn2 (Array Number) Int Number
 foreign import setN :: EffectFn3 (Array Number) Int Number Unit
 foreign import newN :: Int -> Array Number
@@ -153,6 +154,7 @@ foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Numbe
 value :: Weights -> Array Number -> Number
 value w x = runFn3 valueImpl w x dims
 
+-- | 重み・入力・層の大きさから、ネットの出力（盤面の価値）を計算する
 foreign import valueImpl :: Fn3 (Array Number) (Array Number) (Array Int) Number
 
 foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number (Array Int) Number Number
@@ -208,11 +210,13 @@ upgrade w
   | otherwise = do
       s <- A.find (\k -> A.length w == weightsFor k) legacyShapes
       let
+        -- 昔の並びの中の位置：o2＝2層目の重みの始まり、o2b＝2層目の足す値、o3＝3層目の重み
         o2 = s.a * s.i + s.a
         o2b = o2 + s.b * s.a
         o3 = o2b + s.b
         -- 新しいユニットの入ってくる重み：小さな決まった値（0だと学習が進まないため）
         seed j n = map (\i -> newWeightScale * sin (toNumber (j * 1000 + i) * 12.9898)) (A.range 0 (n - 1))
+        -- l1〜l3：各層の重み、b1〜b3：各層の足す値。昔のユニットは写して、足した入力のぶんを 0 で埋める
         l1 = A.concatMap (\j -> if j < s.a then A.slice (j * s.i) ((j + 1) * s.i) w <> A.replicate (nIn - s.i) 0.0 else seed j nIn) (A.range 0 (nH1 - 1))
         b1 = A.slice (s.a * s.i) o2 w <> A.replicate (nH1 - s.a) 0.0
         l2 = A.concatMap (\k -> if k < s.b then A.slice (o2 + k * s.a) (o2 + (k + 1) * s.a) w <> A.replicate (nH1 - s.a) 0.0 else seed (500 + k) nH1) (A.range 0 (nH2 - 1))
@@ -250,13 +254,17 @@ learnOn = unsafePerformEffect (Ref.new false)
 -- W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
 -- 数の並びだけの JSON（tools/train.mjs の出力）も読める。
 
+-- | JSON の文字にする・読む（読めなければ null）
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable D.Json
 
+-- | safetensors のファイル：見出しの JSON と重みからバイト列を作る・見出しと中身の始まる位置に分ける・
+-- | 数の型の1個のバイト数（知らない型は 0）・型に合わせて数を読む
 foreign import encodeSafetensors :: String -> Array Number -> Bytes
 foreign import safetensorsParts :: Bytes -> Nullable { header :: String, base :: Int }
 foreign import dtypeSize :: String -> Int
 foreign import readTensor :: Bytes -> Int -> String -> Int -> Int -> Array Number
+-- | バイト列の長さ、文字（UTF-8）として読む、base64 の文字との行き来（読めなければ null）
 foreign import bytesLength :: Bytes -> Int
 foreign import bytesToText :: Bytes -> String
 foreign import toBase64 :: Bytes -> String

@@ -54,6 +54,7 @@ import Foreign.Object as O
 
 -- ===== Web Audio の橋渡し =====
 
+-- | 音全体（Ctx。AudioContext）、音の部品、部品のつまみ（音量・高さなど）、録った音、タイマー
 foreign import data Ctx :: Type
 foreign import data Node :: Type
 foreign import data Param :: Type
@@ -251,8 +252,10 @@ note kit b o
   | not b.sfx = tone kit b o
   | otherwise = case timbreOf kit.inst of
       Original -> tone kit b o
+      -- はじく楽器・のばす楽器：高さと大きさの違う音（倍音）を重ねる
       Struck parts -> for_ parts \p -> pl p.mult p.gain (decayOf p.decay)
       Held parts -> for_ parts \p -> sus p.mult p.gain p.attack p.release
+      -- 波の形をそのまま使う音色
       Wave w -> tone kit b o
         { typ = w.typ, gain = o.gain * w.gain, cutoff = w.cutoff, decay = decayOf w.decay
         , dur = case w.maxDur of
@@ -260,15 +263,20 @@ note kit b o
             _ -> o.dur
         , release = w.release
         }
+      -- 高い所から、その音の高さへすべり落ちる音色
       Drop d -> tone kit b o { f = o.f * d.from, glide = o.f, dur = d.dur, typ = d.typ, decay = decayOf d.decay, release = d.release }
   where
+  -- はじく音か
   plucked = o.decay > 0.0
+  -- 余韻の長さ：決まった長さか、もとの音の余韻に合わせて伸び縮みさせるか
   decayOf = case _ of
     Fixed d -> d
     Follow k d -> if plucked then o.decay * k else d
   -- のばす楽器では、はじく音（decay 指定）も短くのばす音にする
   len = if plucked then o.decay * heldLength.perDecay + heldLength.add else o.dur
+  -- すべる先の高さ（すべらない音は 0 のまま）
   gl m = if o.glide > 0.0 then o.glide * m else 0.0
+  -- はじく音1つ（pl）、のばす音1つ（sus）。m：高さの倍率、g：大きさの倍率
   pl m g d = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = d, dur = o.dur }
   sus m g att rel = tone kit b o { f = o.f * m, glide = gl m, gain = o.gain * g, typ = "sine", decay = 0.0, dur = len, attack = max o.attack att, release = rel }
 
@@ -332,6 +340,7 @@ unlock s = do
   g0 <- Ref.read s.graph
   g <- case g0 of
     Just g -> pure (Just g)
+    -- 初めて：音の通り道を作る。効果音・BGM → それぞれの音量 →（残響を足して）→ 大きすぎる音をおさえる部品 → スピーカー
     Nothing -> do
       mac <- toMaybe <$> newContext
       case mac of
@@ -352,6 +361,7 @@ unlock s = do
     Nothing -> pure false
     Just g' -> do
       st <- state g'.ac
+      -- 動き始めるのは少しあと（この時点では、まだ止まっていることがある）
       when (st == "suspended") (resumeCtx g'.ac)
       pure true
 
@@ -456,15 +466,19 @@ midiOf tr deg = tr.root + 12 * (deg `div` 7) + at tr.scale (deg `mod` 7)
 composeSong :: Track -> Song
 composeSong tr =
   let
+    -- はじめの4小節
     four = go 0 (at tr.prog 0 + melodyRules.start) tr.seed []
+    -- 作り直す最後の小節（曲の終わりらしく、根音に戻って休む）
     tailBar = bar (progBars - 1) four.cur four.seed true
     a = four.notes
   in
     { melody: a <> Arr.take (steps * (progBars - 1)) a <> tailBar.notes }
   where
+  -- b：何小節目か、cur：前の音の高さ（度数）、seed：乱数の種、acc：ここまでの音
   go b cur seed acc
     | b >= progBars = { notes: acc, cur, seed }
     | otherwise = let x = bar b cur seed false in go (b + 1) x.cur x.seed (acc <> x.notes)
+  -- 1小節。end：曲の最後の小節か。c はその小節の和音の根音
   bar b cur0 seed0 end = loop 0 cur0 seed0 []
     where
     c = at tr.prog (b `mod` progBars) + melodyRules.chordUp
@@ -474,12 +488,14 @@ composeSong tr =
       | end && s >= melodyRules.lastNotes = loop (s + 1) cur seed (Arr.snoc out Nothing)
       | otherwise =
           let
+            -- 音を出すか休むか（拍の頭は出しやすい）
             r1 = rng seed
             strong = s `mod` melodyRules.strongEvery == 0
           in
             if r1.v > (if strong then melodyRules.strongRate else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
             else
               let
+                -- 表の拍は和音の音から、裏の拍は前の音のとなりから候補を出し、前の音に近いものから選ぶ（急に飛ばないように）
                 cands0 = if s `mod` melodyRules.chordEvery == 0 then map (c + _) melodyRules.chordTones else map (cur + _) melodyRules.passing
                 cands = Arr.sortBy (comparing \x -> absI (x - cur)) cands0
                 r2 = rng r1.seed
@@ -558,8 +574,10 @@ schedule s = do
       t0 <- now g.ac
       k <- softOf s
       let
+        -- 8分音符1つの長さ(秒)
         sd = 60.0 / b.track.bpm / 2.0
         n = Arr.length b.song.melody
+        -- bgmClock.ahead 秒先まで予約したら、いったんやめる。最後まで行ったら始めに戻る
         loop bg
           | bg.next < t0 + bgmClock.ahead = do
               playStep { g, soft: k, inst: "bell" } b.track b.song bg.step bg.next sd

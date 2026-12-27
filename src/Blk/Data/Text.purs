@@ -16,6 +16,7 @@ appName = "ブロック落とし"
 
 -- ===== いくつもの画面で使う言葉 =====
 
+-- | 文字の型。関数の項目は、数や名前をはめこんで文にする
 type Common =
   { on :: String, off :: String, yes :: String, no :: String, none :: String, custom :: String, dot :: String, dash :: String, space :: String
   , tie :: String, score :: String, lines :: String, time :: String, best :: String, placed :: String
@@ -25,6 +26,7 @@ type Common =
   , seconds :: String -> String
   }
 
+-- | いくつもの画面で使う文字。関数の項目は、数や名前をはめこんで文にする
 common :: Common
 common =
   { on: "オン", off: "オフ", yes: "有", no: "無", none: "なし", custom: "カスタム"
@@ -46,6 +48,7 @@ common =
 
 -- ===== 対戦中の画面（名前欄・盤面の上の文字・HOLD と NEXT） =====
 
+-- | 対戦中の画面の文字の型
 type Board =
   { you :: String, label :: String -> String, zoomLabel :: String -> String, watchHint :: String
   , level :: String, perRow :: String -> String, timeLeft :: String
@@ -54,6 +57,7 @@ type Board =
   , hold :: String, next :: String
   }
 
+-- | 対戦中の画面の文字
 board :: Board
 board =
   { you: "あなた" -- 人が操作する盤面の名前
@@ -72,6 +76,7 @@ board =
 
 -- ===== メニュー・一時停止・AI の調整 =====
 
+-- | メニューの文字の型
 type Menu =
   { pentoOwn :: String, pentoSame :: String
   , human :: String, ai :: String, youPlay :: String, tune :: String
@@ -86,6 +91,7 @@ type Menu =
   , sizeReset :: Int -> Int -> String
   }
 
+-- | メニューの文字
 menu :: Menu
 menu =
   { pentoOwn: "専用の色", pentoSame: "4マスと同じ色"
@@ -110,6 +116,7 @@ menu =
 
 -- ===== 結果の画面 =====
 
+-- | 結果の画面の文字の型
 type Result =
   { youWin :: String, youRank :: Int -> String, winner :: String -> String
   , clear :: String, timeUp :: String, over :: String
@@ -117,6 +124,7 @@ type Result =
   , aiNotRecorded :: String, alive :: String, strength :: String -> String
   }
 
+-- | 結果の画面の文字
 result :: Result
 result =
   { youWin: "あなたの優勝！", youRank: \n -> "あなたは " <> show n <> "位", winner: \name -> name <> " の優勝"
@@ -133,6 +141,7 @@ result =
 -- ===== 成績 =====
 -- 最近の結果の文は保存するので、言い回しを変えても、それまでの記録は前の言い回しのまま
 
+-- | 成績の文字の型
 type Stats =
   { hoursMinutes :: Int -> Int -> String, minutes :: Int -> String
   , ruleName :: Int -> Int -> String -> String, pentoShare :: Int -> String
@@ -146,6 +155,7 @@ type Stats =
   , replayMark :: String, replayLabel :: String, replayHint :: String, replayBusy :: String, replayGone :: String
   }
 
+-- | 成績の文字
 stats :: Stats
 stats =
   { hoursMinutes: \h m -> show h <> "時間" <> show m <> "分", minutes: \m -> show m <> "分"
@@ -171,18 +181,22 @@ stats =
 
 -- ===== リプレイの画面 =====
 
+-- | リプレイのボタンの文字の型
 type Replay = { title :: String, play :: String, pause :: String, playLabel :: String, pauseLabel :: String, speed :: Int -> String }
 
+-- | リプレイのボタンの文字（〜Label は読み上げ用）
 replay :: Replay
 replay = { title: "リプレイ", play: "▶", pause: "Ⅱ", playLabel: "再生", pauseLabel: "一時停止", speed: \n -> "×" <> show n }
 
 -- ===== ルール説明の実演（項目の文と吹き出しは Blk.Data.Demo） =====
 
+-- | ルール説明の実演の文字（title：項目の見出し、foe：相手の盤面の名前、sent：飛ぶ玉の中の段数、speed：速さのボタン、ほかは再生のボタン）
 demo :: { title :: Int -> String -> String, foe :: String, sent :: Int -> String, speed :: String -> String, play :: String, stop :: String, again :: String }
 demo = { title: \n t -> show n <> ". " <> t, foe: "相手", sent: \n -> "+" <> show n, speed: \x -> "×" <> x, play: "▶ 続き", stop: "Ⅱ 止める", again: "最初から" }
 
 -- ===== 学習の画面 =====
 
+-- | 学習の画面の文字の型
 type Learn =
   -- 学習の様子と腕前
   { running :: String, parallel :: Int -> String, counts :: Int -> Int -> String, average :: String -> String -> String
@@ -205,6 +219,7 @@ type Learn =
   , noWorker :: String, full :: Int -> String, noRoom :: String, measuring :: String
   }
 
+-- | 学習の画面の文字
 learn :: Learn
 learn =
   { running: "学習中…"
@@ -272,11 +287,13 @@ learnTips =
 
 -- ===== 計測表示 =====
 
+-- | 計測表示の文字の型
 type Perf =
   { frames :: String -> String -> String -> String, work :: String -> String -> String -> String
   , ai :: String -> String -> String -> String, aiTime :: String -> String -> String
   }
 
+-- | 計測表示の文字
 perf :: Perf
 perf =
   { frames: \fps late worst -> fps <> "fps　遅れ " <> late <> "回（最長 " <> worst <> "ms）"

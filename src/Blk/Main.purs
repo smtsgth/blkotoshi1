@@ -165,6 +165,7 @@ start app = do
   setSize app rule.cols rule.rows
   sz <- Ref.read app.size
   let n = s.count
+  -- このゲームの人数・モード・目標・ルール（途中で設定を変えても、これは変わらない）
   Ref.write (Just { n, mode: if n == 1 then s.mode else "vs", target: if n == 1 then targetOf s s.mode else 0, rule }) app.match
   let
     cfg =
@@ -172,6 +173,7 @@ start app = do
       , pieces: if A.any (\x -> x.id == s.pieces) E.pieceSets then s.pieces else defaults.pieces
       , pentoRatio: max 0.0 (min 1.0 (toNumber s.pentoRatio / 100.0))
       }
+  -- 1人ずつ作る。乱数の種は人ごとに違い、CPU には考える役（ctl）を付ける
   ps <- for (upTo 0 (n - 1)) \i -> do
     r <- random
     p <- newPlayer app cfg i (floor (r * seedRange) .|. 1) (isHumanSlot s i)
@@ -236,6 +238,7 @@ loop :: App -> Int -> Number -> Effect Unit
 loop app gen now = do
   live <- playing app
   cur <- Ref.read app.loopGen
+  -- 一時停止したか、run が動かし直していたら、この続きはここで終わる
   when (live && gen == cur) do
     t0f <- D.perfNow
     last <- Ref.read app.last
@@ -245,6 +248,7 @@ loop app gen now = do
     F.drawShots app.attack
     ps <- Ref.read app.players
     pb <- Ref.read app.replay
+    -- リプレイなら記録どおりに、そうでなければ普通に進める
     case pb of
       Just x -> replayStep app dt ps x
       Nothing -> do
@@ -258,6 +262,7 @@ loop app gen now = do
     fps <- _.miniFps <$> Ref.read app.set
     paint app (frame `mod` max 1 (screenFps / fps) /= 0)
     p1 <- D.perfNow
+    -- 計測表示の数字
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
     again <- if isJust pb then replayNext app dt ps else nextFrame app ps
     when again (D.raf (loop app gen))
@@ -270,6 +275,7 @@ stepPlayers app dt ps = do
   n <- ticks app dt
   t0 <- D.perfNow
   thought <- Ref.new false
+  -- 待っている時間の長い AI から順に（待っていない人は最後）
   keyed <- for ps \p -> do
     ai <- Ref.read p.ai
     ws <- maybe (pure 0.0) AC.waitSince ai
@@ -284,6 +290,7 @@ stepPlayers app dt ps = do
         th' <- Ref.read thought
         t1 <- D.perfNow
         let
+          -- mustThink：画面側で考える必要がある、canThink：このフレームで考えてよい
           mustThink = not w && np
           canThink = not th' || t1 - t0 < aiBudget
         AC.update ai dt canThink
@@ -318,6 +325,7 @@ nextFrame app ps = do
         else if x.mode == "ultra" && pt >= S.ultraLimit x.target then Just (Ref.write (S.ultraLimit x.target) app.playTime)
         else Nothing
       _, _ -> Nothing
+  -- 目標まで遊んだ → 終わり（達成）。それ以外は、詰まったか決着したかを見る
   case solo of
     Just fix -> fix *> finish app true $> false
     Nothing ->
@@ -338,12 +346,14 @@ rush app dt = do
   else do
     ps <- Ref.read app.players
     r0 <- Ref.read app.rushT
+    -- いま始まった（または、いったん切ってまた始まった）：知らせを出して、段数を数え始める
     when (r0 == 0.0) do
       for_ ps \p -> F.say p.fx Tx.board.rush true textScale.rush false
       sfx app "rush"
       Ref.write elapsed app.rushFrom
     Ref.modify_ (_ + dt) app.rushT
     r <- Ref.read app.rushT
+    -- 間隔が来た：段数を決めて、生き残っている全員に送る
     when (r >= rushEvery) do
       Ref.write rushRestart app.rushT
       from <- Ref.read app.rushFrom
@@ -368,6 +378,7 @@ finish app done = do
   dropStopped app -- 中断で記録した行は、結果の行に置き換える
   ps <- Ref.read app.players
   let n = A.length ps
+  -- まだ順位の無い最後の1人は、1位
   left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
   when (n > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
   draw app
@@ -380,6 +391,7 @@ finish app done = do
       -- 最後の2人が同時に詰まったときは引き分け（1位が2人以上）
       let tie = A.length (A.filter (_ == Just 1) ranks) > 1
       title <-
+        -- 人が遊んだ対戦：成績とリプレイを残し、勝ち負けの音と振動を出す
         if me.human then do
           m <- Ref.read app.match
           pt <- Ref.read app.playTime
@@ -392,6 +404,7 @@ finish app done = do
           sfx app (if myRank == 1 then "win" else "lose")
           pure if myRank == 1 then (if tie then Tx.common.tie else Tx.result.youWin) else Tx.result.youRank myRank
         else do
+          -- CPU だけの対戦：勝った CPU を題名に出し、「CPUのゲーム」に残す
           let w = A.findIndex (_ == Just 1) ranks
           sfx app "win"
           label <- maybe (pure "") (aiLabel app) w
@@ -415,10 +428,12 @@ finishSolo app me done = do
     mode = maybe "endless" _.mode m
     target = maybe 0 _.target m
     label = S.modeLabel mode target
+    -- 題名：最後まで遊べたか、途中で詰まったか
     title = case mode of
       "sprint" -> if done then Tx.result.clear else Tx.result.over
       "ultra" -> if done then Tx.result.timeUp else Tx.result.over
       _ -> Tx.result.over
+  -- 記録する。res：新記録かどうかと、これまでのベスト（CPU のときは無し）
   res <-
     if me.human then case m of
       Just x -> do
@@ -456,11 +471,13 @@ recordStopped app = do
   ps <- Ref.read app.players
   games <- for ps \p -> Ref.read p.game
   m <- Ref.read app.match
+  -- まだ誰も1つも置いていなければ、記録しない
   for_ (A.head ps) \me -> unless (A.all (\g -> g.placed == 0) games) do
     strength <- if me.human then pure "" else Tx.result.strength <$> aiLabel app me.i
     for_ m \x -> for_ (A.head games) \g -> do
       let
         lines = Tx.common.lineCount (show g.lines)
+        -- 一覧に出す文（対戦：人数と行数、一人用：モードと得点か行数）
         result
           | x.n > 1 = Tx.common.versus x.n <> (if me.human then Tx.common.dot <> lines else "")
           | otherwise =
@@ -468,6 +485,7 @@ recordStopped app = do
                 <> (if x.mode == "sprint" then lines else Tx.common.points (S.num g.score))
                 <> strength
       now <- D.dateNow
+      -- 前に一時停止したときの行があれば、置き換える
       dropStopped app
       replay <- saveReplay app ps
       Ref.modify_ (S.recordStopped now { human: me.human, text: result <> Tx.stats.stopped, rule: x.rule, replay }) app.stats
@@ -487,10 +505,12 @@ saveReplay app ps = do
   pt <- Ref.read app.playTime
   now <- D.dateNow
   cfg <- for (A.head ps) \me -> _.cfg <$> Ref.read me.game
+  -- 盤面ごとに、乱数の種・操作の記録・終わった所。CPU は強さの名前も残す（再生のときに出す）
   boards <- for ps \p -> do
     r <- Ref.read p.rec
     label <- if p.human then pure "" else aiLabel app p.i
     pure { seed: r.seed, human: p.human, label, log: r.log, end: r.tick }
+  -- 名前は保存した時刻。空きが無くて保存できなければ Nothing
   case m, cfg of
     Just x, Just c -> do
       let id = toString now
@@ -519,6 +539,7 @@ showResultStats app p solo res = do
     isNew = maybe false _.isNew res
     info = gameInfo g
     row k v hot = S.statRow hot k v ""
+    -- モードによって出す行を変える：タイム（ライン消し）、得点・行数、遊んだ時間（対戦とエンドレス）、置いた数…
     rows =
       (if solo && mode == "sprint" then [ row Tx.common.time (S.fmtTime pt 2) isNew ] else [])
         <> [ row Tx.common.score (S.num info.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num info.lines) false ]
@@ -620,6 +641,7 @@ opSound app p op before = case op of
 -- | 成績の ▶（data-replay）と、リプレイ中の下のボタン
 bindReplay :: App -> Effect Unit
 bindReplay app = do
+  -- ▶：対戦中でなければ、記録を読んで再生する（消えている・版が違うなら、その旨を出す）
   body <- el "statsBody"
   D.on body "click" \e -> do
     button <- closestN (D.target e) "[data-replay]"
@@ -630,6 +652,7 @@ bindReplay app = do
         maybe (pure Nothing) Rp.load name >>= case _ of
           Just tape -> startReplay app tape (fromMaybe 1 (A.head replaySpeeds))
           Nothing -> el "replayMsg" >>= flip D.setText Tx.stats.replayGone
+  -- 下のボタン：再生／一時停止、速さ（押すたびに次へ）、始めから、閉じる
   onClick "repPlay" do
     paused <- Ref.read app.paused
     if paused then resume app else pause app
@@ -719,9 +742,11 @@ replayOps app p = do
 replayOp :: App -> Player -> Rp.Op -> Effect Unit
 replayOp app p op = do
   g <- Ref.read p.game
+  -- 操作をして、起きたことの演出を出す
   for_ (Rp.run op g) \st -> do
     runStep app p st
     when p.human (opSound app p op g)
+  -- おじゃまを受け取る操作は、送った人から飛ぶ演出も出す
   case op of
     Rp.Receive n (Just from) -> do
       ps <- Ref.read app.players
@@ -739,6 +764,7 @@ replayNext :: App -> Number -> Array Player -> Effect Boolean
 replayNext app dt ps = Ref.read app.replay >>= case _ of
   Nothing -> pure false
   Just x -> do
+    -- 盤面ごとに、終わったか（詰まった、または記録の終わりまで進んで、操作も残っていない）
     done <- for ps \p -> do
       g <- Ref.read p.game
       r <- Ref.read p.rec
@@ -746,6 +772,7 @@ replayNext app dt ps = Ref.read app.replay >>= case _ of
         && fromMaybe 0 (A.index x.next p.i) >= maybe 0 A.length (A.index x.entries p.i))
     if not (A.all identity done) then pure true
     else if x.tail < replayTailMs then Ref.write (Just x { tail = x.tail + dt }) app.replay $> true
+    -- 終わり：最後の1人を1位にして、止まった状態にする（▶ でまた始めから見られる）
     else do
       left <- A.filterA (\p -> isNothing <$> Ref.read p.rank) ps
       when (A.length ps > 1 && A.length left == 1) (for_ left \p -> Ref.write (Just 1) p.rank)
@@ -810,6 +837,7 @@ newApp = do
   theme <- Ref.new Look.sodaTheme
   sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft, inst: s.inst })
   attackFx <- el "fxLayer" >>= F.newAttackFx
+  -- ここから下は、ゲームや画面の状態の初めの値（意味は Screen の App に書いてある）
   players <- Ref.new []
   views <- Ref.new []
   zoomIdx <- Ref.new Nothing
@@ -960,13 +988,14 @@ bindSurface c = do
       when (D.pointerId e == s.id) (for_ s.sx (f s))
     release = Ref.modify_ (_ { sx = Nothing }) st
   D.on c.surface "pointerdown" \e -> when (D.mainButton e) do
+    D.capturePointer c.surface e -- マウスは盤面の外に出ると動きが届かず、ブロックが止まっていた（指はもともと届く）
     now <- D.dateNow
     piece <- c.piece
     let x = D.clientX e
     let y = D.clientY e
     Ref.write { id: D.pointerId e, sx: Just x, sy: y, x0: x, y0: y, t0: now, piece, moved: false, held: false } st
   D.on c.surface "pointermove" \e -> tracked e \s sx ->
-    -- マウスを盤面の外で離すと pointerup が来ないので、押していないのに動いたら、そこで終わりにする
+    -- 窓の外で離したときなど、マウスの pointerup が来ないことがあるので、押していないのに動いたら、そこで終わりにする
     if D.pointerType e == "mouse" && D.buttons e == 0 then release
     else do
       cell <- c.cellSize

@@ -156,18 +156,22 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
   D.fillStyle ctx theme.board
   D.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
   D.save ctx
+  -- 揺れているぶんだけ、中身をずらして描く
   o <- case fx of
     Just f -> Fx.offset f cell
     Nothing -> pure { x: 0.0, y: 0.0 }
   D.translate ctx o.x o.y
+  -- 止まっている部分（升目と、置かれたブロック）は、作り置きの絵を貼る
   case game of
     Nothing -> drawBase ctx look []
     Just g -> staticImage look g layerRef >>= D.paste ctx
+  -- その上に、動く部分：落ちているブロック・おじゃまの予告・演出
   for_ game \g -> do
     unless g.over (drawPiece ctx theme skin cell ghost g)
     drawPending ctx theme cell rowsI g
   for_ fx \f -> Fx.draw f ctx cell theme colsI rowsI
   D.restore ctx
+  -- 終わった盤面は暗くする（揺れには合わせず、盤面いっぱいに）
   for_ game \g -> when g.over do
     D.fillStyle ctx overVeil
     D.fillRect ctx 0.0 0.0 w h
@@ -191,15 +195,18 @@ drawPiece ctx theme skin cell ghost g = do
 drawPending :: D.Ctx -> Theme -> Number -> Int -> Game -> Effect Unit
 drawPending ctx theme cell rows g = do
   let
+    -- all：予告の全部の段数（盤面の高さまで）、ready：そのうち、もうせり上がる段数
     all = min (pending g) rows
     ready = min (pendingReady g) all
     box = pendingBox cell rows all
     pb = pendingBar
     edge = max pb.edgeMin (cell * pb.edge)
     top = box.y + box.tag
+    -- 下から i 段目の上端
     y0 i = toNumber (rows - i) * cell
   when (all > 0) do
     D.fillStyle ctx theme.board
+    -- 帯：盤面の色で下地を塗ってから、1段ずつ（段の間を split だけあける）
     D.fillRect ctx 0.0 (toNumber (rows - all) * cell - edge) (box.bar + edge) (toNumber all * cell + edge)
     D.fillStyle ctx theme.acc
     for_ (upTo 1 all) \i -> do
@@ -271,11 +278,13 @@ drawMini ctx t x y u theme skin a = do
       cells = cellsOf t
       xs = map _.x cells
       ys = map _.y cells
+      -- ブロックの形の左上と、幅・高さ（マス）
       minX = fromMaybe 0 (minimum xs)
       minY = fromMaybe 0 (minimum ys)
       w = toNumber (fromMaybe 0 (maximum xs) - minX + 1)
       h = toNumber (fromMaybe 0 (maximum ys) - minY + 1)
       k = u * min 1.0 (min (miniFit.w / w) (miniFit.h / h)) -- 5マスのブロックは枠に入るよう少し小さく
+      -- 枠の真ん中に来るように置く
       ox = x + (boxW * u - w * k) / 2.0
       oy = y + (boxInner * u - h * k) / 2.0
     sk <- skinFor skin t
@@ -315,14 +324,17 @@ drawSide ctx gameN u theme skin next hold full = do
     D.textBaseline ctx "middle"
     D.textAlign ctx "left"
   let showLabel = full && lf.m <= w - labelFont.showPad -- 入りきらないほど小さい盤面では見出しを出さない
+  -- 上から順に描いていくときの、いまの高さ
   yRef <- Ref.new 0.0
   let
+    -- 見出し1つ（出さないときも、場所はあける）
     label text = do
       y <- Ref.read yRef
       when showLabel do
         D.fillStyle ctx theme.dim
         D.fillText ctx text labelFont.x (y + labelH * u * 0.5)
       Ref.write (y + labelH * u) yRef
+    -- ブロックの枠1つ
     slot t a = do
       y <- Ref.read yRef
       -- 描き直すときは枠のところだけ消す。画素の境目まで広げ、上の見出しの字にはかからないようにする
@@ -339,6 +351,7 @@ drawSide ctx gameN u theme skin next hold full = do
     for_ (A.range 0 (hold - 1)) \i -> do
       let
         t = fromMaybe "" (game >>= \g -> A.index g.holds i)
+        -- このブロックでもう HOLD を使っていれば、薄く出す
         a = case game of
           Just g | not g.canHold -> usedHoldAlpha
           _ -> 1.0
@@ -369,8 +382,10 @@ drawTitle :: D.Canvas -> Skin -> Theme -> Effect Unit
 drawTitle cv skin theme = do
   let c = titleCell
   ctx <- D.sizeCanvas cv (c * titleArt.w) (c * titleArt.h)
+  -- ブロック（形と色は、いま選んでいる見た目とテーマ）
   for_ titleArt.cells \p -> skin.draw ctx (p.x * c) (p.y * c) c (fromMaybe unknownColor (O.lookup p.t theme.blocks))
   D.fillStyle ctx theme.acc
+  -- きらめき（描き方は、演出の drawStar と同じ4つ角の星）
   for_ titleArt.stars \s -> do
     let
       x = s.x * c

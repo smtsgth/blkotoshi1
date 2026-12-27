@@ -169,6 +169,7 @@ load raw old = case raw >>= D.asObject of
     { solo = if old.best > 0.0 then O.singleton legacyKey (solo0 { best = toNullable (Just old.best) }) else O.empty
     , legacy = { win: old.win, games: old.games }
     }
+  -- 項目ごとに、読めたものだけ使う
   Just o ->
     let
       objectAt k = fromMaybe O.empty (O.lookup k o >>= D.asObject)
@@ -185,6 +186,7 @@ load raw old = case raw >>= D.asObject of
   numAt j k = D.field j k >>= D.asNumber
   intAt j k = fromMaybe 0 (floor <$> numAt j k)
   fixSolo j = { best: toNullable (numAt j "best"), plays: intAt j "plays", done: intAt j "done", at: toNullable (numAt j "at"), lines: toNullable (floor <$> numAt j "lines"), replay: replayAt j }
+  -- 順位の回数は、人数の上限が増えても足りるように 0 で埋める
   fixVs j =
     let
       rs = A.mapMaybe (map floor <<< D.asNumber) (fromMaybe [] (D.field j "ranks" >>= D.asArray))
@@ -194,6 +196,7 @@ load raw old = case raw >>= D.asObject of
   replayAt j = toNullable do
     name <- D.field j "replay" >>= D.asString
     if name /= "" && A.all (\c -> c >= '0' && c <= '9') (CU.toCharArray name) then Just name else Nothing
+  -- 「最近の結果」の1行。文が無い行は捨てる
   fixRecent j = case D.field j "text" >>= D.asString of
     Just text -> Just { t: fromMaybe 0.0 (numAt j "t"), text, rule: fromMaybe "" (D.field j "rule" >>= D.asString), replay: replayAt j }
     Nothing -> Nothing
@@ -305,9 +308,12 @@ recordVs now { n, rank, tie, game, ms, rule, replay } d =
     v = fromMaybe vs0 (O.lookup key d.vs)
     v' = v
       { games = v.games + 1
+      -- 引き分けの1位は、勝ちに数えない
       , win = v.win + (if rank == 1 && not tie then 1 else 0)
+      -- なった順位の回数を1つ増やす
       , ranks = if rank >= 1 && rank <= maxPlayers then fromMaybe v.ranks (A.modifyAt (rank - 1) (_ + 1) v.ranks) else v.ranks
       }
+    -- 「最近の結果」に出す文
     place = if tie then Tx.common.tie else if rank == 1 then Tx.stats.first else Tx.common.rank rank
     text = Tx.common.versus n <> Tx.common.space <> place <> Tx.common.dot <> Tx.common.lineCount (show game.lines)
   in
@@ -367,39 +373,46 @@ html d rule canReplay =
   h3 text = "<h3>" <> text <> "</h3>"
   row a b = rowWith "" a b
   rowWith button a b = statRow false a b button
+  -- ▶ のボタン（リプレイがある行だけ）
   replayButton name = case toMaybe name of
     Just n -> "<button type=\"button\" class=\"replayBtn\" data-replay=\"" <> n <> "\" aria-label=\"" <> Tx.stats.replayLabel <> "\""
       <> (if canReplay then "" else " disabled") <> ">" <> Tx.stats.replayMark <> "</button>"
     Nothing -> ""
   small s = "<small>" <> s <> "</small>"
+  -- 一人用の1モードぶんの行（目標ごとに1行。目標の無いモードは 0 として1行）
   soloRows m = foldMap (soloRow m.id) (if A.null m.targets then [ 0 ] else m.targets)
   soloRow mode target =
     let
       rec = soloBest d mode target rule
       v = case rec of
+        -- ベストがある：値と、遊んだ回数などを小さく添える
         Just r | Just b <- toMaybe r.best ->
           ( if mode == "sprint" then fmtTime b 2 <> small (Tx.stats.clearsOf r.done r.plays)
             else Tx.common.points (numN b) <> small (Tx.stats.playsOf r.plays)
           ) <> case toMaybe r.lines of
             Just l | mode == "endless" && l /= 0 -> small (Tx.stats.mostLines (num l))
             _ -> ""
+        -- 遊んだが、ベストはまだ無い（ライン消しを最後までできていないときなど）
         Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)
         _ -> Tx.common.dash
     in
       rowWith (maybe "" (\r -> replayButton r.replay) rec) (modeLabel mode target) v
   vsRows = A.mapMaybe vsRow (A.range 2 maxPlayers)
+  -- n 人対戦の1行と、順位ごとの回数（遊んだことのある人数だけ）
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
       rate = if v.games > 0 then round (toNumber v.win / toNumber v.games * 100.0) else 0
       ranks = S.joinWith Tx.common.dot (A.mapWithIndex (\k c -> Tx.common.rank (k + 1) <> " " <> show c) (A.take n v.ranks))
     in
       row (Tx.common.people n) (Tx.stats.vsRecord v.win v.games <> small (Tx.stats.winRate rate)) <> "<p class=\"hint sr\">" <> ranks <> "</p>"
+  -- 人数ごとに分けて記録する前の勝敗
   legacyRow = if d.legacy.games /= 0 then [ row Tx.stats.beforeByCount (Tx.stats.vsRecord d.legacy.win d.legacy.games) ] else []
   vsPart =
     let
       parts = vsRows <> legacyRow
     in
       if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
+  -- 「最近の結果」「CPUのゲーム」の一覧
   recentList items =
     if A.null items then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
     else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span>" <> replayButton r.replay <> "</li>") items <> "</ol>"

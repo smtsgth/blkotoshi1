@@ -129,6 +129,7 @@ init = do
   unless ok do
     ok2 <- N.replace initial
     unless ok2 (N.fresh >>= void <<< N.replace)
+  -- ここから下は、設定と数字（保存していない・範囲の外なら初めの値）
   on <- D.storeGet "learn" <#> \v -> fromMaybe false (v >>= D.asBool)
   Ref.write on N.learnOn
   total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
@@ -161,12 +162,16 @@ mergeSlots = do
   new <- readSlots
   s <- Ref.read st
   let
+    -- 保存した時刻 t の枠を探す（find）、あるか（has）
     find t = A.find (\x -> x.t == t)
     has t = A.any (\x -> x.t == t)
+    -- 枠を1つ消す。選んでいる番号もずれるので dropSlot を通す
     drop x sl = maybe x (flip dropSlot x) (A.findIndex (\y -> y.t == sl.t) x.slots)
+    -- ①別のタブで消えた枠を消す ②残った枠の名前や重みを新しくする ③増えた枠を足す
     kept = if s.running then s else A.foldl drop s (A.filter (\x -> not (has x.t new)) s.slots)
     same = if s.running then kept else kept { slots = map (\x -> fromMaybe x (find x.t new)) kept.slots }
     merged = A.foldl (flip addSlot) same (A.reverse (A.filter (\x -> not (has x.t s.slots)) new))
+  -- 変わったときだけ書き換える（打っている途中の画面を、むだに作り直さない）
   when (map key merged.slots /= map key s.slots) do
     Ref.write merged st
     render
@@ -243,6 +248,8 @@ render = do
   curW <- N.current
   box <- toMaybe <$> D.byIdN "learnBody"
   for_ box \e -> do
+    -- 上から：様子と腕前、始める／止める、人数・並列の数、学習する重みと保存先、画面の点灯、遊びながら学習、
+    -- 重みの保存枠とファイル（slotsHtml）、腕前を測る・乱数から作り直す
     D.setHtml e $
       "<p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
         <> "<p class=\"record sub\" id=\"learnBench\">" <> benchText s <> "</p>"
@@ -345,8 +352,10 @@ slotsHtml cur s =
     <> "</div>"
     <> (if A.null s.slots then "<p class=\"hint\">" <> Tx.learn.noSlots <> "</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
+  -- 「今の重みを保存」の保存先のボタン（学習中は新しい枠だけ選べる）
   saveChip i label =
     learnBtn ("saveto:" <> show i) (attr "class" "chip" <> pressed (s.saveTo == i) <> disabledIf (s.running && i >= 0)) (esc label)
+  -- 保存枠1つの行：名前・書き出し・消す（2回押しで消える。学習の書き込み先は消せない）
   row i sl =
     "<li><span class=\"sn\">" <> esc sl.name <> "</span>"
       <> learnBtn ("export:" <> show i) (attr "class" "chip") Tx.learn.writeSlot
@@ -397,6 +406,7 @@ putSlot p = do
   now <- D.dateNow
   let entry = { name: p.name, t: now, w: p.w }
   case overwriting s of
+    -- 選んだ枠に上書き
     Just old -> do
       let slots = fromMaybe s.slots (A.updateAt s.saveTo (if p.keepName then entry { name = old.name } else entry) s.slots)
       change (_ { slots = slots, delAsk = Nothing, msg = Tx.learn.overwritten })
@@ -404,6 +414,7 @@ putSlot p = do
       | isFull s -> cannot p.at (Tx.learn.full slotMax) *> pure false
       | otherwise -> change (addSlot entry >>> (_ { saveTo = saveToNew, msg = p.done }))
   where
+  -- f で変えた状態を保存してみて、できたときだけ画面の状態にも反映する
   change f = do
     s <- f <$> Ref.read st
     ok <- saveSlots s.slots
@@ -501,6 +512,7 @@ gather :: Int -> Msg -> Effect Unit
 gather i m = do
   s0 <- Ref.read st
   let
+    -- 届いた知らせを、ワーカーの番号の所に入れる（ワーカーの数が変わっていたら、入れ物を作り直す）
     n = A.length s0.workers
     padded = if A.length s0.reports == n then s0.reports else A.replicate n Nothing
     reports = fromMaybe padded (A.updateAt i (Just m) padded)
@@ -508,6 +520,7 @@ gather i m = do
     let ms = A.catMaybes reports
         avg = averageW ms
         games = sum (map _.games ms)
+    -- 平均した重みを今の重みにして、全部のワーカーに配り直す
     putWeights avg
     for_ s0.workers \w -> D.postMsg w { cmd: "setw", w: avg }
     now <- D.perfNow
@@ -572,6 +585,7 @@ action a ts = do
     "b64:copy" -> copyWeights
     "b64:import" -> unless s.running pasteWeights
     "import" -> unless s.running importFile
+    -- 学習中は、使っている重みや学習の条件が変わる操作を受け付けない（unless s.running）
     _ | Just i <- idxOf "slot-load:" a -> unless s.running (for_ (A.index s.slots i) loadSlot)
     _ | Just i <- idxOf "slot-del:" a -> deleteSlot s i
     _ | Just i <- idxOf "saveto:" a -> unless s.running do
@@ -603,7 +617,9 @@ action a ts = do
     _ -> pure unit
   render
   where
+  -- 「種類:番号」の番号を読む
   idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
+  -- 学習の人数を変えて保存する
   setPlayers n = do
     Ref.modify_ (_ { players = n }) st
     D.storeSet "learnplayers" n

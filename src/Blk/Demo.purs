@@ -157,7 +157,9 @@ bindDemo app = do
   looping <- Ref.new false
   last <- Ref.new 0.0
   let
+    -- 項目 i の始めへ飛ぶ
     go i = Ref.write (showAt i) st *> caption st
+    -- 毎フレーム。折り畳みを閉じた・別の画面にした（幅が 0）なら、くり返しをやめる（また見えたら wake が始める）
     frame now = do
       w <- D.clientWidth stage
       if w <= 0.0 then Ref.write false looping
@@ -165,6 +167,7 @@ bindDemo app = do
         t0 <- Ref.read last
         Ref.write now last
         seen <- onScreen stage
+        -- 見えている間だけ進めて描く（スクロールで外れている間は、待つだけ）
         when seen do
           th <- Ref.read app.theme
           sk <- skinNow app
@@ -181,9 +184,11 @@ bindDemo app = do
             R.drawBoard b.ctx (notNull (nowGame b.side s)) demoRule.cols demoRule.rows pl.cell th sk (putting b.side s) (notNull b.p.fx) b.p.layer
           drawTop pl th s
         D.raf frame
+    -- 速さのボタン（選んでいるものに印を付ける）
     showSpeed = do
       k <- Ref.read speed
       el "demoSpeed" >>= flip D.setHtml (A.foldMap (\x -> segBtn "speed" (jsNum x) (x == k) (Tx.demo.speed (jsNum x))) speeds.list)
+    -- くり返しを始める（もう動いていれば何もしない）。実演の大きさが変わったとき＝折り畳みを開いたときにも呼ばれる
     wake = do
       on <- Ref.read looping
       unless on (Ref.write true looping *> D.raf frame)
@@ -230,16 +235,19 @@ planFor stage top you foe look0 w ref = do
     _ -> do
       let
         cols = toNumber demoRule.cols
+        -- 2つの盤面が、幅にも高さにも入る大きさのマスにする
         byWidth = (w - place.edge * 2.0) / (cols * 2.0 + place.gap)
         byHeight = (vh * place.tall - place.head - place.edge) / toNumber demoRule.rows
         cell = max 1.0 (min place.maxCell (toNumber (floor (min byWidth byHeight))))
         bw = cols * cell
         bh = toNumber demoRule.rows * cell
         left = toNumber (floor ((w - bw * 2.0 - place.gap * cell) / 2.0))
+        -- それぞれの盤面の左端
         x = case _ of
           You -> left
           Foe -> left + bw + toNumber (floor (place.gap * cell))
         h = place.head + bh + place.edge
+      -- キャンバスを置き直す（大きさを変えると絵が消えるので、作り置きも捨てる）
       ctxs <- for [ { p: you, side: You }, { p: foe, side: Foe } ] \b -> do
         D.setStyle b.p.cv "left" (px (x b.side))
         D.setStyle b.p.cv "top" (px place.head)
@@ -259,11 +267,13 @@ advance panes dt st = do
   s <- Ref.modify (\x -> x { t = x.t + dt }) st
   let
     fxOf side = if side == You then panes.you.fx else panes.foe.fx
+    -- 台本の次へ進む。more：次の前に差し込むもの、sim：進んだあとの盤面
     next more sim = Ref.write (s { cues = more <> A.drop 1 s.cues, t = 0.0, sim = sim }) st
   case A.head s.cues of
     Nothing ->
       if s.item + 1 < A.length items then Ref.write (s { item = s.item + 1, cues = cuesOf (s.item + 1), t = 0.0 }) st
       else Ref.write (s { playing = false, ended = true }) st
+    -- 置く：固定するときになったら、本物の Engine で落とし、演出を出す。送る段があれば、飛ばす場面（Shot）を差し込む
     Just (Put side rot x) -> do
       let r = putAt rot x s.t (gameOf side s.sim)
       when r.done do
@@ -273,11 +283,13 @@ advance panes dt st = do
           Garbage n -> F.onGarbage (fxOf side) n
           _ -> pure unit
         next (map (Shot side) (A.mapMaybe attackOf landed.events) <> [ Wait pace.after ]) (onSide side (const landed.game) s.sim)
+    -- 飛ばす：届いたら、受け取る側の予告に足す
     Just (Shot side n) -> when (s.t >= pace.shot) do
       F.hit (fxOf (other side)) n
       next [] (onSide (other side) (receive n) s.sim)
     Just (Look _ ms) -> when (s.t >= ms) (next [] s.sim)
     Just (Wait ms) -> when (s.t >= ms) (next [] s.sim)
+    -- 時間のかからないもの
     Just (Ready side) -> next [] (onSide side ready s.sim)
     Just (Rush n) -> next [] (rushAll n s.sim)
 
@@ -303,12 +315,14 @@ drawTop pl th s = do
   D.font c (D.roundedFont place.name)
   D.textAlign c "center"
   D.textBaseline c "middle"
+  -- 盤面の上の名前
   for_ [ You, Foe ] \side -> do
     let combo = (gameOf side s.sim).combo
     D.fillStyle c (if putting side s then th.acc else th.ink)
     D.fillText c
       ((if side == You then Tx.board.you else Tx.demo.foe) <> (if combo >= E.comboFrom then Tx.common.space <> Tx.common.chain combo else ""))
       (pl.x side + toNumber demoRule.cols * pl.cell / 2.0) (place.head / 2.0)
+  -- いまの場面に合わせて重ねる（吹き出しは、枠の上に来るように全部の枠のあとで）
   case A.head s.cues of
     Just (Look marks _) -> do
       for_ marks \m -> drawFrame pl th s m
@@ -333,10 +347,13 @@ drawFrame pl th s m = do
   let
     c = pl.top
     r = spotRect pl s m.spot
+    -- 外へ広げる量
     g = case m.spot of
       Bar _ -> markLook.barGrow
       Cells _ _ _ _ _ -> markLook.grow
+    -- 点滅の濃さ（0〜1 をゆっくり行き来する）
     wave = (1.0 + cos (s.beat / markLook.beat * 2.0 * pi)) / 2.0
+    -- 縁（太い線）を先に引き、その上に強調色の枠を重ねる
     path = D.beginPath c *> D.roundRect c (r.x - g) (r.y - g) (r.w + g * 2.0) (r.h + g * 2.0) markLook.round
   path
   D.strokeStyle c th.panel
@@ -360,17 +377,22 @@ drawBubble pl th s m = do
   D.font c (D.roundedFont markLook.font)
   widths <- for rows (D.measure c)
   let
+    -- 吹き出しの大きさ
     w = fromMaybe 0.0 (maximum widths) + markLook.padX * 2.0
     h = toNumber (A.length rows) * markLook.row + markLook.padY * 2.0
+    -- cx：枠の真ん中、x：はみ出さないように寄せた吹き出しの左端
     cx = r.x + r.w / 2.0
     x = max 1.0 (min (pl.w - w - 1.0) (cx - w / 2.0))
+    -- 枠の上・下に出すときの、吹き出しの上端
     above = r.y - markLook.tail - h
     below = r.y + r.h + markLook.tail
     up = above >= 0.0
     inside = not up && below + h > pl.h
     y = if up then above else if inside then r.y + markLook.tail * 2.0 else below
+    -- 三角の先（枠の端）と、根もと（吹き出しに 1px 重ねて、すき間を出さない）
     tip = if up then r.y - markLook.grow else r.y + r.h + markLook.grow
     root = if up then y + h - 1.0 else y + 1.0
+    -- 三角の根もとの真ん中（吹き出しの角の丸みにかからないように）
     tx = max (x + markLook.corner * 2.0) (min (x + w - markLook.corner * 2.0) cx)
   D.fillStyle c th.ink
   D.beginPath c
@@ -393,14 +415,18 @@ drawShot pl th side n k = do
   let
     c = pl.top
     bottom = place.head + (toNumber demoRule.rows - 1.0) * pl.cell
+    -- 出る所（送った側の盤面の真ん中）と、着く所（受け取る側の左端の帯）
     from = pl.x side + toNumber demoRule.cols * pl.cell / 2.0
     to = pl.x (other side) + pl.cell * 0.5
+    -- 動き始めと終わりをゆっくりにする
     ease u = u * u * (3.0 - 2.0 * u)
+    -- 進み具合 u のときの位置
     at u =
       let
         e = ease (max 0.0 u)
       in
         { x: from + (to - from) * e, y: bottom - shotBall.arc * pl.cell * 4.0 * e * (1.0 - e) }
+    -- 玉1つ（a：濃さ、scale：大きさの倍率）
     ball u a scale = do
       let p = at u
       D.alpha c a
@@ -408,6 +434,7 @@ drawShot pl th side n k = do
       D.circle c p.x p.y (shotBall.size * pl.cell * scale)
       D.fill c
   D.fillStyle c th.acc
+  -- 尾：少し前の位置に、うしろほど小さく薄い玉を置く
   for_ (A.reverse (upTo 1 shotBall.tail)) \i -> do
     let f = 1.0 - toNumber i / toNumber (shotBall.tail + 1)
     ball (k - toNumber i * shotBall.gap) (0.5 * f) (0.4 + 0.6 * f)

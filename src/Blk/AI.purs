@@ -187,11 +187,13 @@ uniqBoards ps = (foldl step { seen: Set.empty, out: [] } ps).out
 -- | nextK・hold：そのあとの次のブロックと HOLD のブロック（ネットの入力）
 choose :: Env -> AICfg -> String -> String -> Best -> Effect (Maybe Plan)
 choose env c nextK hold r = do
+  -- 置き方ごとの点数を順に見て、ぶれを足した点数がいちばん高いものを残す
   picked <- foldM
     (\best (Tuple i s) -> do
         u <- random
         let s' = s + (u - 0.5) * c.noise
         pure case best of
+          -- 同じ点なら、先に見たほうを残す
           Just bst | bst.s >= s' -> best
           _ -> map (\p -> planOf p s') (A.index r.roots i)
     )
@@ -201,6 +203,7 @@ choose env c nextK hold r = do
   where
   planOf p s =
     let
+      -- この置き方で送れる段数（連続のぶんは数えない。相殺で減らせる、待っているおじゃまの段数にも使う）
       atk = fromMaybe 0 (A.index attackTable (min p.cleared pentaLines))
     in
       { r: p.r, x: p.x, s

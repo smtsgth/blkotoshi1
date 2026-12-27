@@ -27,6 +27,8 @@ type Json = Foreign
 -- | 画面上の四角（左・上・幅・高さ）
 type Rect = { left :: Number, top :: Number, width :: Number, height :: Number }
 
+-- | 要素を探す（byId：id、queryAll・queryIn：CSS の書き方で、closest：自分か外側、matches：当てはまるか、parent：すぐ外側）と、
+-- | 中身の文字・HTML の読み書き
 foreign import byId :: String -> Effect Element
 foreign import body :: Effect Element
 foreign import queryAll :: String -> Effect (Array Element)
@@ -82,6 +84,8 @@ foreign import target :: Event -> Element
 foreign import clientX :: Event -> Number
 foreign import clientY :: Event -> Number
 foreign import key :: Event -> String
+-- | この指（マウス）の動きを、el の外に出ても el で受け取る（離すまで）
+foreign import capturePointer :: Element -> Event -> Effect Unit
 -- | 押したキーの、キーボードの上の場所（Shift などで key の文字が変わっても同じ）
 foreign import code :: Event -> String
 -- | click が何回目の連打か（指やマウスでなく、キーで押したときは 0）
@@ -193,6 +197,7 @@ foreign import fmtDate :: Number -> String
 
 -- ===== キャンバスに描く命令 =====
 
+-- | 描く道具（Ctx。2D コンテキスト）、キャンバス、絵、グラデーション
 foreign import data Ctx :: Type
 foreign import data Canvas :: Type
 foreign import data Image :: Type

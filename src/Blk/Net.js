@@ -94,6 +94,7 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
   // いちばん上の埋まっている行（それより上は空）
   let top = 0;
   while (top < rows && b[top] === 0) top++;
+  // 列ごとの高さ h と、その合計・最大・最小
   const h = new Array(cols);
   let total = 0, maxH = 0, minH = rows;
   for (let x = 0; x < cols; x++) {
@@ -104,8 +105,10 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
     if (v > maxH) maxH = v;
     if (v < minH) minH = v;
   }
+  // でこぼこ：隣の列との高さの差の合計
   let bump = 0;
   for (let x = 1; x < cols; x++) bump += Math.abs(h[x] - h[x - 1]);
+  // 井戸：両隣（壁の外は、いちばん高いものとして数える）の低いほうより、どれだけ低いか
   let well = 0, wx = -1, pit1 = 0, pit2 = 0, pit3 = 0;
   for (let x = 0; x < cols; x++) {
     const l = x > 0 ? h[x - 1] : rows, r = x < cols - 1 ? h[x + 1] : rows;
@@ -120,7 +123,9 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
   let covered = 0, holes = 0, holeRows = 0, rowTrans = 0, colTrans = 0, cells = 0, almost = 0;
   for (let y = top; y < rows; y++) {
     const row = b[y];
+    // 上の行のどこかで埋まっていて、この行では空いている列が穴
     const hc = pop((full ^ row) & covered);
+    // 左右に壁のビットを足して、1つずらしたものと比べると、切り替わる所だけ 1 になる
     const ext = (row << 1) | 1 | (1 << (cols + 1));
     rowTrans += pop((ext ^ (ext >> 1)) & wall);
     colTrans += pop(row ^ (y === top ? 0 : b[y - 1]));
@@ -173,6 +178,7 @@ export const dtypeSize = dtype => ({ F64: 8, F32: 4, F16: 2, BF16: 2 })[dtype] ?
 // float16 の2バイト（整数として読んだもの）を、数にする
 const half = h => {
   const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+  // 指数が 0：とても小さい数、31：無限か NaN、ほか：ふつうの数
   if (e === 0) return s * f * 2 ** -24;
   if (e === 31) return f ? NaN : s * Infinity;
   return s * (1 + f / 1024) * 2 ** (e - 15);
@@ -187,6 +193,7 @@ export const readTensor = bytes => base => dtype => start => end => {
     out.push(dtype === 'F64' ? dv.getFloat64(p, true)
       : dtype === 'F32' ? dv.getFloat32(p, true)
       : dtype === 'F16' ? half(dv.getUint16(p, true))
+      // bfloat16 は float32 の上半分なので、下半分に 0 を足して読む
       : new Float32Array(new Uint32Array([dv.getUint16(p, true) << 16]).buffer)[0]);
   }
   return out;

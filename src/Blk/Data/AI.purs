@@ -65,45 +65,59 @@ type ToggleSpec = { key :: String, label :: String, hint :: String, group :: Str
 prefGroup :: String
 prefGroup = "置き方の好み"
 
+-- | 操作の速さ
 stepSpec :: SliderSpec
 stepSpec = { key: "step", label: "操作の速さ", min: 0.0, max: 400.0, step: 5.0, unit: "ms", hint: "移動・回転1回ごとの間隔。0にすると考えた瞬間に置く。落下が速くて間に合わないときは急ぐ", group: "" }
 
+-- | 考える時間
 thinkSpec :: SliderSpec
 thinkSpec = { key: "think", label: "考える時間", min: 0.0, max: 1500.0, step: 10.0, unit: "ms", hint: "ブロックが出てから動き始めるまで", group: "" }
 
+-- | ミスのしやすさ（置き方の点数に足す、ぶれの大きさ）
 noiseSpec :: SliderSpec
 noiseSpec = { key: "noise", label: "ミスのしやすさ", min: 0.0, max: 3.0, step: 0.05, unit: "", hint: "大きいほど最善ではない場所に置きやすい", group: "" }
 
+-- | 先読みの手数
 depthSpec :: SliderSpec
 depthSpec = { key: "depth", label: "先読み", min: 0.0, max: 32.0, step: 1.0, unit: "手", hint: "この先に来るブロックを何個まで考えるか。0は今のブロックだけ", group: "" }
 
+-- | 先読みで、1手ごとに残す候補の数
 widthSpec :: SliderSpec
 widthSpec = { key: "width", label: "先読みの幅", min: 1.0, max: 32.0, step: 1.0, unit: "", hint: "1手ごとに残す候補の数。大きいほど強いが計算が重くなる。先読みを深くするときは幅も大きくしないと、かえって弱くなることがある", group: "" }
 
+-- | HOLD を使うか
 useHoldSpec :: ToggleSpec
 useHoldSpec = { key: "useHold", label: "HOLDを使う", hint: "HOLDしたほうが良い形になるときはHOLDする（HOLDありのルールのとき）", group: "" }
 
+-- | 向きと列がそろったら一気に落とすか
 dropSpec :: ToggleSpec
 dropSpec = { key: "drop", label: "最後は一気に落とす", hint: "オフだと1段ずつ下ろす", group: "" }
 
+-- | 評価に、下の式でなくニューラルネットを使うか
 useNetSpec :: ToggleSpec
 useNetSpec = { key: "useNet", label: "ニューラルネットで評価", hint: "盤面の良さをニューラルネット（学習した重み）で決める。オンのとき、下の「置き方の好み」は使わない。学習はメニューの「ニューラルネットCPUの学習」で", group: "" }
 
+-- | 評価の式の重み：盤面の高さ
 wHeightSpec :: SliderSpec
 wHeightSpec = { key: "wHeight", label: "高く積むのを嫌う", min: 0.0, max: 1.5, step: 0.01, unit: "", hint: "盤面全体の高さへの減点", group: prefGroup }
 
+-- | 評価の式の重み：消した行数
 wLinesSpec :: SliderSpec
 wLinesSpec = { key: "wLines", label: "ライン消しを狙う", min: 0.0, max: 1.5, step: 0.01, unit: "", hint: "消したライン数への加点", group: prefGroup }
 
+-- | 評価の式の重み：4行消し
 wTetrisSpec :: SliderSpec
 wTetrisSpec = { key: "wTetris", label: "4行消しを狙う", min: 0.0, max: 15.0, step: 0.5, unit: "", hint: "4行まとめて消すと加点。大きいほど1列あけて積み、4行消しを狙う", group: prefGroup }
 
+-- | 評価の式の重み：5行消し
 wPentaSpec :: SliderSpec
 wPentaSpec = { key: "wPenta", label: "5行消しを狙う", min: 0.0, max: 15.0, step: 0.5, unit: "", hint: "5行まとめて消すと加点（5マスの棒で消せる）。5マスが出るルールのときに効く", group: prefGroup }
 
+-- | 評価の式の重み：穴
 wHolesSpec :: SliderSpec
 wHolesSpec = { key: "wHoles", label: "穴を嫌う", min: 0.0, max: 1.5, step: 0.01, unit: "", hint: "ブロックの下にできるすき間への減点", group: prefGroup }
 
+-- | 評価の式の重み：でこぼこ
 wBumpSpec :: SliderSpec
 wBumpSpec = { key: "wBump", label: "でこぼこを嫌う", min: 0.0, max: 1.5, step: 0.01, unit: "", hint: "隣の列との高さの差への減点", group: prefGroup }
 

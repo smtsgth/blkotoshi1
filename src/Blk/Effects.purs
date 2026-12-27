@@ -141,14 +141,18 @@ onLock :: Fx -> LockInfo -> Effect Unit
 onLock fx info = do
   o <- Ref.read fx.opts
   when o.flash $ push fx (item lifeMs.land (Land info.cells))
+  -- 一気に落としたときは、盤面を少し揺らす
   when info.hard $ kick fx shakeKicks.hard
   when (info.cleared > 0) do
     let
+      -- 消した行数に合わせた演出の強さ（tiers の表）
       tier = fromMaybe single (A.index tiers (min info.cleared (A.length tiers) - 1))
       width = toNumber (fromMaybe 0 (A.length <$> A.head info.colors)) -- 盤面の幅（消えた行の中身の長さ）
+      -- 消えた行の、いちばん上と下（マス）
       top = toNumber (fromMaybe 0 (minimum info.rows))
       bottom = toNumber (fromMaybe 0 (maximum info.rows) + 1)
       mid = (top + bottom) / 2.0
+    -- 出ている演出が多すぎるときは、粒を足さない
     n <- A.length <<< _.items <$> Ref.read fx.st
     when o.flash do
       push fx (item tier.life (RowFlash info.rows tier))
@@ -156,6 +160,7 @@ onLock fx info = do
       when tier.ring $ push fx (item lifeMs.ring (Ring (Just mid) (info.cleared >= tetrisLines)))
       when (tier.glow > 0.0) $ push fx (item tier.glow Glow)
     when (o.particles && n < maxItems) do
+      -- かけら：消えたマスごとに、そのブロックの色で飛び散る（4行以上なら、いろいろな色）。a・b・c は乱数で、向きと寿命をばらす
       let rainbow = info.cleared >= tetrisLines
       forWithIndex_ info.rows \ri y ->
         forWithIndex_ (fromMaybe [] (A.index info.colors ri)) \x kind ->
@@ -165,6 +170,7 @@ onLock fx info = do
             b <- random
             c <- random
             push fx (item (debrisMs.dot + c * debrisMs.dotVar * tier.speed) (Dot { kind: t, x: toNumber x + 0.5, y: toNumber y + 0.5, vx: (a - 0.5) * dotMove.vx * tier.speed, vy: (-b * dotMove.vy - dotMove.lift) * tier.speed }))
+      -- きらめき：消えた行のあたりから、ゆっくりのぼる
       for_ (upTo 1 tier.stars) \_ -> do
         a <- random
         b <- random
@@ -172,6 +178,7 @@ onLock fx info = do
         d <- random
         e <- random
         push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
+      -- 紙ふぶき：盤面の上から舞い落ちる
       for_ (upTo 1 tier.confetti) \_ -> do
         t <- pick "I" tetro
         a <- random
@@ -214,9 +221,11 @@ say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
   Ref.modify_
     ( \s ->
         let
+          -- 前からある文字を、新しい文字のぶん上へずらす
           lifted = map (\it -> case it.k of
             Text tx -> it { k = Text tx { lift = tx.lift + textStack.gap * size } }
             _ -> it) s.items
+          -- いちばん古い文字の場所と、出ている文字の数
           texts = A.findIndex isText lifted
           count = A.length (A.filter isText lifted)
           trimmed = if count >= textStack.max then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
@@ -239,13 +248,16 @@ update :: Fx -> Number -> Effect Unit
 update fx dt = Ref.modify_ step fx.st
   where
   sec = dt / 1000.0
+  -- 揺れの残り時間を減らし、寿命の過ぎた演出を捨てる
   step s = s { shakeT = max 0.0 (s.shakeT - dt), items = A.filter (\it -> it.t < it.life) (map move s.items) }
   move it0 =
     let
       it = it0 { t = it0.t + dt }
     in
       case it.k of
+        -- かけら：重力で落ちる
         Dot d -> let vy = d.vy + gravity * sec in it { k = Dot d { vy = vy, x = d.x + d.vx * sec, y = d.y + vy * sec } }
+        -- きらめき：同じ速さでのぼる
         Star d -> it { k = Star d { y = d.y + d.vy * sec } }
         Conf d ->
           -- ゆっくり舞い落ちる
@@ -280,7 +292,9 @@ draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
   for_ s.items \it -> drawItem it (it.t / it.life)
   where
+  -- 描く関数に渡す、盤面のようす
   board = { c, cell, theme, cols: toNumber colsI, rows: toNumber rowsI }
+  -- 種類ごとの描き方に分ける。p：始まってから終わるまでの進み具合（0〜1）
   drawItem it p = case it.k of
     RowFlash ys tier -> drawRowFlash board ys tier p
     Sweep top bottom -> drawSweep board top bottom p
@@ -349,12 +363,14 @@ drawGlow { c, cell, theme, cols, rows } p = do
 drawStar :: Board -> { x :: Number, y :: Number, vy :: Number, size :: Number } -> Number -> Effect Unit
 drawStar { c, cell } d p = do
   let
+    -- 大きさは、出てから消えるまでに、ふくらんでしぼむ
     sz = d.size * cell * sin (pi * p)
     cx = d.x * cell
     cy = d.y * cell
   D.fillStyle c starLook.color
   D.alpha c starLook.alpha
   D.beginPath c
+  -- 上→右→下→左と、中心へ引っ張った曲線でつなぐと、4つ角の星になる
   D.moveTo c cx (cy - sz)
   D.quadTo c cx cy (cx + sz) cy
   D.quadTo c cx cy cx (cy + sz)
@@ -436,11 +452,13 @@ clearTextCache = Ref.write O.empty textSprites
 textSprite :: String -> Number -> String -> Effect TextSprite
 textSprite text px color = do
   d <- D.pixelRatio
+  -- 同じ文字・大きさ・色・画素の倍率なら、同じ絵を使える
   let key = text <> "|" <> show px <> "|" <> color <> "|" <> show d
   cache <- Ref.read textSprites
   case O.lookup key cache of
     Just s -> pure s
     Nothing -> do
+      -- 文字の幅を測るためのキャンバス（1つを使い回す）
       m <- Ref.read measurer >>= case _ of
         Just ctx -> pure ctx
         Nothing -> do
@@ -450,6 +468,7 @@ textSprite text px color = do
       D.font m (D.roundedFont px)
       tw <- D.measure m text
       let
+        -- 縁の太さと、縁まで入る絵の大きさ
         lw = px * textOutline.width
         w = toNumber (ceil (tw + lw + textOutline.pad))
         h = toNumber (ceil (px * textOutline.line + lw))
@@ -458,6 +477,7 @@ textSprite text px color = do
       D.font c (D.roundedFont px)
       D.textAlign c "center"
       D.textBaseline c "middle"
+      -- 縁を先に描いて、その上に文字を塗る
       D.lineJoin c "round"
       D.lineWidth c lw
       D.strokeStyle c textOutline.color
@@ -465,6 +485,7 @@ textSprite text px color = do
       D.fillStyle c color
       D.fillText c text (w / 2.0) (h / 2.0)
       let s = { img: sp.img, w, h }
+      -- たまりすぎたら、全部捨ててためなおす
       Ref.write (O.insert key s (if O.size cache > textCacheMax then O.empty else cache)) textSprites
       pure s
 
@@ -532,10 +553,12 @@ sendShot fx style from to n onHit = do
   if style == "none" || style == "text" || A.length shots >= maxShots then when (style /= "none") onHit
   else do
     let
+      -- 送った盤面と、受け取る盤面の中の位置
       a = { x: from.left + from.width / 2.0, y: from.top + from.height * launchAt }
       b = { x: to.left + to.width / 2.0, y: to.top + to.height * launchAt }
       -- 弧を描いて飛ぶよう、途中の点を横にずらす
       mid = { x: (a.x + b.x) / 2.0 + (b.y - a.y) * arc.bend, y: (a.y + b.y) / 2.0 - abs (b.x - a.x) * arc.bend - arc.lift }
+      -- 「玉」だけは段数に合わせて何個か続けて飛ばす（少しずつ遅れて出る。届いた知らせは最後の1個だけ）
       count = if style == "orb" then min n orbs.max else 1
     new <- for (A.range 0 (count - 1)) \k -> do
       ps <- newParts fx.layer style (shotSize n)
@@ -576,6 +599,7 @@ showShot s
       -- まっすぐな光線：一瞬で伸び、太さが増してから消える
       let
         size = shotSize s.n
+        -- 光の先が相手に届くまでの伸び具合と、そのあとの薄れ具合
         grow = min 1.0 (s.t / beamMs.reach)
         fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - beamMs.reach) / (s.life - beamMs.reach))
         x = s.a.x + (s.b.x - s.a.x) * grow
@@ -587,6 +611,7 @@ showShot s
   | s.t > s.life = do
       -- 届いたあと：小さくはじける輪
       let
+        -- はじける輪の進み具合（0〜1）。広がりながら、細く薄くなる
         q = (s.t - s.life) / burstMs
         bw = burstRing.width * (1.0 - q) + burstRing.minWidth
         r = shotSize s.n * (1.0 + q * burstRing.grow) + bw / 2.0
@@ -601,6 +626,7 @@ showShot s
   | otherwise = do
       let
         size = shotSize s.n
+        -- いまの位置（中間の点に引っ張られた曲線の上。終わりに近いほどゆっくり）
         pt = bezier s.a s.mid s.b (easeOut (min 1.0 (s.t / s.life)))
         trail = if s.style == "comet" then A.takeEnd trailLook.len (A.snoc s.trail pt) else []
         len = toNumber (A.length trail)
@@ -611,6 +637,7 @@ showShot s
           D.setStyle e "transform" (cssTranslate (q.x - size) (q.y - size) <> " scale(" <> show k <> ")")
           D.setStyle e "opacity" (show (k * trailLook.alpha))
         Nothing -> hidePart e
+      -- 玉の本体
       for_ s.parts.head \e -> do
         D.setStyle e "transform" (cssTranslate (pt.x - size * headScale) (pt.y - size * headScale))
         D.setStyle e "opacity" "1"

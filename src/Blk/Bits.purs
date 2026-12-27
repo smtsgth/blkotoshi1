@@ -159,6 +159,7 @@ reach env b turns p r x =
   fits i px py = case A.index turns i of
     Just f -> px >= f.minX && px <= f.maxX && not (runFn5 hits env b f px py)
     Nothing -> false
+  -- あと k 回、時計回りに回す（i：いまの向き）。kicks を順に試し、最初に入った所へずらす
   turn i px py k
     | k == 0 = slide i px py
     | otherwise =
@@ -168,6 +169,7 @@ reach env b turns p r x =
           case A.find (\d -> fits j (px + d.kx) (py + d.ky)) kicks of
             Just d -> turn j (px + d.kx) (py + d.ky) (k - 1)
             Nothing -> Nothing
+  -- x に着くまで、1マスずつ横へ。途中でぶつかれば届かない
   slide i px py
     | px == x = Just py
     | otherwise =

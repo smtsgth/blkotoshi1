@@ -102,12 +102,14 @@ renderRules app = do
     segBtn "target" (show t) (t == targetOf s s.mode) (show t <> mm.unit))
   el "modeHint" >>= flip D.setText mm.hint
 
+  -- 盤面の大きさ（遊んでいる盤面と違うときだけ「次のゲームから」と出す）
   el "colsIn" >>= flip D.setValue (show s.cols)
   el "rowsIn" >>= flip D.setValue (show s.rows)
   el "colsOut" >>= flip D.setText (show s.cols)
   el "rowsOut" >>= flip D.setText (show s.rows)
   el "sizeNote" >>= flip D.setHidden (not game || (s.cols == sz.cols && s.rows == sz.rows))
 
+  -- ブロックの種類と、5マスの割合・色（関係ある種類を選んでいるときだけ出す）
   el "pieceSeg" >>= flip D.setHtml (seg E.pieceSets \k ->
     segBtn "pieces" k.id (k.id == s.pieces) k.name)
   el "ratioBox" >>= flip D.setHidden (s.pieces /= "mix")
@@ -117,10 +119,12 @@ renderRules app = do
     segBtn "pcol" (attrBool v) (v == s.pentoColor) name)
   el "pcolField" >>= flip D.setHidden (s.pieces == "tetro")
 
+  -- NEXT・HOLD の数
   el "nextSeg" >>= flip D.setHtml (seg (upTo 0 maxNext) \n ->
     segBtn "next" (show n) (n == s.next) (show n))
   el "holdSeg" >>= flip D.setHtml (seg (upTo 0 maxHold) \n ->
     segBtn "hold" (show n) (n == s.hold) (if n > 0 then show n else Tx.common.none))
+  -- HOLD ありなら、下に HOLD のボタンも並べる
   hc <- holdCount app
   pads <- el "pads"
   D.toggleClass pads "withHold" (hc > 0)
@@ -427,6 +431,7 @@ renderAI app = do
   el "aiTitle" >>= flip D.setText (Tx.menu.aiTitle (Tx.common.player e))
   renderPresets app
   let
+    -- 項目を順に HTML にしてつなぐ。前と見出し（group）が違えば、その前に小見出しを入れる
     step acc p =
       let
         head = if p.group /= "" && p.group /= acc.group then "<h3>" <> p.group <> "</h3>" else ""
@@ -477,6 +482,7 @@ bindAI app = do
   D.on paramList "input" \e -> do
     let t = D.target e
     key <- fromMaybe "" <<< toMaybe <$> D.getData t "key"
+    -- 調整しているのは何番目の CPU か
     i <- Ref.read app.editing
     for_ (A.find (\p -> p.key == key) AC.params) \p -> do
       case p.kind of
@@ -486,6 +492,7 @@ bindAI app = do
           modifyAI app i (sl.set v)
           el ("out-" <> key) >>= flip D.setText (fmtParam sl.step sl.unit v)
       saveAIs app
+      -- プリセットと同じ値になったか、外れたか（カスタム）を出し直す
       renderPresets app
   onPick "presetSeg" "preset" \id -> do
     i <- Ref.read app.editing

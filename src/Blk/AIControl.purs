@@ -231,6 +231,7 @@ update ctl dt canThink = do
   c <- ctl.cfg
   s <- Ref.read ctl.st
   unless g.over do
+    -- go：今のブロックの置き方が決まっていて、操作を進めてよいか
     go <-
       if s.forId /= g.pieceId then
         if s.asked == g.pieceId then pure false -- ワーカーの返事待ち
@@ -241,19 +242,23 @@ update ctl dt canThink = do
           net <- if c.useNet then Just <$> N.current else pure Nothing
           w <- Ref.read ctl.worker
           case w of
+            -- ワーカーに聞く。返事は receive が受け取り、次からのフレームで操作を始める
             Just wk -> do
               Ref.modify_ (_ { asked = id }) ctl.st
               D.postAsk wk id (request net g c)
               pure false
             Nothing
+              -- ほかの AI が考えたフレーム。待ち始めた時刻を覚えて、次は優先してもらう
               | not canThink -> do
                   when (s.waitSince == 0.0) (Ref.modify_ (_ { waitSince = now }) ctl.st)
                   pure false
+              -- 画面側で、その場で考える
               | otherwise -> do
                   Ref.modify_ (_ { waitSince = 0.0 }) ctl.st
                   AI.decide (request net g c) >>= receive ctl id
                   g' <- ctl.h.game
                   s' <- Ref.read ctl.st
+                  -- HOLD をしたときなど、もう次のブロックに変わっていれば、また考え直す
                   if s'.forId /= g'.pieceId then pure false
                   -- dt は手が決まる前の時間なので数えない（すぐ下で足すぶんを、先に引いておく）
                   else Ref.modify_ (\x -> x { t = x.t - dt * x.pace }) ctl.st *> pure true
@@ -266,13 +271,16 @@ update ctl dt canThink = do
         unless (t < 0.0) (fast instantSteps)
       else slow c.step
   where
+  -- 今のブロックの置き方が、もう決まっているか
   planned = do
     g <- ctl.h.game
     s <- Ref.read ctl.st
     pure (s.forId == g.pieceId && not g.over)
+  -- step を、置き終えるまで（最大 n 回）続ける
   fast n = when (n > 0) do
     ok <- planned
     when ok (step ctl *> fast (n - 1))
+  -- たまった時間のぶんだけ、stepMs ごとに1つずつ操作する
   slow stepMs = do
     s <- Ref.read ctl.st
     ok <- planned
@@ -307,12 +315,15 @@ nextOp g plan
 rehearse :: Number -> Number -> Number -> Number -> Game -> { r :: Int, x :: Int } -> Maybe Int
 rehearse fallRate stepMs pace t0 g0 plan = act g0 t0 0
   where
+  -- g：写しの盤面、t：操作に使える持ち時間、n：時間を進めた回数
   act g t n = case nextOp g plan of
     Drop -> Just (E.ghostY g)
     op
+      -- 持ち時間があれば1つ操作する。回せない・動けないなら、この置き方はあきらめる
       | t >= stepMs -> case apply op g of
           Just g' -> act g' (t - stepMs) n
           Nothing -> Nothing
+      -- 足りなければ時間を進める。固定されて次のブロックになったら、間に合わなかったということ
       | otherwise ->
           let
             g' = (E.update (rehearseFrame * fallRate) g).game
@@ -343,6 +354,7 @@ step ctl = do
   c <- ctl.cfg
   let p = g.piece
   case s.plan of
+    -- 次の操作は、今の向き・列と置き方の差から決まる（nextOp）
     Just plan | s.steps <= maxSteps -> case nextOp g plan of
       Turn -> do
         ok <- ctl.h.rotate
@@ -351,8 +363,10 @@ step ctl = do
         ok <- ctl.h.move d
         unless ok (setPlan plan { x = p.x })
       Drop
+        -- 向きも列もそろった：一気に落とすか、1段ずつ下ろすか
         | c.drop -> ctl.h.hardDrop
         | otherwise -> ctl.h.softDrop
+    -- 置き方が無い、または操作が多すぎる
     _ -> ctl.h.hardDrop
   where
   setPlan pl = Ref.modify_ (_ { plan = Just pl }) ctl.st
