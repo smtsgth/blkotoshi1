@@ -118,7 +118,7 @@ simAt i = foldl (\s it -> foldl skip s it.cues) first (A.take i items)
 
 -- ===== 実演の状態 =====
 
--- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間(ms)、beat：枠の点滅の時間(ms)（どちらも、選んだ速さを掛けて進む）、
+-- | item：いまの項目、cues：残りの台本（先頭が進行中）、t：先頭を始めてからの時間(ms。速さを掛けて進む)、beat：枠の点滅の時間(ms。速さは掛けない)、
 -- | sim：先頭を始める前の盤面（置いている途中の動きは入っていない。nowGame で出す）、
 -- | playing：動かしているか、ended：最後まで見せたか
 type Show = { item :: Int, cues :: Array Cue, t :: Number, beat :: Number, sim :: Sim, playing :: Boolean, ended :: Boolean }
@@ -171,8 +171,10 @@ bindDemo app = do
           pl <- planFor stage top you foe (th.id <> sk.id) w plan
           s0 <- Ref.read st
           k <- Ref.read speed
-          let dt = k * max 0.0 (min pace.frame (now - t0))
-          when s0.playing (advance { you, foe } dt st)
+          let real = max 0.0 (min pace.frame (now - t0))
+          when s0.playing do
+            Ref.modify_ (\x -> x { beat = x.beat + real }) st -- 点滅は、速さを上げてもちらつかないように、いつも同じ速さ
+            advance { you, foe } (speeds.base * k * real) st
           s <- Ref.read st
           when (s.item /= s0.item || s.ended /= s0.ended) (caption st)
           for_ [ { side: You, p: you, ctx: pl.you }, { side: Foe, p: foe, ctx: pl.foe } ] \b ->
@@ -254,7 +256,7 @@ advance :: { you :: Pane, foe :: Pane } -> Number -> Ref.Ref Show -> Effect Unit
 advance panes dt st = do
   F.update panes.you.fx dt
   F.update panes.foe.fx dt
-  s <- Ref.modify (\x -> x { t = x.t + dt, beat = x.beat + dt }) st
+  s <- Ref.modify (\x -> x { t = x.t + dt }) st
   let
     fxOf side = if side == You then panes.you.fx else panes.foe.fx
     next more sim = Ref.write (s { cues = more <> A.drop 1 s.cues, t = 0.0, sim = sim }) st

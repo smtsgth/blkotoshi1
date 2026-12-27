@@ -115,21 +115,21 @@ items =
     }
   ]
 
--- | 速さ ×1 のときの、動きの時間(ms)：置く前の間、回す・横へ動かす1回、1段落ちる、着いてから固定するまで、固定したあと（消える演出）、
+-- | 動きの時間(ms。実際は、speeds の base と選んだ速さで割った長さになる。台本の Look・Wait の時間も同じ)：置く前の間、回す・横へ動かす1回、1段落ちる、着いてから固定するまで、固定したあと（消える演出）、
 -- | おじゃまが飛ぶ、項目が変わるときの間、1フレームで進める上限（速さを掛ける前）
 pace :: { ready :: Number, step :: Number, fall :: Number, land :: Number, after :: Number, shot :: Number, item :: Number, frame :: Number }
 pace = { ready: 350.0, step: 170.0, fall: 45.0, land: 160.0, after: 650.0, shot: 750.0, item: 500.0, frame: 50.0 }
 
--- | 選べる速さ（倍。pace の時間はこれで割った長さになる）と、初めの速さ
-speeds :: { list :: Array Number, def :: Number }
-speeds = { list: [ 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 ], def: 1.0 }
+-- | 選べる速さ（list。倍）、初めの速さ（def）、×1 のときに時間を進める倍率（base）
+speeds :: { base :: Number, list :: Array Number, def :: Number }
+speeds = { base: 2.0, list: [ 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 ], def: 1.0 }
 
 -- | 配置：盤面の間（マス）、1マスの上限(px)、名前と盤面を合わせた高さの上限（画面の高さとの比。横向きでも、下のボタンまで入るように）、盤面の上の名前の欄の高さ(px)と文字(px)、
 -- | edge：盤面の左右と下の余白（端の枠が切れないように。px）
 place :: { edge :: Number, gap :: Number, maxCell :: Number, tall :: Number, head :: Number, name :: Number }
 place = { edge: 7.0, gap: 2.4, maxCell: 24.0, tall: 0.7, head: 26.0, name: 15.0 }
 
--- | 枠と吹き出し(px)：枠の太さ・外側の縁の太さ・角の丸み・外へ広げる量（grow）、おじゃまの帯の枠を広げる量（barGrow。細い帯が縁に隠れないように）、点滅の速さ（ms で1周）と薄いときの濃さ、
+-- | 枠と吹き出し(px)：枠の太さ・外側の縁の太さ・角の丸み・外へ広げる量（grow）、おじゃまの帯の枠を広げる量（barGrow。細い帯が縁に隠れないように）、点滅の速さ（ms で1周。選んだ速さによらない）と薄いときの濃さ、
 -- | 吹き出しの文字・行の高さ・左右と上下の余白・枠との間（三角の大きさもこれで決まる）・角の丸み
 markLook ::
   { line :: Number, edge :: Number, round :: Number, grow :: Number, barGrow :: Number, beat :: Number, dim :: Number
