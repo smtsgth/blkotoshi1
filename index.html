@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#d6f1ff">
-<title>ブロック落とし</title>
+<title>よこけし</title>
 <!-- アイコン：タブ（SVG、古いブラウザ用にPNG）、iPhoneのホーム画面、Androidのホーム画面（manifest） -->
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
@@ -16,13 +16,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my5t8mom">
+<link rel="stylesheet" href="css/style.css?v=my5yqdoj">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
 <div class="app" id="app">
   <header class="top">
-    <h1 class="title">ブロック落とし<small id="subtitle"></small></h1>
+    <h1 class="title">よこけし<small id="subtitle"></small></h1>
     <button id="pauseBtn" class="icon" aria-label="一時停止">Ⅱ</button>
   </header>
 
@@ -71,7 +71,7 @@
   <!-- メニュー・一時停止・結果 -->
   <div class="card" id="menuView">
     <canvas id="titleArt" aria-hidden="true"></canvas>
-    <h1 id="ovTitle">ブロック落とし</h1>
+    <h1 id="ovTitle">よこけし</h1>
     <p id="ovText" class="lead" hidden></p>
     <ol id="ranking" class="ranking" hidden></ol>
     <div id="resultStats" class="stats" hidden></div>
@@ -190,6 +190,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my5t8mom"></script>
+<script type="module" src="dist/app.js?v=my5yqdoj"></script>
 </body>
 </html>

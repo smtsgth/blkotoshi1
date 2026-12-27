@@ -12,7 +12,7 @@ import Data.Tuple (Tuple(..))
 
 -- | ゲームの名前（メニューの題名。index.html にも同じ名前がある）
 appName :: String
-appName = "ブロック落とし"
+appName = "よこけし"
 
 -- ===== いくつもの画面で使う言葉 =====
 

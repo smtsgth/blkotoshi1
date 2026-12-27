@@ -1,6 +1,6 @@
 {
-  "name": "ブロック落とし",
-  "short_name": "ブロック落とし",
+  "name": "よこけし",
+  "short_name": "よこけし",
   "description": "スマホのブラウザで遊べる落ちものパズル。1〜4人対戦とAI。",
   "lang": "ja",
   "start_url": "./",
