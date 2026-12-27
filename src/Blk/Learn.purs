@@ -479,7 +479,7 @@ configOf players ts =
     { cols = ts.cols, rows = ts.rows, pieces = ts.pieces, pentoRatio = ts.pentoRatio, comboRate = ts.comboRate
     , players = players, delay = max 0 (round (ts.delayMs / learnConfig.moveMs)), eps = learnConfig.eps }
 
--- | ワーカーを用意する（なければ作る。並列の数は選んだ数、「自動」なら使える処理の数 − 1 で 1〜maxWorkers）。作れない環境では空
+-- | ワーカーを用意する（なければ作る。broken で捨てたあとも、ここで作り直す。並列の数は選んだ数、「自動」なら使える処理の数 − 1 で 1〜maxWorkers）。作れない環境では空
 poolOf :: Effect (Array D.Worker)
 poolOf = do
   s <- Ref.read st
@@ -560,14 +560,15 @@ gather i m = do
     refresh
   else Ref.modify_ (_ { reports = reports }) st
 
--- | 全部のワーカーが止まったら、重みを平均して保存し、止めた知らせを出す（保存枠を保存できなければ、代わりにそのことを出す）
+-- | 「止める」で全部のワーカーが止まったら、最後の重みを平均して入れ、学習を終わりにする（ended）
 finish :: Array Msg -> Effect Unit
 finish ms = do
   putWeights (averageW ms)
   let games = sum (map _.games ms)
   ended games (Tx.learn.trained games)
 
--- | 学習を終わりにして、保存し、text を出す。games は今回の学習で遊んだ数（重みは、もう putWeights で入れてあること）
+-- | 学習の終わりの片づけ（止めたときの finish と、ワーカーが動かないときの broken が使う）：重みと数を保存し、text を出す
+-- | （保存枠を保存できなければ、代わりにそのことを出す）。games は今回の学習で遊んだ数。重みは、呼ぶ前に putWeights で入れておく
 ended :: Int -> String -> Effect Unit
 ended games text = do
   Ref.modify_ (\s -> s { running = false, stopping = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = text }) st
@@ -578,8 +579,9 @@ ended games text = do
   unless ok (cannot errSave Tx.learn.noRoom)
   render
 
--- | ワーカーを読み込めなかったり、途中で止まったりしたとき：知らせがそろわず「学習中」のまま止められなくなるので、
--- | ワーカーを全部捨てて終わりにする（重みは、最後にそろって平均したところまで残る。次に始めるときに作り直す）
+-- | ワーカーを読み込めなかったり、中でエラーが起きたりしたとき（1つでも）：知らせがそろわず「学習中」のまま止められなくなるので、
+-- | ワーカーを全部捨てて終わりにする。重みは、gather が最後に平均したところまで残る（まだ1回もそろっていなければ、始める前のまま）。
+-- | 腕前を測っているだけなら、知らせの文を替える
 broken :: Effect Unit
 broken = do
   s <- Ref.read st
