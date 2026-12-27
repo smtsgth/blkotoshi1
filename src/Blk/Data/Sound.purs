@@ -189,19 +189,23 @@ bells notes gap amp decay = Arp { notes, at: 0.0, gap, amp, decay }
 -- | 効果音の一覧。name はメニューの試聴ボタンに出る
 sfxList :: Array Sfx
 sfxList =
-  [ { id: "move", name: "移動", voices: [ Note tone0 { f = mtofI 84, gain = 0.08, decay = 0.025 } ] }
+  [ -- 操作の音：何度も鳴るので、短く小さく。回転は少し上へすべらせる
+    { id: "move", name: "移動", voices: [ Note tone0 { f = mtofI 84, gain = 0.08, decay = 0.025 } ] }
   , { id: "rotate", name: "回転", voices: [ Note tone0 { f = mtofI 86, glide = mtofI 91, dur = 0.06, typ = "triangle", gain = 0.11, decay = 0.045, cutoff = 2400.0 } ] }
   , { id: "soft", name: "ゆっくり落下", voices: [ Note tone0 { f = mtofI 62, gain = 0.05, decay = 0.03 } ] }
+  -- 低くすべり落ちる音に、短い雑音を重ねて「ドン」とさせる
   , { id: "hard", name: "一気に落下", voices:
         [ Tone tone0 { f = 200.0, glide = 70.0, dur = 0.18, gain = 0.32, decay = 0.08 }
         , Noise noise0 { dur = 0.1, gain = 0.1, freq = 450.0 }
         ]
     }
+  -- 低い音と、その少し上の小さい音
   , { id: "lock", name: "着地", voices:
         [ Note tone0 { f = mtofI 57, gain = 0.12, decay = 0.045 }
         , Note tone0 { f = mtofI 64, gain = 0.05, decay = 0.035 }
         ]
     }
+  -- 消した行数の音：多いほど、鐘の音が増えて高くなる
   , { id: "clear1", name: "×1", voices: [ bells [ 79, 84 ] 0.07 0.14 0.35 ] }
   , { id: "clear2", name: "×2", voices: [ bells [ 79, 84, 88 ] 0.065 0.14 0.35 ] }
   , { id: "clear3", name: "×3", voices: [ bells [ 76, 79, 84, 88 ] 0.06 0.14 0.35 ] }
@@ -210,38 +214,48 @@ sfxList =
         , Arp { notes: [ 96, 100 ], at: 0.26, gap: 0.06, amp: 0.05, decay: 0.5 }
         ]
     }
+  -- 下がる低い音に、こもった雑音を重ねる
   , { id: "garbage", name: "せり上がり", voices:
         [ Tone tone0 { f = 160.0, glide = 90.0, dur = 0.3, typ = "triangle", gain = 0.2, decay = 0.12, cutoff = 600.0 }
         , Noise noise0 { dur = 0.25, gain = 0.06, freq = 280.0 }
         ]
     }
+  -- 上へすべる音のあとに、高い鐘を1つ
   , { id: "attack", name: "攻撃", voices:
         [ Tone tone0 { f = 480.0, glide = 1100.0, dur = 0.18, typ = "triangle", gain = 0.06, decay = 0.08, cutoff = 1800.0 }
         , Bell { m: 91.0, at: 0.12, amp: 0.05, decay: 0.25 }
         ]
     }
+  -- 知らせの音：上がっていく鐘と、高低をくり返す鐘
   , { id: "levelup", name: "レベルアップ", voices: [ bells [ 79, 83, 86, 91 ] 0.05 0.12 0.4 ] }
   , { id: "rush", name: "おじゃまタイム", voices: [ bells [ 88, 84, 88, 84 ] 0.15 0.12 0.4 ] }
+  -- 1つずつ低くなる3音
   , { id: "out", name: "脱落", voices:
         A.mapWithIndex (\i m -> Note tone0 { f = mtofI m, t = toNumber i * 0.09, typ = "triangle", gain = 0.1, decay = 0.1, cutoff = 1500.0 }) [ 76, 72, 67 ]
     }
+  -- のぼる鐘のあとに、和音を長くのばす
   , { id: "win", name: "勝利", voices:
         [ bells [ 72, 76, 79 ] 0.13 0.13 0.4 ]
           <> map (\m -> Note tone0 { f = mtofI m, t = 0.3, dur = 0.8, typ = "triangle", gain = 0.07, attack = 0.04, release = 0.6, cutoff = 1800.0 }) [ 72, 76, 79, 84 ]
     }
+  -- 少しずつ低くなる3音のあとに、もっと低い音を長くのばす
   , { id: "lose", name: "ゲームオーバー", voices:
         A.mapWithIndex (\i m -> Note tone0 { f = mtofI m, t = toNumber i * 0.15, dur = 0.14, typ = "triangle", gain = 0.1, release = 0.3, cutoff = 1200.0 }) [ 76, 74, 72 ]
           <> [ Note tone0 { f = mtofI 69, t = 0.45, dur = 0.6, typ = "triangle", gain = 0.1, attack = 0.03, release = 0.7, cutoff = 1000.0 } ]
     }
+  -- 一時停止は下がる2音、再開は同じ2音を上がる向きに
   , { id: "pause", name: "一時停止", voices: [ bells [ 79, 72 ] 0.1 0.1 0.25 ] }
   , { id: "resume", name: "再開", voices: [ bells [ 72, 79 ] 0.1 0.1 0.25 ] }
+  -- 少し下がる音のあとに、高い小さな音
   , { id: "hold", name: "HOLD", voices:
         [ Note tone0 { f = mtofI 76, glide = mtofI 72, dur = 0.09, typ = "triangle", gain = 0.1, decay = 0.06, cutoff = 2000.0 }
         , Note tone0 { f = mtofI 83, t = 0.05, gain = 0.05, decay = 0.05 }
         ]
     }
+  -- 消した音のすぐあとに重ねる。続くほど高くなる
   , { id: "combo", name: "連続消去", voices: [ RisingArp { notes: [ 84, 88, 91 ], at: 0.18, gap: 0.05, amp: 0.1, decay: 0.3 } ] }
   , { id: "tap", name: "ボタン", voices: [ Note tone0 { f = mtofI 84, gain = 0.08, decay = 0.02 } ] }
+  -- のぼる鐘と、低い和音を同時に
   , { id: "start", name: "スタート", voices:
         [ bells [ 72, 79, 84 ] 0.09 0.13 0.45 ]
           <> map (\m -> Note tone0 { f = mtofI m, dur = 0.5, typ = "triangle", gain = 0.04, attack = 0.05, release = 0.6, cutoff = 1200.0 }) [ 60, 67, 72 ]

@@ -17,29 +17,38 @@ pt x y = { x, y }
 -- | 4マス（テトロミノ）7種と、5マス（ペントミノ）18種。回転だけでは重ならない鏡写しの形（Fm・J5・N5m・Pm・Ym・S5 など）も別の形として入れている
 shapeList :: Array { name :: String, cells :: Array { x :: Int, y :: Int } }
 shapeList =
-  [ { name: "I", cells: [ pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
+  [ -- 4マス：横棒・四角・T 字・段違い（S・Z は互いに鏡写し）・かぎ形（J・L は互いに鏡写し）
+    { name: "I", cells: [ pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
   , { name: "O", cells: [ pt 1 0, pt 2 0, pt 1 1, pt 2 1 ] }
   , { name: "T", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1 ] }
   , { name: "S", cells: [ pt 1 0, pt 2 0, pt 0 1, pt 1 1 ] }
   , { name: "Z", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1 ] }
   , { name: "J", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 2 1 ] }
   , { name: "L", cells: [ pt 2 0, pt 0 1, pt 1 1, pt 2 1 ] }
+  -- 5マス：ここから下。F と Fm（鏡写し）
   , { name: "F", cells: [ pt 1 0, pt 2 0, pt 0 1, pt 1 1, pt 1 2 ] }
   , { name: "Fm", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1, pt 1 2 ] }
+  -- 横棒
   , { name: "I5", cells: [ pt 0 2, pt 1 2, pt 2 2, pt 3 2, pt 4 2 ] }
+  -- 長いかぎ形（L5・J5 は互いに鏡写し）
   , { name: "L5", cells: [ pt 3 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
   , { name: "J5", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
+  -- 長い段違い（N5・N5m は互いに鏡写し）
   , { name: "N5", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 2 1, pt 3 1 ] }
   , { name: "N5m", cells: [ pt 2 0, pt 3 0, pt 0 1, pt 1 1, pt 2 1 ] }
+  -- 四角に1マス足した形（P・Pm は互いに鏡写し）
   , { name: "P", cells: [ pt 0 0, pt 1 0, pt 0 1, pt 1 1, pt 0 2 ] }
   , { name: "Pm", cells: [ pt 0 0, pt 1 0, pt 0 1, pt 1 1, pt 1 2 ] }
+  -- 足の長い T 字・コの字・大きなかぎ形・階段・十字
   , { name: "T5", cells: [ pt 0 0, pt 1 0, pt 2 0, pt 1 1, pt 1 2 ] }
   , { name: "U", cells: [ pt 0 0, pt 2 0, pt 0 1, pt 1 1, pt 2 1 ] }
   , { name: "V", cells: [ pt 0 0, pt 0 1, pt 0 2, pt 1 2, pt 2 2 ] }
   , { name: "W", cells: [ pt 0 0, pt 0 1, pt 1 1, pt 1 2, pt 2 2 ] }
   , { name: "X", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1, pt 1 2 ] }
+  -- 横棒4マスの途中に1マス付いた形（Y・Ym は互いに鏡写し）
   , { name: "Y", cells: [ pt 1 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
   , { name: "Ym", cells: [ pt 2 0, pt 0 1, pt 1 1, pt 2 1, pt 3 1 ] }
+  -- 足の長い Z 形（Z5・S5 は互いに鏡写し）
   , { name: "Z5", cells: [ pt 0 0, pt 1 0, pt 1 1, pt 1 2, pt 2 2 ] }
   , { name: "S5", cells: [ pt 1 0, pt 2 0, pt 1 1, pt 0 2, pt 1 2 ] }
   ]

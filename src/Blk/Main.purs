@@ -449,6 +449,7 @@ finishSolo app me done = do
       strength <- aiLabel app me.i
       recordCpu app [ me ] (label <> Tx.common.space <> S.soloResult { mode, target, game: gameInfo g, ms: pt, done } <> Tx.result.strength strength)
       pure Nothing
+  -- 結果の画面：題名とモードの名前（CPU なら印、新記録ならその知らせ）、数字の表
   let isNew = maybe false _.isNew res
   showOverlay app "result" title ((if me.human then "" else Tx.result.aiPrefix) <> label <> (if isNew then Tx.result.newRecord else ""))
   showResultStats app me true res
@@ -538,6 +539,7 @@ showResultStats app p solo res = do
     mode = maybe "vs" _.mode m
     isNew = maybe false _.isNew res
     info = gameInfo g
+    -- 表の1行（hot：新記録なので目立たせる）
     row k v hot = S.statRow hot k v ""
     -- モードによって出す行を変える：タイム（ライン消し）、得点・行数、遊んだ時間（対戦とエンドレス）、置いた数…
     rows =
@@ -791,12 +793,14 @@ main :: Effect Unit
 main = do
   prepare
   app <- newApp
+  -- メニュー（CPU の調整・設定）とスタート、学習・成績・リプレイ
   Menu.bindAI app
   Menu.bindMenu app
   onClick "startBtn" (start app)
   Menu.bindLearn app
   Menu.bindStats app
   bindReplay app
+  -- 一時停止・音・HOLD のタップ、おじゃまと盤面の大きさ
   bindPause app
   Menu.bindSound app
   bindHoldTap app
@@ -804,6 +808,7 @@ main = do
   Menu.bindSizes app
   bindZoom app -- 拡大中の Esc は一時停止より先に受け取るので、bindKeys より前に結びつける
   bindKeys app
+  -- 画面の高さの変化、ほかのタブとの保存のやりとり、ルール説明の実演
   bindAppHeight app
   bindTabs app
   bindDemo app

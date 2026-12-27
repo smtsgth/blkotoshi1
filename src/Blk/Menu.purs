@@ -217,6 +217,14 @@ renderSwitches app = do
   el "fxSeg" >>= flip D.setHtml (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
+-- | メニューの枠の中で、入れ替えて出す画面の id（メニュー・CPU の調整・学習）。増やしたら closeSub にも足す
+views :: Array String
+views = [ "menuView", "aiView", "learnView" ]
+
+-- | views のうち、id の画面だけを出して、ほかを隠す
+showView :: String -> Effect Unit
+showView id = for_ views \v -> el v >>= flip D.setHidden (v /= id)
+
 -- | メニューの枠（#overlay）を出す。kind は "menu"（最初の画面）・"pause"（一時停止）・"result"（結果）で、再開のボタンの有無とスタートの文字が変わる。"result" では、出した直後だけ押せなくする。
 -- | 出している間は、後ろの画面（#app）を押すこともキーで選ぶこともできなくする（hideOverlay で戻す）
 -- | title・text は上に出す題名と説明（text が空なら出さない）。順位と結果の数字はいったん隠し、結果のときは Blk.Main がこのあとで出す
@@ -232,9 +240,7 @@ showOverlay app kind title text = do
   el "resultStats" >>= flip D.setHidden true
   el "resumeBtn" >>= flip D.setHidden (kind /= "pause")
   el "startBtn" >>= flip D.setText (if kind == "menu" then Tx.menu.start else if kind == "pause" then Tx.menu.restart else Tx.menu.again)
-  el "aiView" >>= flip D.setHidden true
-  el "learnView" >>= flip D.setHidden true
-  el "menuView" >>= flip D.setHidden false
+  showView "menuView"
   renderMenu app
   ov <- el "overlay"
   D.toggleClass ov "on" true
@@ -452,15 +458,13 @@ openAI :: App -> Int -> Effect Unit
 openAI app i = do
   Ref.write i app.editing
   renderAI app
-  el "menuView" >>= flip D.setHidden true
-  el "aiView" >>= flip D.setHidden false
+  showView "aiView"
   el "aiView" >>= flip D.setScrollTop 0.0
 
 -- | AI の調整画面を閉じてメニューに戻る（設定を反映するため、盤面も描き直す）。キーで続けられるように、開いたボタンを選んでおく
 closeAI :: App -> Effect Unit
 closeAI app = do
-  el "aiView" >>= flip D.setHidden true
-  el "menuView" >>= flip D.setHidden false
+  showView "menuView"
   renderMenu app
   draw app
   i <- Ref.read app.editing
@@ -516,15 +520,13 @@ bindAI app = do
 -- | 学習の画面を開く（メニューの代わりに出す）
 openLearn :: Effect Unit
 openLearn = do
-  el "menuView" >>= flip D.setHidden true
-  el "learnView" >>= flip D.setHidden false
+  showView "learnView"
   el "learnView" >>= flip D.setScrollTop 0.0
 
 -- | 学習の画面を閉じてメニューに戻る。キーで続けられるように、開いたボタンを選んでおく
 closeLearn :: App -> Effect Unit
 closeLearn app = do
-  el "learnView" >>= flip D.setHidden true
-  el "menuView" >>= flip D.setHidden false
+  showView "menuView"
   renderMenu app
   el "learnOpen" >>= D.focus
 

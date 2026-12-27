@@ -37,12 +37,20 @@ import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の�
 import Blk.Data.AI (learnConfig)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, slotMax, slotNameMax)
-import Blk.Settings (attr, button, disabledIf, pressed)
+import Blk.Settings (attr, button, disabledIf, getB, getI, getS, pressed)
 import Blk.Train as T
 
 -- | v が formats にある形式ならそのまま、なければ初期値
 fmtOr :: String -> String
 fmtOr v = if A.any (\f -> f.id == v) formats then v else defaultFmt
+
+-- | n が自己対戦の人数の範囲（1〜maxPlayers）ならそのまま、外なら初期値
+playersOr :: Int -> Int
+playersOr n = if n >= 1 && n <= maxPlayers then n else T.defaultConfig.players
+
+-- | n が並列の数の範囲（0〜maxWorkers）ならそのまま、外なら 0（自動）
+parOr :: Int -> Int
+parOr n = if n >= 0 && n <= maxWorkers then n else 0
 
 -- 「学習する重み」「結果の保存先」「今の重みを保存」の選択で、枠の番号の代わりに使う値
 
@@ -100,8 +108,8 @@ type St =
   , err :: { at :: String, text :: String } -- できなかったことの文と、それを出す欄（errSave・errFile）。上の msg は、下の方を開いているときや学習中は見えないので、押したボタンの下にも出す
   , wasOnline :: Boolean, lastSave :: Number -- 「遊びながら学習」を、学習が終わったらオンに戻すか（始める前の値。学習中にボタンで変えられる）・前に自動で保存した時刻
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
-  , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
-  , ask :: String -- 1回押して確認待ちのボタン（"random"：乱数から作り直す、"initial"：最初の重みに戻す、"slot-load:番号"：保存枠の重みに切り替える、""：無し。ほかのボタンを押すか、画面を開き直すと取り消し）
+  , slots :: Array Slot -- 保存してある重み
+  , ask :: String -- 1回押して確認待ちのボタン（"random"：乱数から作り直す、"initial"：最初の重みに戻す、"slot-load:番号"：保存枠の重みに切り替える、"slot-del:番号"：保存枠を削除する、""：無し。ほかのボタンを押すか、画面を開き直すと取り消し）
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   , fmt :: String -- ファイルに書き出す形式（formats の id。保存は blk-learnfmt）
   , b64 :: String -- base64 の欄の文字（書き出した safetensors の中身か、貼り付けた文字）
@@ -117,7 +125,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
-    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], delAsk: Nothing, ask: "", target: Nothing }
+    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], ask: "", target: Nothing }
 
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
@@ -128,22 +136,28 @@ init = do
   ok <- case arr of
     Just w -> N.replace w
     Nothing -> pure false
-  unless ok do
-    ok2 <- N.replace initial
-    unless ok2 (N.fresh >>= void <<< N.replace)
+  unless ok useInitial
   -- ここから下は、設定と数字（保存していない・範囲の外なら初めの値）
-  on <- D.storeGet "learn" <#> \v -> fromMaybe false (v >>= D.asBool)
-  Ref.write on N.learnOn
-  total <- D.storeGet "netgames" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
-  fmtSaved <- D.storeGet "learnfmt" <#> \v -> v >>= D.asString
-  plSaved <- D.storeGet "learnplayers" <#> \v -> round <$> (v >>= D.asNumber)
-  -- 古い保存（learnmode：true＝対戦、false＝ひとり）も読む
-  old <- D.storeGet "learnmode" <#> \v -> v >>= D.asBool
-  let pl = fromMaybe (if old == Just false then 1 else 2) plSaved
-  awake <- D.storeGet "learnawake" <#> \v -> fromMaybe true (v >>= D.asBool)
-  par <- D.storeGet "learnpar" <#> \v -> fromMaybe 0 (round <$> (v >>= D.asNumber))
+  getB "learn" false >>= flip Ref.write N.learnOn
+  total <- getI "netgames" 0
+  fmt <- fmtOr <$> getS "learnfmt" defaultFmt
+  -- 人数。無ければ、古い保存（learnmode：true＝対戦、false＝ひとり）から決める
+  versus <- getB "learnmode" true
+  players <- playersOr <$> getI "learnplayers" (if versus then 2 else 1)
+  awake <- getB "learnawake" true
+  par <- parOr <$> getI "learnpar" 0
   slots <- readSlots
-  Ref.modify_ (_ { total = total, fmt = maybe defaultFmt fmtOr fmtSaved, players = (if pl >= 1 && pl <= maxPlayers then pl else T.defaultConfig.players), awake = awake, par = if par >= 0 && par <= maxWorkers then par else 0, slots = slots }) st
+  Ref.modify_ (_ { total = total, fmt = fmt, players = players, awake = awake, par = par, slots = slots }) st
+
+-- | 今の重みを、最初から入れてある重みにする（形が合わなければ乱数）
+useInitial :: Effect Unit
+useInitial = do
+  ok <- N.replace initial
+  unless ok useRandom
+
+-- | 今の重みを、乱数で作り直す
+useRandom :: Effect Unit
+useRandom = N.fresh >>= void <<< N.replace
 
 -- | 端末に保存してある重みの枠を読む（壊れているものは除く）
 readSlots :: Effect (Array Slot)
@@ -244,7 +258,7 @@ refresh = do
 
 -- | 学習の画面を開くとき：前に開いたときの確認待ち（削除・作り直し）を取り消して、中身を作る
 opened :: Effect Unit
-opened = Ref.modify_ (_ { delAsk = Nothing, ask = "" }) st *> render
+opened = Ref.modify_ (_ { ask = "" }) st *> render
 
 -- | メニューの「ニューラルネットCPUの学習」の中身を作り直す
 render :: Effect Unit
@@ -276,7 +290,7 @@ render = do
         <> slotsHtml curW s
         <> "<div class=\"chips\">"
         <> learnBtn "bench" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.measure
-        <> learnBtn "random" (attr "class" "chip all" <> disabledIf s.running <> (if s.ask == "random" then pressed true else "")) (if s.ask == "random" then Tx.learn.reallyRandomize else Tx.learn.randomize)
+        <> askBtn s "random" "chip all" s.running Tx.learn.randomize Tx.learn.reallyRandomize
         <> "</div><p class=\"hint\">" <> Tx.learn.total s.total <> "</p>"
     -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
     toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
@@ -317,6 +331,15 @@ field key title box inner = "<div class=\"field\">" <> lab key title <> "<div cl
 slotChip :: St -> String -> Boolean -> String -> String
 slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabledIf s.running) (esc name)
 
+-- | 2回押しで確かめるボタンの文字：ふだん（normal）と、1回押したあと（really）
+askLabel :: St -> String -> String -> String -> String
+askLabel s a normal really = if s.ask == a then really else normal
+
+-- | 2回押しで確かめるボタン（cls：class、off：押せないか）。1回押したあとは、太字になって文字が変わる
+askBtn :: St -> String -> String -> Boolean -> String -> String -> String
+askBtn s a cls off normal really =
+  learnBtn a (attr "class" cls <> disabledIf off <> (if s.ask == a then pressed true else "")) (askLabel s a normal really)
+
 -- | 「結果の保存先」の選択ボタン（i は destSame・destCurrent・destNew か、枠の番号）
 destChip :: St -> Int -> String -> String
 destChip s i name = slotChip s ("dest:" <> show i) (s.dest == i) name
@@ -333,7 +356,7 @@ errHtml s at = if s.err.at == at then "<p class=\"hint warn\" role=\"alert\">" <
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
   field "use" Tx.learn.use "chips"
-    (slotChip s "initial" (cur == initial) (if s.ask == "initial" then Tx.learn.reallyInitial else Tx.learn.initial) <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) (if s.ask == "slot-load:" <> show i then Tx.learn.reallyUse else sl.name)) s.slots))
+    (slotChip s "initial" (cur == initial) (askLabel s "initial" Tx.learn.initial Tx.learn.reallyInitial) <> fold (A.mapWithIndex (\i sl -> let a = "slot-load:" <> show i in slotChip s a (sl.w == cur) (askLabel s a sl.name Tx.learn.reallyUse)) s.slots))
     <> "<div class=\"field\">" <> lab "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"" <> Tx.learn.namePlaceholder <> "\" aria-label=\"" <> Tx.learn.nameLabel <> "\">"
     <> "<div class=\"chips\">"
@@ -365,8 +388,7 @@ slotsHtml cur s =
   row i sl =
     "<li><span class=\"sn\">" <> esc sl.name <> "</span>"
       <> learnBtn ("export:" <> show i) (attr "class" "chip") Tx.learn.writeSlot
-      <> (if s.delAsk == Just i then learnBtn ("slot-del:" <> show i) (attr "class" "chip" <> pressed true) Tx.learn.reallyDelete
-          else learnBtn ("slot-del:" <> show i) (attr "class" "chip" <> disabledIf (writing s i)) Tx.learn.delete)
+      <> askBtn s ("slot-del:" <> show i) "chip" (writing s i) Tx.learn.delete Tx.learn.reallyDelete
       <> "</li>"
 
 -- | 新しい枠を先頭に足す（足せるかは、呼ぶ前に isFull で見る）
@@ -386,7 +408,7 @@ dropSlot i s = renumber gone s { slots = fromMaybe s.slots (A.deleteAt i s.slots
 -- | f：前の番号から新しい番号（消えた枠は Nothing。選んでいたら、初めの選び方に戻す）
 renumber :: (Int -> Maybe Int) -> St -> St
 renumber f s = s
-  { target = s.target >>= f, outTo = s.outTo >>= f, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, delAsk = Nothing, ask = "" }
+  { target = s.target >>= f, outTo = s.outTo >>= f, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, ask = "" }
   where
   -- 負の数は、枠ではない選び方（destNew など）
   move other k = if k < 0 then k else fromMaybe other (f k)
@@ -415,7 +437,7 @@ putSlot p = do
     -- 選んだ枠に上書き
     Just old -> do
       let slots = fromMaybe s.slots (A.updateAt s.saveTo (if p.keepName then entry { name = old.name } else entry) s.slots)
-      change (_ { slots = slots, delAsk = Nothing, msg = Tx.learn.overwritten })
+      change (_ { slots = slots, ask = "", msg = Tx.learn.overwritten })
     Nothing
       | isFull s -> cannot p.at (Tx.learn.full slotMax) *> pure false
       | otherwise -> change (addSlot entry >>> (_ { saveTo = saveToNew, msg = p.done }))
@@ -566,12 +588,14 @@ action a ts = do
   Ref.modify_ (_ { err = noErr }) st -- 次のボタンを押したら、できなかったことの文は消す
   s <- Ref.read st
   Ref.modify_ (_ { ask = "" }) st -- 確認は、続けて押したときだけ有効（1回目なら、下でまた立てる）
+  -- idle：学習中は受け付けない操作に付ける（使っている重みや、学習の条件が変わるため）
+  let idle = unless s.running
   case a of
-    _ | Just v <- Str.stripPrefix (Str.Pattern "online:") a -> do
+    _ | Just v <- after "online:" -> do
       -- 学習中は、終わったら戻す値のほうを変える
       if s.running then Ref.modify_ (_ { wasOnline = v == "on" }) st else Ref.write (v == "on") N.learnOn
       D.storeSet "learn" (v == "on")
-    _ | Just v <- Str.stripPrefix (Str.Pattern "awake:") a -> do
+    _ | Just v <- after "awake:" -> do
       let on = v == "on"
       Ref.modify_ (_ { awake = on }) st
       D.storeSet "learnawake" on
@@ -582,46 +606,37 @@ action a ts = do
       now <- D.dateNow
       writeFile s.fmt now Tx.learn.current cur
       Ref.modify_ (_ { msg = Tx.learn.exportedCurrent }) st
-    _ | Just i <- idxOf "export:" a -> for_ (A.index s.slots i) \sl -> do
+    _ | Just i <- idxOf "export:" -> for_ (A.index s.slots i) \sl -> do
       writeFile s.fmt sl.t sl.name sl.w
       Ref.modify_ (_ { msg = Tx.learn.exported sl.name }) st
-    _ | Just v <- Str.stripPrefix (Str.Pattern "fmt:") a -> do
+    _ | Just v <- after "fmt:" -> do
       let f = fmtOr v
       Ref.modify_ (_ { fmt = f }) st
       D.storeSet "learnfmt" f
     "b64:copy" -> copyWeights
-    "b64:import" -> unless s.running pasteWeights
-    "import" -> unless s.running importFile
-    -- 学習中は、使っている重みや学習の条件が変わる操作を受け付けない（unless s.running）
-    _ | Just i <- idxOf "slot-load:" a -> unless s.running (for_ (A.index s.slots i) \sl -> askFirst s (Just sl.w) (loadSlot sl))
-    _ | Just i <- idxOf "slot-del:" a -> deleteSlot s i
-    _ | Just i <- idxOf "saveto:" a -> unless s.running do
-      Ref.modify_ (_ { saveTo = i }) st
-    _ | Just i <- idxOf "dest:" a -> unless s.running do
-      Ref.modify_ (_ { dest = i }) st
-    _ | Just i <- idxOf "target:" a -> unless s.running do
-      Ref.modify_ (_ { target = if i < 0 then Nothing else Just i, bench = Nothing }) st
-    _ | Just i <- idxOf "par:" a -> unless s.running do
-      Ref.modify_ (_ { par = if i >= 0 && i <= maxWorkers then i else 0 }) st
-      D.storeSet "learnpar" i
-    _ | Just n <- idxOf "players:" a -> unless s.running do
-      setPlayers (if n >= 1 && n <= maxPlayers then n else T.defaultConfig.players)
-    "start" -> unless s.running (startTraining s ts)
+    "b64:import" -> idle pasteWeights
+    "import" -> idle importFile
+    -- 今の重みを入れ替える・枠を消すボタンは、押し間違えると重みが消えるので、2回目で行う（askFirst）
+    _ | Just i <- idxOf "slot-load:" -> idle (for_ (A.index s.slots i) \sl -> askFirst s (Just sl.w) (loadSlot sl))
+    -- 学習の結果を書き込んでいる枠は、止めるまで消せない（ボタンも押せなくしてある）
+    _ | Just i <- idxOf "slot-del:" -> unless (writing s i) (askFirst s Nothing (deleteSlot i))
+    "initial" -> idle $ askFirst s (Just initial) (useInitial *> switched Tx.learn.resetInitial)
+    "random" -> idle $ askFirst s Nothing (useRandom *> switched Tx.learn.resetRandom)
+    _ | Just i <- idxOf "saveto:" -> idle (Ref.modify_ (_ { saveTo = i }) st)
+    _ | Just i <- idxOf "dest:" -> idle (Ref.modify_ (_ { dest = i }) st)
+    _ | Just i <- idxOf "target:" -> idle (Ref.modify_ (_ { target = if i < 0 then Nothing else Just i, bench = Nothing }) st)
+    _ | Just i <- idxOf "par:" -> idle do
+      Ref.modify_ (_ { par = parOr i }) st
+      D.storeSet "learnpar" (parOr i)
+    _ | Just n <- idxOf "players:" -> idle do
+      Ref.modify_ (_ { players = playersOr n }) st
+      D.storeSet "learnplayers" (playersOr n)
+    "start" -> idle (startTraining s ts)
     -- 頼むのは1回だけ（2回頼むと「止めた」の知らせも2回来て、書き戻し先を忘れたあとに、今の重みへ書き込んでいた）
     "stop" -> when (s.running && not s.stopping) do
       Ref.modify_ (_ { stopping = true }) st
       for_ s.workers \w -> D.postMsg w { cmd: "stop" }
-    "bench" -> unless s.running (runBench s ts)
-    -- 押し間違えると今の重みが消えるので、2回目で戻す・作り直す（もう最初の重みなら、消えるものが無いので聞かない）
-    "initial" -> unless s.running $ askFirst s (Just initial) do
-      ok <- N.replace initial
-      unless ok (N.fresh >>= void <<< N.replace)
-      Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetInitial }) st
-      save
-    "random" -> unless s.running $ askFirst s Nothing do
-      N.fresh >>= void <<< N.replace
-      Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetRandom }) st
-      save
+    "bench" -> idle (runBench s ts)
     _ -> pure unit
   render
   where
@@ -629,12 +644,9 @@ action a ts = do
   askFirst s next go = do
     cur <- N.current
     if s.ask == a || next == Just cur then go else Ref.modify_ (_ { ask = a }) st
-  -- 「種類:番号」の番号を読む
-  idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
-  -- 学習の人数を変えて保存する
-  setPlayers n = do
-    Ref.modify_ (_ { players = n }) st
-    D.storeSet "learnplayers" n
+  -- 「種類:値」の値を読む（after：文字のまま、idxOf：番号として）。種類が違えば Nothing
+  after pre = Str.stripPrefix (Str.Pattern pre) a
+  idxOf pre = after pre >>= fromString
 
 -- | 「今の重みを保存」：名前は、打ってあればそれと日時、空なら日時と学習したゲーム数・腕前。
 -- | 腕前は、今の重みそのものを測ってあるときだけ付ける（別の重みを測った数字は付けない）
@@ -693,18 +705,19 @@ importFile = do
 loadSlot :: Slot -> Effect Unit
 loadSlot sl = do
   ok <- N.replace sl.w
-  when ok do
-    Ref.modify_ (_ { bench = Nothing, delAsk = Nothing, msg = Tx.learn.using sl.name }) st
-    save
+  when ok (switched (Tx.learn.using sl.name))
 
--- | 保存枠の削除：押し間違えないよう、2回目で消す。学習の結果を書き込んでいる枠は、止めるまで消せない（ボタンも押せなくしてある）
-deleteSlot :: St -> Int -> Effect Unit
-deleteSlot s i
-  | writing s i = pure unit
-  | s.delAsk == Just i = do
-      s' <- Ref.modify (dropSlot i >>> (_ { msg = Tx.learn.deleted })) st
-      void (saveSlots s'.slots)
-  | otherwise = Ref.modify_ (_ { delAsk = Just i }) st
+-- | 今の重みを入れ替えたあと：前の重みの腕前を消して、知らせを出し、保存する
+switched :: String -> Effect Unit
+switched text = do
+  Ref.modify_ (_ { bench = Nothing, msg = text }) st
+  save
+
+-- | i 番目の保存枠を消す
+deleteSlot :: Int -> Effect Unit
+deleteSlot i = do
+  s <- Ref.modify (dropSlot i >>> (_ { msg = Tx.learn.deleted })) st
+  void (saveSlots s.slots)
 
 -- | 画面なしの学習を始める：結果の書き戻し先を決め、ワーカーに start を送る（遊びながらの学習は止める）
 startTraining :: St -> TrainSettings -> Effect Unit
@@ -724,7 +737,7 @@ startTraining s ts = do
     Ref.write false N.learnOn
     Ref.modify_
       ( \x -> x
-          { outTo = outOf x, delAsk = Nothing, running = true, stopping = false, wasOnline = on, msg = ""
+          { outTo = outOf x, running = true, stopping = false, wasOnline = on, msg = ""
           , games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, win1 = T.evenRate x.players
           , reports = A.replicate (A.length ws) Nothing, stops = []
           }

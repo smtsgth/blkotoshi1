@@ -236,6 +236,7 @@ onClick id action = el id >>= \e -> D.on e "click" \_ -> action
 -- | 窓を移ると、ボタンやキーを離しても知らせが来ないことがあるので、自分で止まる（そのための listener は外さないので、ボタンごとに起動時に1回だけ作る）
 newRepeater :: { delay :: Int, every :: Int } -> Effect { start :: Effect Unit -> Effect Unit, stop :: Effect Unit }
 newRepeater time = do
+  -- t1：くり返しが始まるまでの待ち、t2：始まったあとのくり返し
   t1 <- Ref.new Nothing
   t2 <- Ref.new Nothing
   let

@@ -433,7 +433,8 @@ snapToPixel dpr e = do
 
 -- ===== 拡大表示：全員の盤面を横に並べ、左右にスクロールして切り替える =====
 
--- | 拡大表示の中身（全員ぶんの盤面と名前欄）を HTML で作る
+-- | 拡大表示の中身（全員ぶんの盤面と名前欄）を HTML で作る。1人が1ページで、番号は p.i：
+-- | zwho 名前・zlv 腕前・zsub 数字の欄、zcv 盤面・zside HOLD と NEXT の帯（使うときだけ出す）、zco 消した行数と連続回数の枠
 buildZoom :: App -> Effect Unit
 buildZoom app = do
   ps <- Ref.read app.players
