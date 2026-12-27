@@ -101,7 +101,7 @@ type St =
   , wasOnline :: Boolean, lastSave :: Number -- 「遊びながら学習」を、学習が終わったらオンに戻すか（始める前の値。学習中にボタンで変えられる）・前に自動で保存した時刻
   , target :: Maybe Int -- 学習する重み（Nothing：今の重み、Just i：保存した i 番目）
   , slots :: Array Slot, delAsk :: Maybe Int -- 保存してある重みと、削除の確認待ちの番号
-  , ask :: String -- 1回押して確認待ちのボタン（"random"：乱数から作り直す、"initial"：最初の重みに戻す、""：無し。ほかのボタンを押すか、画面を開き直すと取り消し）
+  , ask :: String -- 1回押して確認待ちのボタン（"random"：乱数から作り直す、"initial"：最初の重みに戻す、"slot-load:番号"：保存枠の重みに切り替える、""：無し。ほかのボタンを押すか、画面を開き直すと取り消し）
   , awake :: Boolean -- 学習中は画面を消さない（保存は blk-learnawake）
   , fmt :: String -- ファイルに書き出す形式（formats の id。保存は blk-learnfmt）
   , b64 :: String -- base64 の欄の文字（書き出した safetensors の中身か、貼り付けた文字）
@@ -333,7 +333,7 @@ errHtml s at = if s.err.at == at then "<p class=\"hint warn\" role=\"alert\">" <
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
   field "use" Tx.learn.use "chips"
-    (slotChip s "initial" (cur == initial) (if s.ask == "initial" then Tx.learn.reallyInitial else Tx.learn.initial) <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) sl.name) s.slots))
+    (slotChip s "initial" (cur == initial) (if s.ask == "initial" then Tx.learn.reallyInitial else Tx.learn.initial) <> fold (A.mapWithIndex (\i sl -> slotChip s ("slot-load:" <> show i) (sl.w == cur) (if s.ask == "slot-load:" <> show i then Tx.learn.reallyUse else sl.name)) s.slots))
     <> "<div class=\"field\">" <> lab "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"" <> Tx.learn.namePlaceholder <> "\" aria-label=\"" <> Tx.learn.nameLabel <> "\">"
     <> "<div class=\"chips\">"
@@ -386,7 +386,7 @@ dropSlot i s = renumber gone s { slots = fromMaybe s.slots (A.deleteAt i s.slots
 -- | f：前の番号から新しい番号（消えた枠は Nothing。選んでいたら、初めの選び方に戻す）
 renumber :: (Int -> Maybe Int) -> St -> St
 renumber f s = s
-  { target = s.target >>= f, outTo = s.outTo >>= f, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, delAsk = Nothing }
+  { target = s.target >>= f, outTo = s.outTo >>= f, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, delAsk = Nothing, ask = "" }
   where
   -- 負の数は、枠ではない選び方（destNew など）
   move other k = if k < 0 then k else fromMaybe other (f k)
@@ -593,7 +593,7 @@ action a ts = do
     "b64:import" -> unless s.running pasteWeights
     "import" -> unless s.running importFile
     -- 学習中は、使っている重みや学習の条件が変わる操作を受け付けない（unless s.running）
-    _ | Just i <- idxOf "slot-load:" a -> unless s.running (for_ (A.index s.slots i) loadSlot)
+    _ | Just i <- idxOf "slot-load:" a -> unless s.running (for_ (A.index s.slots i) \sl -> askFirst s (Just sl.w) (loadSlot sl))
     _ | Just i <- idxOf "slot-del:" a -> deleteSlot s i
     _ | Just i <- idxOf "saveto:" a -> unless s.running do
       Ref.modify_ (_ { saveTo = i }) st
@@ -613,22 +613,22 @@ action a ts = do
       for_ s.workers \w -> D.postMsg w { cmd: "stop" }
     "bench" -> unless s.running (runBench s ts)
     -- 押し間違えると今の重みが消えるので、2回目で戻す・作り直す（もう最初の重みなら、消えるものが無いので聞かない）
-    "initial" -> unless s.running $ askFirst s do
+    "initial" -> unless s.running $ askFirst s (Just initial) do
       ok <- N.replace initial
       unless ok (N.fresh >>= void <<< N.replace)
       Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetInitial }) st
       save
-    "random" -> unless s.running $ askFirst s do
+    "random" -> unless s.running $ askFirst s Nothing do
       N.fresh >>= void <<< N.replace
       Ref.modify_ (_ { bench = Nothing, msg = Tx.learn.resetRandom }) st
       save
     _ -> pure unit
   render
   where
-  -- 続けて2回押したときだけ go をする（1回目は、確認待ちにするだけ）
-  askFirst s go = do
+  -- 続けて2回押したときだけ go をする（1回目は、確認待ちにするだけ）。next：go のあとの重み（今と同じなら、消えるものが無いので聞かない）
+  askFirst s next go = do
     cur <- N.current
-    if s.ask == a || (a == "initial" && cur == initial) then go else Ref.modify_ (_ { ask = a }) st
+    if s.ask == a || next == Just cur then go else Ref.modify_ (_ { ask = a }) st
   -- 「種類:番号」の番号を読む
   idxOf pre a' = Str.stripPrefix (Str.Pattern pre) a' >>= fromString
   -- 学習の人数を変えて保存する
