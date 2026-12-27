@@ -21,7 +21,7 @@
 - ビルドが必要：`npm install` のあと `npm run build`（`spago build` で `output/` に PureScript をコンパイルし、`build.mjs`（esbuild）で `dist/app.js`・`dist/aiworker.js`・`dist/trainworker.js` にまとめる）。`index.html` は `dist/app.js` を読む。
 - GitHub Pages は `main` をそのまま公開しているので、**`dist/` もコミットする**（ビルドし忘れると古いまま公開される）。`output/`・`node_modules/`・`.spago/` はコミットしない。
 - このクラウド環境では、spago がパッケージを取るのに `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` が要る（packages.registry.purescript.org を許可した環境「blkotoshi1」を使う）。
-- `npm run build` は index.html の CSS と app.js の読み込みに作った時刻（`?v=…`）を付ける（ブラウザに古い版が残らないように。ワーカーも同じ印で読む）。アプリの名前（`Data/Text` の `appName`）も、index.html と manifest.webmanifest に書き込む（この2つの名前は手で直さない）。
+- `npm run build` は index.html の CSS と app.js の読み込みに作った時刻（`?v=…`）を付ける（ブラウザに古い版が残らないように。ワーカーも同じ印で読む）。アプリの名前（`Data/Text` の `appName`）も、index.html（タブ・対戦画面の上・メニューの題名）と manifest.webmanifest に書き込む（この2つのファイルの名前は手で直さない）。
 - 開いて動かすときは `python3 -m http.server`（`file://` では動かない）。
 - 変更した JavaScript は `node --check js/<ファイル>.js`、PureScript は `npx spago build` で警告なしを確かめる。
 - 見た目を変えたら、スマホ幅（縦向き 360〜412px、横向き）で、盤面・名前欄・操作ボタンがはみ出したり重なったりしないかを確かめる。持ち主は Android の Claude アプリでも開くので、ページが見えている範囲より高い枠に入っている場合（`--app-h` / `--app-top`）も考える。
@@ -55,7 +55,7 @@
 | `src/Blk/Effects.purs` | 盤面の演出と、おじゃまを送る演出（キャンバスでなく、`#fxLayer` の中の小さな `div` を動かす）。表（`tiers`・`fxOptions`・`attackShake`・`attackStyles`）と強さ・長さ・色の値は `Data/Look` |
 | `src/Blk/Sound.purs`（＋`Sound.js`） | 効果音と BGM（作曲）。前半は Web Audio の薄い橋渡し（`Sound.js`）と、その上の音の部品（`tone`・`noise`・`note`・`bell`・`arp`）、後半が効果音と BGM の組み立て。音色（`instruments`）・楽譜（`sfxList`）・曲（`tracks`）・やわらかさは `Data/Sound` |
 | `src/Blk/Perf.purs` | 計測表示（メニューの「計測表示」か、アドレスに `?perf` で fps・処理時間・AI の時間を出す。`?dpr=数` で画素の倍率の上限。`&nodraw`・`&notag`・`&flat`・`&bitmap` で原因を切り分ける） |
-| `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定 |
+| `build.mjs` / `spago.yaml` / `package.json` | ビルドの設定（`build.mjs` は、まとめたあと index.html と manifest.webmanifest に時刻や名前も書き込む） |
 | `tools/aisim.mjs` | AI を Node で動かす確かめ用（`PRESETS=neural NET=重み.json` でニューラルも） |
 | `tools/arena.mjs` | CPU どうしを本物のエンジンで対戦させて勝率を見る（`node tools/arena.mjs neural hard 6`） |
 | `tools/survive.mjs` | 腕前の測り方：おじゃまを降らせながら1人で積んで、生き残った平均の手数を出す（`node tools/survive.mjs 重み.json 100 5 1`。4マス・混ぜ・5マスの3通り。上限2000手）。`aisim` の「500手で何ライン」は上限に近くて差が出ないので、ネットの比べ合いにはこちらを使う |
@@ -63,7 +63,7 @@
 | `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo|3|4 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `fonts/` / `tools/mkfont.py` | 画面で使う文字だけのフォント（太さ 500・800。M PLUS Rounded 1c の、なめらかにする指定を直したもの。CSS での名前は `Blk Rounded`。ライセンスは `fonts/OFL.txt`）と、それを作る道具（Python の fonttools と brotli が要る。元の TTF の取り方は `docs/HISTORY.md`）。画面に出す文字に新しい漢字などを足したら作り直す（作り直すまで、その文字だけ Google Fonts から出る） |
 | `icons/` | アイコンの画像（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
-| `manifest.webmanifest` | ホーム画面に追加したときの名前・アイコン・色 |
+| `manifest.webmanifest` | ホーム画面に追加したときの名前（ビルドで `appName` から入る）・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
 - 調整できる値・表のデータ・絵や音の作り込みの値は `src/Blk/Data/` に置き、画面はその表から作る。ロジックのファイルに数を直に書かない。画面に出す文字は `Data/Text` に置き、ロジックのファイルに日本語の文字列を直に書かない（表の項目の名前はその表に、`index.html` の固定の文字は HTML に置く）。キャッシュや同時に出す数の上限、ワーカーの時間の区切りも `Data/` に置く。使うファイルに残すのは、選択の「今の重み」を表す -1 のような目印の値、保存の鍵、乱数の計算式や単位の換算だけ。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Data/Game` に置き（`Engine` からも出る）、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。

@@ -2,7 +2,8 @@
 //   dist/app.js      … ページ本体（index.html が読み込む）
 //   dist/aiworker.js … AI を別の処理で考えるワーカー
 //   dist/trainworker.js … ニューラルネットを画面なしの自己対戦で学習するワーカー
-// 使い方：npm run build（spago build のあとにこれが動く）
+// そのあと、index.html に作った時刻とアプリの名前を、manifest.webmanifest にアプリの名前を書き込む（どちらも元のファイルを直に書き換える）
+// 使い方：npm run build（spago build のあとにこれが動く。名前は output/ から読むので、先にコンパイルが要る）
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import { appName } from './output/Blk.Data.Text/index.js';
@@ -13,6 +14,7 @@ await build({ ...common, entryPoints: ['js/aiworker.js'], outfile: 'dist/aiworke
 await build({ ...common, entryPoints: ['js/trainworker.js'], outfile: 'dist/trainworker.js' });
 // 古い絵や処理がブラウザに残らないよう、index.html の CSS と app.js の読み込みに作った時刻を付ける（ワーカーも app.js と同じ印で読む）
 const stamp = Date.now().toString(36);
+// アプリの名前を、HTML と JSON にそのまま書ける形にしたもの
 const htmlName = appName.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const jsonName = JSON.stringify(appName);
 rewrite('index.html', [
@@ -30,7 +32,8 @@ rewrite('manifest.webmanifest', [
 ]);
 console.log('dist/app.js・dist/aiworker.js・dist/trainworker.js を作りました');
 
-// ファイルの中の決まった場所（前後の目印にはさまれた所）を書き換える。目印が見つからなければ、古いまま公開しないように止める
+// ファイルの中の決まった場所を書き換える。rules は [探す形, 入れる文字] の並びで、探す形の1つめと2つめの ( ) が前後の目印
+// （目印は残し、間だけを入れ替える。最初に見つかった1か所だけ）。見つからなければ、古いまま公開しないように止める
 function rewrite(file, rules) {
   let s = fs.readFileSync(file, 'utf8');
   for (const [re, text] of rules) {
