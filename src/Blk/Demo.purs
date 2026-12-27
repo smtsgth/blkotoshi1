@@ -353,7 +353,7 @@ drawFrame pl th s m = do
       Cells _ _ _ _ _ -> markLook.grow
     -- 点滅の濃さ（0〜1 をゆっくり行き来する）
     wave = (1.0 + cos (s.beat / markLook.beat * 2.0 * pi)) / 2.0
-    -- 縁（太い線）を先に引き、その上に強調色の枠を重ねる
+    -- 枠の形。下で、縁（太い線）を先に引き、その上に強調色の枠を重ねる
     path = D.beginPath c *> D.roundRect c (r.x - g) (r.y - g) (r.w + g * 2.0) (r.h + g * 2.0) markLook.round
   path
   D.strokeStyle c th.panel

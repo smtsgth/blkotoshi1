@@ -205,7 +205,7 @@ sfxList =
         , Note tone0 { f = mtofI 64, gain = 0.05, decay = 0.035 }
         ]
     }
-  -- 消した行数の音：多いほど、鐘の音が増えて高くなる
+  -- 消した行数の音：多いほど、鐘の音の数が増える（4行は、いちばん高い音まで上がる）
   , { id: "clear1", name: "×1", voices: [ bells [ 79, 84 ] 0.07 0.14 0.35 ] }
   , { id: "clear2", name: "×2", voices: [ bells [ 79, 84, 88 ] 0.065 0.14 0.35 ] }
   , { id: "clear3", name: "×3", voices: [ bells [ 76, 79, 84, 88 ] 0.06 0.14 0.35 ] }
@@ -220,7 +220,7 @@ sfxList =
         , Noise noise0 { dur = 0.25, gain = 0.06, freq = 280.0 }
         ]
     }
-  -- 上へすべる音のあとに、高い鐘を1つ
+  -- 上へすべる音の終わりぎわに、高い鐘を1つ重ねる
   , { id: "attack", name: "攻撃", voices:
         [ Tone tone0 { f = 480.0, glide = 1100.0, dur = 0.18, typ = "triangle", gain = 0.06, decay = 0.08, cutoff = 1800.0 }
         , Bell { m: 91.0, at: 0.12, amp: 0.05, decay: 0.25 }
@@ -246,13 +246,13 @@ sfxList =
   -- 一時停止は下がる2音、再開は同じ2音を上がる向きに
   , { id: "pause", name: "一時停止", voices: [ bells [ 79, 72 ] 0.1 0.1 0.25 ] }
   , { id: "resume", name: "再開", voices: [ bells [ 72, 79 ] 0.1 0.1 0.25 ] }
-  -- 少し下がる音のあとに、高い小さな音
+  -- 少し下がる音の途中から、高い小さな音を重ねる
   , { id: "hold", name: "HOLD", voices:
         [ Note tone0 { f = mtofI 76, glide = mtofI 72, dur = 0.09, typ = "triangle", gain = 0.1, decay = 0.06, cutoff = 2000.0 }
         , Note tone0 { f = mtofI 83, t = 0.05, gain = 0.05, decay = 0.05 }
         ]
     }
-  -- 消した音のすぐあとに重ねる。続くほど高くなる
+  -- 消した音に、少し遅らせて重ねる。続くほど高くなる（comboPitchMax 連続まで）
   , { id: "combo", name: "連続消去", voices: [ RisingArp { notes: [ 84, 88, 91 ], at: 0.18, gap: 0.05, amp: 0.1, decay: 0.3 } ] }
   , { id: "tap", name: "ボタン", voices: [ Note tone0 { f = mtofI 84, gain = 0.08, decay = 0.02 } ] }
   -- のぼる鐘と、低い和音を同時に

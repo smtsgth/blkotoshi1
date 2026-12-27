@@ -268,7 +268,7 @@ note kit b o
   where
   -- はじく音か
   plucked = o.decay > 0.0
-  -- 余韻の長さ：決まった長さか、もとの音の余韻に合わせて伸び縮みさせるか
+  -- 余韻の長さ：決まった長さ（Fixed）か、もとの音の余韻に合わせて伸び縮みさせるか（Follow。もとがのばす音なら、決まった長さ d）
   decayOf = case _ of
     Fixed d -> d
     Follow k d -> if plucked then o.decay * k else d
@@ -495,7 +495,7 @@ composeSong tr =
             if r1.v > (if strong then melodyRules.strongRate else tr.density) then loop (s + 1) cur r1.seed (Arr.snoc out Nothing)
             else
               let
-                -- 表の拍は和音の音から、裏の拍は前の音のとなりから候補を出し、前の音に近いものから選ぶ（急に飛ばないように）
+                -- 表の拍は和音の音から、裏の拍は前の音のとなりから候補を出し、前の音に近いほうの何個か（nearest）の中から選ぶ（急に飛ばないように）
                 cands0 = if s `mod` melodyRules.chordEvery == 0 then map (c + _) melodyRules.chordTones else map (cur + _) melodyRules.passing
                 cands = Arr.sortBy (comparing \x -> absI (x - cur)) cands0
                 r2 = rng r1.seed

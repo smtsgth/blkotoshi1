@@ -108,7 +108,7 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
   // でこぼこ：隣の列との高さの差の合計
   let bump = 0;
   for (let x = 1; x < cols; x++) bump += Math.abs(h[x] - h[x - 1]);
-  // 井戸：両隣（壁の外は、いちばん高いものとして数える）の低いほうより、どれだけ低いか
+  // 井戸：両隣（壁の外は、盤面の高さいっぱいの列として数える）の低いほうより、どれだけ低いか
   let well = 0, wx = -1, pit1 = 0, pit2 = 0, pit3 = 0;
   for (let x = 0; x < cols; x++) {
     const l = x > 0 ? h[x - 1] : rows, r = x < cols - 1 ? h[x + 1] : rows;

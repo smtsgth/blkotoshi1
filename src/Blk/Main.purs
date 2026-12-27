@@ -478,7 +478,7 @@ recordStopped app = do
     for_ m \x -> for_ (A.head games) \g -> do
       let
         lines = Tx.common.lineCount (show g.lines)
-        -- 一覧に出す文（対戦：人数と行数、一人用：モードと得点か行数）
+        -- 一覧に出す文（対戦：人数と、P1 が人なら行数。一人用：モードと、得点か行数。CPU なら強さも）
         result
           | x.n > 1 = Tx.common.versus x.n <> (if me.human then Tx.common.dot <> lines else "")
           | otherwise =

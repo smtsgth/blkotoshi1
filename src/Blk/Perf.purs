@@ -114,7 +114,7 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
     , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
   now <- D.perfNow
   a <- Ref.read acc
-  -- reportMs ごとに、たまったぶんを平均して表示し、数え直す
+  -- reportMs ごとに、たまったぶんの平均と最大を表示し、数え直す
   when (now - a.since >= reportMs && a.frames > 0) do
     d <- D.devicePixelRatio
     r <- D.pixelRatio

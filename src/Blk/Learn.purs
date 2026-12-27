@@ -256,7 +256,7 @@ refresh = do
   toMaybe <$> D.byIdN "learnStatus" >>= \m -> for_ m (flip D.setHtml (statusText s))
   toMaybe <$> D.byIdN "learnBench" >>= \m -> for_ m (flip D.setHtml (benchText s))
 
--- | 学習の画面を開くとき：前に開いたときの確認待ち（削除・作り直し）を取り消して、中身を作る
+-- | 学習の画面を開くとき：前に開いたときの、2回押しのボタンの確認待ち（ask）を取り消して、中身を作る
 opened :: Effect Unit
 opened = Ref.modify_ (_ { ask = "" }) st *> render
 
@@ -335,7 +335,7 @@ slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabled
 askLabel :: St -> String -> String -> String -> String
 askLabel s a normal really = if s.ask == a then really else normal
 
--- | 2回押しで確かめるボタン（cls：class、off：押せないか）。1回押したあとは、太字になって文字が変わる
+-- | 2回押しで確かめるボタン（cls：class、off：押せないか）。1回押したあとは、選んだときの見た目（太字。種類によっては強調色）になって、文字が変わる
 askBtn :: St -> String -> String -> Boolean -> String -> String -> String
 askBtn s a cls off normal really =
   learnBtn a (attr "class" cls <> disabledIf off <> (if s.ask == a then pressed true else "")) (askLabel s a normal really)
@@ -405,7 +405,7 @@ dropSlot i s = renumber gone s { slots = fromMaybe s.slots (A.deleteAt i s.slots
     GT -> Just (k - 1)
 
 -- | 枠を足したり消したりすると、ほかの枠の番号がずれる。選んでいる枠の番号を全部合わせる（合わせないと、別の枠に書き込んでしまう）。
--- | f：前の番号から新しい番号（消えた枠は Nothing。選んでいたら、初めの選び方に戻す）
+-- | f：前の番号から新しい番号（消えた枠は Nothing。選んでいたら、初めの選び方に戻す）。番号の付いた確認待ち（ask）も、別の枠を指してしまうので取り消す
 renumber :: (Int -> Maybe Int) -> St -> St
 renumber f s = s
   { target = s.target >>= f, outTo = s.outTo >>= f, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, ask = "" }
