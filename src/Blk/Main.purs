@@ -878,7 +878,7 @@ newApp = do
     , editing, elapsed, rushT, rushFrom, match, playTime, size, clearArmed, lastTag, measuring, vis
     , stopped, replay, acc, loopGen }
 
--- | 再開・一時停止のボタン。ページが裏に回ったとき（別のアプリに切り替えたとき）は、観戦やリプレイも含めて自動で一時停止し、音も止める。
+-- | 再開・一時停止のボタン（一時停止は、指で押して click が来ないときも止める）。ページが裏に回ったとき（別のアプリに切り替えたとき）は、観戦やリプレイも含めて自動で一時停止し、音も止める。
 -- | 別の窓に移っただけのときは、人が遊んでいるゲームだけ一時停止する（音は止めず、BGM は一時停止中の小さい音で続く）
 bindPause :: App -> Effect Unit
 bindPause app = do
@@ -886,7 +886,9 @@ bindPause app = do
   onClick "pauseBtn" (pause app)
   -- 指で押したとき、ブラウザが click を出さないことがある（盤面をはらった直後の1秒ほどと、ほかの指が画面に触れているとき）。
   -- ボタンの上で指を離して tapClickMs たっても click が来ていなければ、ここで止める。
-  -- 離してすぐには止めない（あとから来る click が、出たばかりのメニューに当たるため）。click で止まっていれば、pause は何もしない
+  -- 離してすぐには止めない（あとから来る click が、出たばかりのメニューに当たるため）。click で止まっていれば、pause は何もしない。
+  -- 指はボタンの外へずらしても pointerup がここに届くので、離した所がボタンの上かを見る（外なら、押すのをやめたと見なす）。
+  -- マウスは click がいつも来るうえ、よそで押してここで離しただけでも pointerup が来るので、除く（ペンは指と同じに扱う）
   el "pauseBtn" >>= \b -> D.on b "pointerup" \e -> when (D.pointerType e /= "mouse") do
     r <- D.rect b
     let
