@@ -411,7 +411,8 @@ playSfx kit x t count = for_ x.voices case _ of
 sfxTable :: O.Object Sfx
 sfxTable = O.fromFoldable (map (\x -> Tuple x.id x) sfxList)
 
--- | 効果音を鳴らす。force でなければ、同じ音が続きすぎないように間引く。arg は連続消去の数（連続消去の音の高さに使う。ほかの音では使わない）
+-- | 効果音を鳴らす。force でなければ、同じ音が続きすぎないように間引く。
+-- | force なら、音が動き始める前（unlock の直後）でも予約して、動き始めたときに鳴らす。arg は連続消去の数（連続消去の音の高さに使う。ほかの音では使わない）
 play :: Sound -> String -> Boolean -> Int -> Effect Unit
 play s name force arg = Ref.read s.graph >>= case _ of
   Nothing -> pure unit
@@ -419,7 +420,7 @@ play s name force arg = Ref.read s.graph >>= case _ of
     st <- state g.ac
     o <- s.opts
     case O.lookup name sfxTable of
-      Just x | st == "running" && o.sfx > 0.0 -> do
+      Just x | (st == "running" || force && st == "suspended") && o.sfx > 0.0 -> do
         t <- now g.ac
         last <- Ref.read s.last
         when (force || t - fromMaybe 0.0 (O.lookup name last) >= sfxTiming.minGap) do

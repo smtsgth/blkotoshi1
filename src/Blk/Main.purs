@@ -40,7 +40,7 @@ import Blk.Perf as Perf
 import Blk.Render as R
 import Blk.Replay as Rp
 import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, layout, nameOf, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
-import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, onClick, ruleNow, targetOf, upTo)
+import Blk.Settings (closestN, dataOf, el, fixed2, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, ruleNow, targetOf, upTo)
 import Blk.Sound as Snd
 import Blk.Stats as S
 
@@ -206,7 +206,7 @@ begin app ps = do
   closeZoom app
   F.clearShots app.attack
   resetCallouts
-  sfx app "start"
+  Snd.unlock app.sound >>= flip when (Snd.play app.sound "start" true 0) -- 最初のタップで始めたときも鳴るように
   hideOverlay app
   pads <- el "pads"
   D.toggleClass pads "off" (not (maybe false _.human (A.head ps)))
@@ -931,23 +931,6 @@ type Controls =
 -- |   Ctrl・Alt・Command と一緒のキーは、どちらにも使わない
 bindControls :: Controls -> Effect Unit
 bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c
-
--- | 押しっぱなしのくり返し1つ。start f：f を、少し待ってからくり返す（前のくり返しは止める）、stop：止める
-newRepeater :: { delay :: Int, every :: Int } -> Effect { start :: Effect Unit -> Effect Unit, stop :: Effect Unit }
-newRepeater time = do
-  t1 <- Ref.new Nothing
-  t2 <- Ref.new Nothing
-  let
-    stop = do
-      Ref.read t1 >>= for_ <@> D.clearTimeout_
-      Ref.read t2 >>= for_ <@> D.clearInterval_
-    begun f = do
-      stop
-      t <- D.setTimeout_ time.delay do
-        i <- D.setInterval_ time.every f
-        Ref.write (Just i) t2
-      Ref.write (Just t) t1
-  pure { start: begun, stop }
 
 -- | ボタン：押しっぱなしで連続入力
 bindButtons :: Controls -> Effect Unit

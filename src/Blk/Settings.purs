@@ -1,6 +1,6 @@
 -- | メニューの設定（端末に「blk-」のキーで保存するもの）の読み込み。項目と初期値は Blk.Data.Ui。
 -- | おじゃまの調整の表（garbageRules。値は Blk.Data.Game）、AI 設定の読み込み、一人用モードの目標、
--- | 画面まわりの小さな道具（数の書き方・ボタンの HTML の組み立て・data-○○ の読み取り）もここ
+-- | 画面まわりの小さな道具（数の書き方・ボタンの HTML の組み立て・data-○○ の読み取り・押しっぱなしのくり返し）もここ
 module Blk.Settings where
 
 import Prelude
@@ -26,6 +26,7 @@ import Data.String.Regex as Re
 import Data.String.Regex.Flags (global)
 import Data.String.Regex.Unsafe (unsafeRegex)
 import Effect (Effect)
+import Effect.Ref as Ref
 
 -- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
 -- | （項目の値は Blk.Data.Game の GarbageRuleSpec。ここで、設定のどの項目を読み書きするかと、値の表し方を足す）
@@ -229,6 +230,25 @@ closestN e sel = toMaybe <$> D.closest e sel
 -- | id の要素が押されたら action をする
 onClick :: String -> Effect Unit -> Effect Unit
 onClick id action = el id >>= \e -> D.on e "click" \_ -> action
+
+-- | 押しっぱなしのくり返し1つ。start f：f を、少し待ってからくり返す（前のくり返しは止める）、stop：止める。
+-- | 窓を移ると、指やキーを離しても知らせが来ないことがあるので、自分で止まる
+newRepeater :: { delay :: Int, every :: Int } -> Effect { start :: Effect Unit -> Effect Unit, stop :: Effect Unit }
+newRepeater time = do
+  t1 <- Ref.new Nothing
+  t2 <- Ref.new Nothing
+  let
+    stop = do
+      Ref.read t1 >>= for_ <@> D.clearTimeout_
+      Ref.read t2 >>= for_ <@> D.clearInterval_
+    begun f = do
+      stop
+      t <- D.setTimeout_ time.delay do
+        i <- D.setInterval_ time.every f
+        Ref.write (Just i) t2
+      Ref.write (Just t) t1
+  D.onWindow "blur" stop
+  pure { start: begun, stop }
 
 -- | id の要素の中で、data-<key> の付いたところ（ボタンなど）が押されたら、その値を渡して f をする
 onPick :: String -> String -> (String -> Effect Unit) -> Effect Unit

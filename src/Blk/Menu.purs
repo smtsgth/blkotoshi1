@@ -34,7 +34,7 @@ import Blk.Render as R
 import Blk.Replay as Rp
 import Blk.Screen (App, aiCfg, aiLabel, applyHelp, applySkin5, clearPlayers, closeZoom, draw, holdCount, inGame, isHumanSlot, layout, setSize, sfx, skinNow)
 import Blk.Settings
-  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, keepFocus, numOf, onClick
+  ( GarbageRule, attr, attrBool, button, chipBtn, closestN, dataOf, disabledIf, el, fixed2, garbageRules, intOf, jsNum, keepFocus, newRepeater, numOf, onClick
   , onPick, pressed, ruleNow, segBtn, targetOf, upTo )
 import Blk.Sound as Snd
 import Blk.Stats as S
@@ -574,10 +574,9 @@ bindStats app = do
     if now - armed > toNumber confirmMs then do
       Ref.write now app.clearArmed
       D.setText statsClear Tx.menu.clearAgain
-      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎたあとに確かめる（間に押し直したら、そのまま）
-        t <- D.dateNow
+      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎても2回目が押されていなければ戻す（押されていたら、「消しました」をそのまま出しておく）
         a <- Ref.read app.clearArmed
-        when (t - a >= toNumber confirmMs) (D.setText statsClear clearLabel)
+        when (a == now) (D.setText statsClear clearLabel)
     else do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
@@ -720,25 +719,18 @@ bindGarbage app = do
     D.queryAll ("[data-reset=\"" <> r.key <> "\"]") >>= traverse_ \b -> D.on b "click" \_ -> setGarbage app r r.def *> showTip r
   -- −／＋ボタン：押しっぱなしで続けて変わる（指とマウスのとき。キーで押したときは下の click）
   for_ garbageRules \r -> D.queryAll ("[data-adj=\"" <> r.key <> "\"]") >>= traverse_ \b -> do
-    t1 <- Ref.new Nothing
-    t2 <- Ref.new Nothing
+    again <- newRepeater adjustRepeat
     before <- Ref.new 0.0 -- 押す前の値
-    let
-      stopRep = do
-        Ref.read t1 >>= traverse_ D.clearTimeout_
-        Ref.read t2 >>= traverse_ D.clearInterval_
     D.on b "pointerdown" \e -> when (D.mainButton e) do
       D.preventDefault e
-      stopRep -- 前の指のくり返しを止めてから始める（指2本で押すと、値が変わり続けた）
       Ref.read app.set >>= \s -> Ref.write (r.get s) before
       d <- maybe 0.0 numOf <$> dataOf b "d"
       let go = adjust app r d *> showTip r
       go
-      t <- D.setTimeout_ adjustRepeat.delay (D.setInterval_ adjustRepeat.every go >>= \i -> Ref.write (Just i) t2)
-      Ref.write (Just t) t1
-    for_ [ "pointerup", "pointerleave" ] \ev -> D.on b ev \_ -> stopRep
+      again.start go
+    for_ [ "pointerup", "pointerleave" ] \ev -> D.on b ev \_ -> again.stop
     -- 指を置いたまま画面をスクロールした：押す前の値に戻す
-    D.on b "pointercancel" \_ -> stopRep *> (Ref.read before >>= setGarbage app r)
+    D.on b "pointercancel" \_ -> again.stop *> (Ref.read before >>= setGarbage app r)
     D.on b "contextmenu" D.preventDefault
     -- キー（Enter・Space）で押したときは pointerdown が来ないので、click で1回ぶん変える
     D.on b "click" \e -> when (D.clickCount e == 0) do
