@@ -138,6 +138,10 @@ keys =
   , Tuple "X" "rotate", Tuple "Z" "rotateLeft", Tuple "C" "hold"
   ]
 
+-- | 遊んでいる間、ブラウザに渡さないキー（Firefox では、ページ内検索が開いてキーを取られ、ゲームが一時停止するため）
+blockedKeys :: Array String
+blockedKeys = [ "/", "'" ]
+
 -- ===== メニューの動き =====
 
 -- | テーマの見本の点に使うブロック

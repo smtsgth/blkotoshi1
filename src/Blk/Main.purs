@@ -25,7 +25,7 @@ import Blk.Data.Game (replayVersion, rushRampMs, seedRange, stepMs)
 import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( aiBudget, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
+  ( aiBudget, blockedKeys, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
   , replayTailMs, screenFps, swipe, tapClickMs, vibes )
 import Blk.Dom as D
 import Blk.Effects as F
@@ -1093,6 +1093,7 @@ bindKeyboard c = do
     case lookup k keys of
       -- くり返すのは、続けて動く操作だけ（Space を押し続けると、何個も落ちていた）
       Just a | ok -> D.preventDefault e *> if A.elem a repeats then press e a else unless (D.keyRepeat e) (c.act a)
+      _ | ok && A.elem k blockedKeys -> D.preventDefault e
       _ -> do
         -- 名前などを打っている欄では、p で再開しない
         typing <- D.matches (D.target e) "input[type=text], textarea"
