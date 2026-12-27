@@ -574,7 +574,7 @@ bindStats app = do
     if now - armed > toNumber confirmMs then do
       Ref.write now app.clearArmed
       D.setText statsClear Tx.menu.clearAgain
-      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎても2回目が押されていなければ戻す（押されていたら、「消しました」をそのまま出しておく）
+      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎても2回目が押されていなければ戻す（2回目で消したか、時間が過ぎてから押し直していたら、いまの表示のまま）
         a <- Ref.read app.clearArmed
         when (a == now) (D.setText statsClear clearLabel)
     else do

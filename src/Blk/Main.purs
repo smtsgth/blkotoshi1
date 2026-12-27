@@ -206,7 +206,7 @@ begin app ps = do
   closeZoom app
   F.clearShots app.attack
   resetCallouts
-  Snd.unlock app.sound >>= flip when (Snd.play app.sound "start" true 0) -- 最初のタップで始めたときも鳴るように
+  Snd.unlock app.sound >>= flip when (Snd.play app.sound "start" true 0) -- 最初のタップで始めたときも鳴るように、force で予約する（sfx だと、音が動き始める前なので鳴らない）
   hideOverlay app
   pads <- el "pads"
   D.toggleClass pads "off" (not (maybe false _.human (A.head ps)))
@@ -941,7 +941,7 @@ bindButtons c = do
     let stop = again.stop *> D.toggleClass b "hold" false
     D.on b "pointerdown" \e -> when (D.mainButton e) do
       D.preventDefault e
-      stop -- 前の指のくり返しを止めてから始める（指2本で押すと、止められないくり返しが残った）
+      stop -- 前の指で押していたぶんを終えてから、押し直しとして始める
       D.toggleClass b "hold" true
       c.act a
       when (A.elem a repeats) (again.start (c.act a))
@@ -1031,7 +1031,7 @@ bindKeyboard c = do
   D.onDoc "keyup" \e -> for_ [ side, down ] \h -> do
     code <- Ref.read h.code
     when (code == D.code e) (release h)
-  D.onWindow "blur" (release side *> release down) -- ほかの窓に移ると、キーを離しても知らせが来ない
+  D.onWindow "blur" (release side *> release down) -- くり返しは自分で止まるが、押していたキーも忘れる（窓を移ると、離しても知らせが来ない）
   D.onDoc "keydown" \e -> unless (D.withModifier e) do -- Ctrl+C や Ctrl+P は、ブラウザに任せる
     let k = D.key e
     ok <- c.active

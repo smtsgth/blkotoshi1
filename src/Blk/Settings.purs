@@ -231,8 +231,8 @@ closestN e sel = toMaybe <$> D.closest e sel
 onClick :: String -> Effect Unit -> Effect Unit
 onClick id action = el id >>= \e -> D.on e "click" \_ -> action
 
--- | 押しっぱなしのくり返し1つ。start f：f を、少し待ってからくり返す（前のくり返しは止める）、stop：止める。
--- | 窓を移ると、指やキーを離しても知らせが来ないことがあるので、自分で止まる
+-- | 押しっぱなしのくり返し1つ。start f：f を、少し待ってからくり返す（前のくり返しは止める。1つのボタンを指2本で押したとき、止められないくり返しが残らないように）、stop：止める。
+-- | 窓を移ると、ボタンやキーを離しても知らせが来ないことがあるので、自分で止まる（そのための listener は外さないので、ボタンごとに起動時に1回だけ作る）
 newRepeater :: { delay :: Int, every :: Int } -> Effect { start :: Effect Unit -> Effect Unit, stop :: Effect Unit }
 newRepeater time = do
   t1 <- Ref.new Nothing
