@@ -656,3 +656,8 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - くり返していた書き方に名前を付けた：リプレイを見ているところか（`Screen.isReplay`）、まだ順位が決まっていない人（`Main.unranked`）、キーで選んでいる所を移す（`Settings.focusOn`）、方眼の線の用意（`Render.gridPen`）、成績の一覧に足す1行（`Stats.Entry`）。操作説明の切り替えは、ほかの設定と同じ `keep` を通す。
 - ほかのファイルから使っていないのに外へ出していた関数を、モジュールの書き出しから外した（`Engine`・`Bits`・`Net`・`Stats`・`Look`・`AIControl`・`Sound`。中では今までどおり使う）。
 - 長い関数（`Screen.layout`・`Main.bindSurface` など）は、順番のある1つの手順なので、そのままにした。
+
+## 注釈の確認（まとめた関数）
+
+- 持ち主の頼み。動きは変えていない。前の直しで変えた12ファイルに、コードと食い違う注釈は無かった。
+- まとめた関数の説明を足した：`isReplay` は見終わったあとも閉じるまで true、`unranked` は詰まったばかりの人も入る、`gridPen` を共通にしている理由、`Stats.Entry` と保存する形（`Recent`）の違い。`Settings` の道具の一覧に `focusOn` を足した。

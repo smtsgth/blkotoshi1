@@ -128,7 +128,7 @@ shownCount app = do
   s <- Ref.read app.set
   pure if g && not (A.null ps) then A.length ps else s.count
 
--- | リプレイを見ているところか
+-- | リプレイを見ているところか（止めているときや、最後まで見終わったあとも、閉じるまでは true）
 isReplay :: App -> Effect Boolean
 isReplay app = isJust <$> Ref.read app.replay
 

@@ -113,7 +113,7 @@ drawBase c look board = do
   D.stroke c
   forWithIndex_ board (drawRowCells c look)
 
--- | 方眼の線を引き始める用意（色と太さ）
+-- | 方眼の線を引き始める用意（色と太さ）。全体を描く drawBase と1行だけ直す drawBaseRow で、線が同じになるように共通にしている
 gridPen :: D.Ctx -> BoardLook -> Effect Unit
 gridPen c look = D.strokeStyle c (look.theme.ink <> gridInk) *> D.lineWidth c 1.0 *> D.beginPath c
 

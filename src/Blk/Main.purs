@@ -297,7 +297,7 @@ stepPlayers app dt ps = do
         when (mustThink && canThink) (Ref.write true thought)
       times n (tickBoard app p)
 
--- | まだ順位が決まっていない（残っている）人
+-- | まだ順位が決まっていない人（いま詰まったばかりの人も、rankOut が順位をつけるまでは入る）
 unranked :: Array Player -> Effect (Array Player)
 unranked = A.filterA \p -> isNothing <$> Ref.read p.rank
 

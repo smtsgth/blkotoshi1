@@ -221,7 +221,7 @@ addTotal g ms t = t
   , maxCombo = max t.maxCombo g.maxCombo
   }
 
--- | 一覧に足す1行（文・ルール・リプレイの名前）
+-- | 一覧に足す1行（文・ルール・リプレイの名前。リプレイを残せなかったら Nothing）。保存する形は Recent で、ルールは文字にする
 type Entry = { text :: String, rule :: Rule, replay :: Maybe String }
 
 -- | 一覧（「最近の結果」か「CPUのゲーム」）の先頭に1件足す（recentMax 件まで）

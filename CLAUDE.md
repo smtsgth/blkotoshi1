@@ -47,7 +47,7 @@
 | `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。橋渡しの `Dom.js` は `tools/` の Node やワーカーからも読むので、`MessageChannel` や `document` は使うときだけ触る |
 | `src/Blk/Learn.purs` | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。保存枠を足す・消すときは `addSlot`・`dropSlot` を通す（ほかの枠の番号がずれるので、選んでいる番号も合わせる）。別のタブが変えた保存枠は `mergeSlots` で取り込む。今の重みや保存枠が消えるボタンは2回押しで確かめる（`action` の `askFirst` と、`askBtn`・`askLabel`。確認待ちは `ask`）。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
 | `src/Blk/Demo.purs` | ルール説明の実演（メニューの「ルール説明」）：小さな盤面2つを本物の `Engine` で台本（`Data/Demo`）どおりに動かし、枠・吹き出し・飛ぶおじゃまを重ねて描く。**`Engine` の乱数や攻撃の表を変えたら、台本どおりに行がそろうかを見て確かめる** |
-| `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）・押しっぱなしのくり返し（`newRepeater`）など） |
+| `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）・キーで選んでいる所の移動（`focusOn`）・押しっぱなしのくり返し（`newRepeater`）など） |
 | `src/Blk/AIControl.purs` | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作 |
 | `src/Blk/Stats.purs` | 成績の記録・表示（一人用・対戦・通算・最近の結果・CPU だけのゲーム。保存は `blk-stats`。モードの表は `Data/Game`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
