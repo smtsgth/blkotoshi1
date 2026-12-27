@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- よこけしのアイコン：落ちてくるT字と、積み上がったブロック（ソーダのテーマの色） -->
+  <!-- よこけしのアイコン：落ちてくるT字と、積み上がったブロック（ソーダのテーマの色）。背景は白。直したら PNG も作り直す -->
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff" stop-opacity=".45"/>
@@ -11,7 +11,7 @@
       <rect width="13" height="13" rx="2.2" fill="url(#g)"/>
     </symbol>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#16324f"/>
+  <rect width="64" height="64" rx="14" fill="#fff"/>
   <!-- 落ちてくるT字 -->
   <use href="#b" x="19" y="5"  width="13" height="13" fill="#a66bff"/>
   <use href="#b" x="5"  y="19" width="13" height="13" fill="#a66bff"/>

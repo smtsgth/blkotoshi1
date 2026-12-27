@@ -62,7 +62,7 @@
 | `tools/speed.mjs` | 自己対戦学習の速さ（手/秒）を測る |
 | `tools/train.mjs` / `tools/mkinit.mjs` | ニューラルネットを Node で画面なしに学習する（`node tools/train.mjs 分 versus|solo|3|4 出力.json`）／学習した重みを `NetInit.purs` にする |
 | `fonts/` / `tools/mkfont.py` | 画面で使う文字だけのフォント（太さ 500・800。M PLUS Rounded 1c の、なめらかにする指定を直したもの。CSS での名前は `Blk Rounded`。ライセンスは `fonts/OFL.txt`）と、それを作る道具（Python の fonttools と brotli が要る。元の TTF の取り方は `docs/HISTORY.md`）。画面に出す文字に新しい漢字などを足したら作り直す（作り直すまで、その文字だけ Google Fonts から出る） |
-| `icons/` | アイコンの画像（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直す |
+| `icons/` | アイコンの画像（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直し、`index.html` と `manifest.webmanifest` の `?v=` の数を増やす |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前（ビルドで `appName` から入る）・アイコン・色 |
 
 - 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
