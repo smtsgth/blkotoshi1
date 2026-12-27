@@ -676,7 +676,7 @@ startReplay app tape speed = do
   Ref.write ps app.players
   begin app ps
 
--- | リプレイを閉じて、メニューの成績に戻る
+-- | リプレイを閉じて、メニューの成績に戻る（盤面の大きさは、設定の値に戻す）
 closeReplay :: App -> Effect Unit
 closeReplay app = do
   Ref.write false app.running
@@ -880,7 +880,8 @@ bindPause :: App -> Effect Unit
 bindPause app = do
   onClick "resumeBtn" (resume app)
   onClick "pauseBtn" (pause app)
-  -- ほかの指で操作ボタンを押したまま、2本目の指で押したとき（click が来ないので、離したときに止める）
+  -- ほかの指が画面に触れたまま（操作ボタンを押している間など）、2本目からの指で押したとき：click が来ないので、離したときに止める。
+  -- 1本目の指は click だけで止める（離したときに止めると、あとから来る click が、出たばかりのメニューに当たる）
   el "pauseBtn" >>= \b -> D.on b "pointerup" \e -> unless (D.isPrimary e) (pause app)
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
