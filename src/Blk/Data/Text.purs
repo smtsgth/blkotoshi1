@@ -216,7 +216,7 @@ type Learn =
   , overwritten :: String, saved :: String, trained :: Int -> String, resetInitial :: String, resetRandom :: String
   , exportedCurrent :: String, exported :: String -> String, copied :: Int -> String, copyFailed :: String
   , pasted :: String, badText :: String, loaded :: String, badFile :: String, using :: String -> String, deleted :: String
-  , noWorker :: String, full :: Int -> String, noRoom :: String, measuring :: String
+  , noWorker :: String, broken :: String, full :: Int -> String, noRoom :: String, measuring :: String
   }
 
 -- | 学習の画面の文字
@@ -266,6 +266,7 @@ learn =
   , using: \name -> "この重みを使います（" <> name <> "）"
   , deleted: "削除しました"
   , noWorker: "このブラウザでは、画面なしの学習ができません"
+  , broken: "学習用のプログラムを動かせなくなったので、止めました。ページを読み直して、もう一度始めてください"
   , full: \max -> "保存枠がいっぱいです（" <> show max <> "個）。不要な重みを削除してください"
   , noRoom: "端末の保存場所に空きがなく、保存できませんでした。不要な重みを削除してください"
   , measuring: "腕前を測っています…"

@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=my5jhv17">
+<link rel="stylesheet" href="css/style.css?v=my5m6hvj">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -81,7 +81,7 @@
       <p class="hint" id="modeHint"></p>
     </div>
     <div class="field"><span class="label">出てくるブロック<small>（次のゲームから）</small></span><div class="seg" id="pieceSeg"></div>
-      <div class="vols" id="ratioBox" hidden><label class="vol"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100"></label></div>
+      <div class="vols" id="ratioBox" hidden><label class="vol" for="ratioIn"><span>5マスの割合<output id="ratioOut">50%</output></span><input type="range" id="ratioIn" min="0" max="100"></label></div>
     </div>
     <div class="field" id="pcolField"><span class="label">5マスのブロックの色</span><div class="seg" id="pcolSeg"></div></div>
     <details class="fold" id="boardFold"><summary>次のブロック・HOLD・盤面</summary>
@@ -89,8 +89,8 @@
       <div class="field"><span class="label">HOLDの数</span><div class="seg" id="holdSeg"></div></div>
       <div class="field"><span class="label">盤面の大きさ</span>
         <div class="vols">
-          <label class="vol"><span>幅<output id="colsOut">10</output></span><input type="range" id="colsIn" step="1"></label>
-          <label class="vol"><span>高さ<output id="rowsOut">20</output></span><input type="range" id="rowsIn" step="1"></label>
+          <label class="vol" for="colsIn"><span>幅<output id="colsOut">10</output></span><input type="range" id="colsIn" step="1"></label>
+          <label class="vol" for="rowsIn"><span>高さ<output id="rowsOut">20</output></span><input type="range" id="rowsIn" step="1"></label>
         </div>
         <div class="chips"><button type="button" class="chip all" id="sizeReset">標準の大きさに戻す</button></div>
         <p class="hint" id="sizeNote" hidden>大きさの変更は「最初から」で反映されます。</p>
@@ -126,9 +126,9 @@
       <div class="field"><span class="label">効果音の音色</span><div class="chips" id="instSeg"></div></div>
       <div class="field"><span class="label">BGM</span><div class="chips" id="bgmSeg"></div></div>
       <div class="vols">
-        <label class="vol"><span>BGMの音量<output id="bgmOut">40</output></span><input type="range" id="bgmVol" min="0" max="100" step="5"></label>
-        <label class="vol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
-        <label class="vol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
+        <label class="vol" for="bgmVol"><span>BGMの音量<output id="bgmOut">40</output></span><input type="range" id="bgmVol" min="0" max="100" step="5"></label>
+        <label class="vol" for="sfxVol"><span>効果音の音量<output id="sfxOut">70</output></span><input type="range" id="sfxVol" min="0" max="100" step="5"></label>
+        <label class="vol" for="softVol"><span>効果音のやわらかさ<output id="softOut">60</output></span><input type="range" id="softVol" min="0" max="100" step="5"></label>
       </div>
       <details class="sfxList"><summary id="sfxSummary">効果音を試聴</summary><div class="chips" id="sfxGrid"></div></details>
     </details>
@@ -189,6 +189,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=my5jhv17"></script>
+<script type="module" src="dist/app.js?v=my5m6hvj"></script>
 </body>
 </html>

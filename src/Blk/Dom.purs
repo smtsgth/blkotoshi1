@@ -439,9 +439,9 @@ foreign import terminate :: Worker -> Effect Unit
 foreign import postAsk :: forall req. Worker -> Int -> req -> Effect Unit
 foreign import onAnswer :: forall res. Worker -> (Int -> res -> Effect Unit) -> Effect Unit -> Effect Unit
 
--- | 学習のワーカーへの命令と、知らせの受け取り
+-- | 学習のワーカーへの命令と、知らせの受け取り（ワーカーを読み込めなかったり、途中で止まったりしたら onErr）
 foreign import postMsg :: forall a. Worker -> a -> Effect Unit
-foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit
+foreign import onMsg :: forall a. Worker -> (a -> Effect Unit) -> Effect Unit -> Effect Unit
 
 -- | AI のワーカーの中：問い合わせを受け取り、答えを返す
 foreign import onAsk :: forall req. (Int -> req -> Effect Unit) -> Effect Unit

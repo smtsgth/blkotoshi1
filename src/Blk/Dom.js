@@ -250,7 +250,10 @@ export const onAnswer = w => f => onErr => () => {
 };
 export const terminate = w => () => { w.terminate(); };
 export const postMsg = w => m => () => { w.postMessage(m); };
-export const onMsg = w => f => () => { w.onmessage = e => f(e.data)(); };
+export const onMsg = w => f => onErr => () => {
+  w.onmessage = e => f(e.data)();
+  w.onerror = () => onErr();
+};
 
 // ===== ワーカー（中の側） =====
 // AI のワーカー：問い合わせを受け取り、答えを返す

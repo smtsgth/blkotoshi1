@@ -492,7 +492,7 @@ poolOf = do
     -- 数が変わったときは作り直す（動いていないときだけ呼ばれる）
     for_ s.workers D.terminate
     ws <- A.catMaybes <$> traverse (const (toMaybe <$> D.newTrainWorker)) (A.range 1 n)
-    for_ (A.mapWithIndex Tuple ws) \(Tuple i w) -> D.onMsg w (onWorker i)
+    for_ (A.mapWithIndex Tuple ws) \(Tuple i w) -> D.onMsg w (onWorker i) broken
     Ref.modify_ (_ { workers = ws }) st
     pure ws
 
@@ -565,13 +565,28 @@ finish :: Array Msg -> Effect Unit
 finish ms = do
   putWeights (averageW ms)
   let games = sum (map _.games ms)
-  Ref.modify_ (\s -> s { running = false, stopping = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = Tx.learn.trained games }) st
+  ended games (Tx.learn.trained games)
+
+-- | 学習を終わりにして、保存し、text を出す。games は今回の学習で遊んだ数（重みは、もう putWeights で入れてあること）
+ended :: Int -> String -> Effect Unit
+ended games text = do
+  Ref.modify_ (\s -> s { running = false, stopping = false, outTo = Nothing, reports = [], stops = [], total = s.total + (games - s.games), games = games, msg = text }) st
   restoreOnline
   D.setWake false
   save
   ok <- Ref.read st >>= \s -> saveSlots s.slots -- 書き戻し先が保存した重みのときも残す
   unless ok (cannot errSave Tx.learn.noRoom)
   render
+
+-- | ワーカーを読み込めなかったり、途中で止まったりしたとき：知らせがそろわず「学習中」のまま止められなくなるので、
+-- | ワーカーを全部捨てて終わりにする（重みは、最後にそろって平均したところまで残る。次に始めるときに作り直す）
+broken :: Effect Unit
+broken = do
+  s <- Ref.read st
+  for_ s.workers D.terminate
+  Ref.modify_ (_ { workers = [] }) st
+  if s.running then ended s.games Tx.learn.broken
+  else when (s.msg == Tx.learn.measuring) (Ref.modify_ (_ { msg = Tx.learn.broken }) st *> render)
 
 -- | 学習中は遊びながらの学習を止めている（重みを取り合わないように）。終わったら元に戻す
 restoreOnline :: Effect Unit
