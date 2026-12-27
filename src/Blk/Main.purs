@@ -1093,6 +1093,7 @@ bindKeyboard c = do
     case lookup k keys of
       -- くり返すのは、続けて動く操作だけ（Space を押し続けると、何個も落ちていた）
       Just a | ok -> D.preventDefault e *> if A.elem a repeats then press e a else unless (D.keyRepeat e) (c.act a)
+      -- 何もしないが、ブラウザにも渡さない（ページ内検索が開くと、窓を移ったときと同じように一時停止する）
       _ | ok && A.elem k blockedKeys -> D.preventDefault e
       _ -> do
         -- 名前などを打っている欄では、p で再開しない

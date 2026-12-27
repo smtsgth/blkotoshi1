@@ -130,7 +130,7 @@ pauseKeys = [ "p", "P", "Escape" ]
 repeats :: Array String
 repeats = [ "left", "right", "down" ]
 
--- | キーボードのキーと操作（パソコンで遊ぶとき）。大文字は CapsLock のとき（Ctrl などと一緒のときは、この表も pauseKeys も使わない）
+-- | キーボードのキーと操作（パソコンで遊ぶとき）。大文字は CapsLock のとき（Ctrl などと一緒のときは、この表も、pauseKeys・blockedKeys も使わない）
 keys :: Array (Tuple String String)
 keys =
   [ Tuple "ArrowLeft" "left", Tuple "ArrowRight" "right", Tuple "ArrowDown" "down", Tuple "ArrowUp" "rotate"
@@ -138,7 +138,8 @@ keys =
   , Tuple "X" "rotate", Tuple "Z" "rotateLeft", Tuple "C" "hold"
   ]
 
--- | 遊んでいる間、ブラウザに渡さないキー（Firefox では、ページ内検索が開いてキーを取られ、ゲームが一時停止するため）
+-- | 自分で操作して遊んでいる間だけ、ブラウザに渡さないキー（ゲームの操作には使わない）。Firefox では、押すとページ内検索が開いて
+-- | キーを取られ、ゲームが一時停止するため。メニュー・一時停止中・リプレイ・観戦中は、ブラウザに任せる
 blockedKeys :: Array String
 blockedKeys = [ "/", "'" ]
 
