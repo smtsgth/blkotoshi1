@@ -173,6 +173,7 @@ or d x = fromMaybe d (toMaybe x)
 -- | 保存してあったもの（無ければ Nothing）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る
 load :: Maybe D.Json -> { best :: Number, win :: Int, games :: Int } -> Data
 load raw old = case raw >>= D.asObject of
+  -- まだ保存が無い：前の版の記録だけを移す（無ければ空）
   Nothing -> empty
     { solo = if old.best > 0.0 then O.singleton legacyKey (solo0 { best = toNullable (Just old.best) }) else O.empty
     , legacy = { win: old.win, games: old.games }
@@ -180,6 +181,7 @@ load raw old = case raw >>= D.asObject of
   -- 項目ごとに、読めたものだけ使う
   Just o ->
     let
+      -- k の中身を、名前で引ける表として読む（形が違えば空の表）
       objectAt k = fromMaybe O.empty (O.lookup k o >>= D.asObject)
     in
       { solo: map fixSolo (objectAt "solo")
@@ -193,6 +195,7 @@ load raw old = case raw >>= D.asObject of
   -- 保存してあった値は型を確かめて読む。合わない項目は初期値にする（壊れた保存値で止まらないように）
   numAt j k = D.field j k >>= D.asNumber
   intAt j k = fromMaybe 0 (floor <$> numAt j k)
+  -- 一人用の1件：ベスト・遊んだ回数・最後までできた回数・ベストの日時・最多の行数・リプレイの名前
   fixSolo j = { best: toNullable (numAt j "best"), plays: intAt j "plays", done: intAt j "done", at: toNullable (numAt j "at"), lines: toNullable (floor <$> numAt j "lines"), replay: replayAt j }
   -- 順位の回数は、人数の上限が増えても足りるように 0 で埋める
   fixVs j =
@@ -260,9 +263,11 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     key = soloKey mode target rule
     old = fromMaybe solo0 (O.lookup key d.solo)
     best = toMaybe old.best
+    -- r1：遊んだ回数だけ増やしたもの、r2：ベストなども直したもの、rec：最多の行数まで入れた、保存する記録
     r1 = old { plays = old.plays + 1 }
     -- タイムは消しきったときだけ。短いほど良い
     sprintNew = done && maybe true (\b -> ms < b) best
+    -- 得点は、0 点でなければ高いほど良い
     scoreNew = game.score > 0 && maybe true (\b -> toNumber game.score > b) best
     { rec: r2, isNew } =
       if mode == "sprint" then
@@ -277,6 +282,7 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     rec =
       if mode == "endless" then r2 { lines = toNullable (Just (max (or 0 r2.lines) game.lines)) }
       else r2
+    -- 「最近の結果」に出す1行
     label = modeLabel mode target
     text = label <> Tx.common.space <> soloResult { mode, target, game, ms, done } <> (if isNew then Tx.stats.newRecord else "")
   in
@@ -343,9 +349,11 @@ replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (t
 -- | メニューの1行：いま選んでいるモード（または人数）の記録
 summary :: Data -> { count :: Int, mode :: String, target :: Int, rule :: Rule } -> String
 summary d { count, mode, target, rule }
+  -- 対戦：その人数での勝敗
   | count > 1 = case O.lookup (show count) d.vs of
       Just v -> Tx.common.versus count <> " " <> Tx.stats.vsRecord v.win v.games
       Nothing -> Tx.common.versus count <> " " <> Tx.stats.noRecord
+  -- 一人用：選んでいるモード・目標・ルールでのベスト（ライン消しは時間、ほかは得点）
   | otherwise =
       let
         label = modeLabel mode target
@@ -363,10 +371,13 @@ statRow hot name v extra = "<div class=\"srow" <> (if hot then " hot" else "") <
 html :: Data -> Rule -> Boolean -> String
 html d rule canReplay =
   "<p class=\"hint\" id=\"replayMsg\">" <> (if canReplay then Tx.stats.replayHint else Tx.stats.replayBusy) <> "</p>"
+    -- 一人用（いまのルールでのベスト）
     <> h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
     <> foldMap soloRows modes
+    -- 対戦
     <> h3 Tx.stats.vs
     <> vsPart
+    -- 通算
     <> h3 Tx.stats.total
     <> row Tx.stats.playCount (Tx.common.times (num t.games))
     <> row Tx.stats.playTime (fmtLong t.time)
@@ -375,12 +386,14 @@ html d rule canReplay =
     <> row Tx.common.quads (Tx.common.times (num t.quads))
     <> row Tx.common.pentas (Tx.common.times (num t.pentas))
     <> row Tx.common.maxCombo (Tx.common.chain t.maxCombo)
+    -- 最近の結果と、CPU だけのゲーム
     <> h3 Tx.stats.recent
     <> recentList d.recent
     <> h3 Tx.stats.cpu
     <> recentList d.cpu
   where
   t = d.total
+  -- 見出し、1行（左に名前・右に値。rowWith は、右端にボタンも付ける）
   h3 text = "<h3>" <> text <> "</h3>"
   row a b = rowWith "" a b
   rowWith button a b = statRow false a b button
@@ -412,6 +425,7 @@ html d rule canReplay =
   -- n 人対戦の1行と、順位ごとの回数（遊んだことのある人数だけ）
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
+      -- rate：勝率(%)、ranks：「1位 3・2位 5」のような、順位ごとの回数
       rate = if v.games > 0 then round (toNumber v.win / toNumber v.games * 100.0) else 0
       ranks = S.joinWith Tx.common.dot (A.mapWithIndex (\k c -> Tx.common.rank (k + 1) <> " " <> show c) (A.take n v.ranks))
     in

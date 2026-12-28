@@ -328,6 +328,7 @@ fillQueue g
 spawn :: String -> Game -> Game
 spawn fromHold g0 =
   let
+    -- NEXT を補充してから、先頭を取り出す（HOLD から出すときは、NEXT は減らない）
     g1 = fillQueue g0
     { kind, g2 } =
       if fromHold /= "" then { kind: fromHold, g2: g1 }
@@ -335,6 +336,7 @@ spawn fromHold g0 =
     cells = cellsOf kind
     { x, y } = spawnAt g2.cfg.cols kind
     piece = { kind, cells, x, y, rot: 0 }
+    -- 新しいブロックには新しい番号（pieceId）を付け、落下と固定の時計を 0 から始める
     g3 = g2 { piece = piece, pieceId = g2.pieceId + 1, gravityT = 0.0, lockT = 0.0, resets = 0 }
   in
     if collides (size g3) g3.board cells x y then g3 { over = true } else g3
@@ -400,8 +402,10 @@ turn q ks g
   | otherwise =
       let
         p = g.piece
+        -- 回したあとのマスの並び
         r = foldl (\c _ -> rotateCells p.kind c) p.cells (A.range 1 q)
       in
+        -- 入る場所が見つかれば、そこへ置く（touched：動かしたので、固定までの時間を測り直す）。どこにも入らなければ回せない
         case A.find (\k -> not (collides (size g) g.board r (p.x + k.kx) (p.y + k.ky))) ks of
           Just k -> Just (touched (g { piece = p { cells = r, x = p.x + k.kx, y = p.y + k.ky, rot = (p.rot + q) `mod` 4 } }))
           Nothing -> Nothing
@@ -458,9 +462,11 @@ update dt g0
 -- | 盤面にブロックを置く（はみ出したら Nothing）
 place :: Array (Array String) -> Piece -> Maybe (Array (Array String))
 place b p
+  -- 1マスでも盤面より上に出ていたら、置けない
   | any (\c -> p.y + c.y < 0) p.cells = Nothing
   | otherwise = Just (foldl put b p.cells)
   where
+  -- 1マスを、ブロックの名前で書き込む
   put bd c =
     let
       y = p.y + c.y
@@ -475,17 +481,21 @@ place b p
 -- |  hard：一気に落としての固定か（演出に使う）
 lock :: Boolean -> Game -> Step
 lock hard g0 = case place g0.board g0.piece of
+  -- ①置けなければ負け
   Nothing -> { game: g0 { over = true }, events: [] }
   Just placed ->
     let
       sz = size g0
+      -- ②そろった行（rows：番号、colors：消えるマスの並び。演出に使う）を除き、上に同じ数だけ空の行を足す
       full row = not (A.elem "" row)
       rows = A.filter (\y -> full (at [] placed y)) (A.range 0 (sz.rows - 1))
       colors = map (\y -> at [] placed y) rows
       kept = A.filter (not <<< full) placed
       cleared = sz.rows - A.length kept
       board = A.replicate cleared (emptyRow sz.cols) <> kept
+      -- ③連続の回数（消せなければ 0 に戻る）
       combo = if cleared > 0 then g0.combo + 1 else 0
+      -- 盤面と、置いた数・何行消しを何回したか・いちばん長い連続を更新する
       g1 = g0
         { board = board
         , placed = g0.placed + 1
@@ -494,8 +504,9 @@ lock hard g0 = case place g0.board g0.piece of
         , maxCombo = max g0.maxCombo combo
         }
       p = g0.piece
+      -- 演出と音に渡す、この固定の様子（置いたマスの位置など）
       info = { cells: map (\c -> { x: p.x + c.x, y: p.y + c.y }) p.cells, rows, colors, cleared, hard, combo }
-      -- 消したら得点とレベル
+      -- 消したら得点とレベルを足す。レベルは、消した行の合計 linesPerLevel 行ごとに1つ上がる。得点は、上がる前のレベルを掛ける
       lvl = if cleared > 0 then (g1.lines + cleared) / linesPerLevel + 1 else g1.level
       g2 =
         if cleared > 0 then g1 { lines = g1.lines + cleared, score = g1.score + at 0 points (min cleared pentaLines) * g1.level, level = lvl }
@@ -508,6 +519,7 @@ lock hard g0 = case place g0.board g0.piece of
       evAtk = if cancel.left > 0 then [ Attack cancel.left ] else []
       -- 消せなかったときは、せり上がれるおじゃまをせり上げる
       gb = if cleared == 0 && pendingReady g3 > 0 then applyGarbage g3 else { game: g3, events: [] }
+      -- ⑥ HOLD をまた使えるようにして、次のブロックを出す（せり上がりで負けたら出さない）
       g4 = gb.game { canHold = true }
       g5 = if g4.over then g4 else spawn "" g4
     in
@@ -518,10 +530,13 @@ lock hard g0 = case place g0.board g0.piece of
 applyGarbage :: Game -> Step
 applyGarbage g =
   let
+    -- せり上がれる分（最大 maxRise 段）と、残り
     take = takeGarbage (\x -> x.at <= g.clock) g.incoming
+    -- 空きの列を乱数で1つ選び、そこだけ空いた行を作る（1回のせり上がりの中では、どの段も同じ列が空く）
     r = randInt g.cfg.cols g.seed
     row = fromMaybe (A.replicate g.cfg.cols garbageMark) (A.updateAt r.v "" (A.replicate g.cfg.cols garbageMark))
     n = take.n
+    -- 上に押し出される行に1マスでも残っていたら、負け
     gone = A.take n g.board
     topOut = any (\rw -> any (_ /= "") rw) gone
     board = A.drop n g.board <> A.replicate n row
@@ -594,13 +609,16 @@ offsetGarbage a xs = case A.uncons xs of
 takeGarbage :: forall r. ({ n :: Int | r } -> Boolean) -> Array { n :: Int | r } -> { n :: Int, rest :: Array { n :: Int | r } }
 takeGarbage ready = go 0
   where
+  -- m：ここまでに取り出した段数
   go m xs = case A.uncons xs of
     Just { head, tail } | m < maxRise && ready head ->
       let
+        -- この1件から取り出す段数。全部取れたら次の1件へ、途中で上限になったら、残りの段数を戻して終わり
         k = min (maxRise - m) head.n
       in
         if head.n - k == 0 then go (m + k) tail
         else { n: m + k, rest: A.cons (head { n = head.n - k }) tail }
+    -- 上限に届いたか、まだせり上がれないものに当たったら終わり（順番は飛ばさない）
     _ -> { n: m, rest: xs }
 
 -- | 溜まっているおじゃまの合計段数

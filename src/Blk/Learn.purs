@@ -264,23 +264,29 @@ render = do
     -- 上から：様子と腕前、始める／止める、人数・並列の数、学習する重みと保存先、画面の点灯、遊びながら学習、
     -- 重みの保存枠とファイル（slotsHtml）、腕前を測る・乱数から作り直す
     D.setHtml e $
+      -- 様子と腕前（学習中は、ここだけ refresh が書き直す）
       "<p class=\"record\" id=\"learnStatus\">" <> statusText s <> "</p>"
         <> "<p class=\"record sub\" id=\"learnBench\">" <> benchText s <> "</p>"
+        -- 始める・止める（止めている途中は押せない）
         <> "<div class=\"actions\">"
         <> (if s.running then learnBtn "stop" (attr "class" "main" <> disabledIf s.stopping) Tx.learn.stop else learnBtn "start" (attr "class" "main") Tx.learn.start)
         <> "</div>"
+        -- 学習の条件：人数・並列の数（0 は自動）。学習中は変えられない
         <> field "players" Tx.learn.players "seg"
           (A.foldMap (\n -> learnBtn ("players:" <> show n) (pressed (s.players == n) <> disabledIf s.running) (Tx.common.people n)) (A.range 1 maxPlayers))
         <> field "par" Tx.learn.par "seg"
           (A.foldMap (\n -> learnBtn ("par:" <> show n) (pressed (s.par == n) <> disabledIf s.running) (if n == 0 then Tx.learn.auto else show n)) (A.range 0 maxWorkers))
+        -- どの重みから学習するか、結果をどこへ書くか
         <> field "target" Tx.learn.target "chips"
           (targetChip s targetCurrent Tx.learn.current <> fold (A.mapWithIndex (\i sl -> targetChip s i sl.name) s.slots))
         <> field "dest" Tx.learn.dest "chips"
           ( destChip s destSame Tx.learn.same <> destChip s destCurrent Tx.learn.current
               <> fold (A.mapWithIndex (\i sl -> destChip s i sl.name) s.slots) <> destChip s destNew Tx.learn.newSlot )
+        -- オン・オフの設定
         <> field "awake" Tx.learn.awake "seg" (onOff "awake" s.awake)
         <> field "online" Tx.learn.online "seg" (onOff "online" on)
         <> slotsHtml curW s
+        -- 腕前を測る・乱数から作り直す（2回押し）と、学習したゲームの合計
         <> "<div class=\"chips\">"
         <> learnBtn "bench" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.measure
         <> askBtn s "random" "chip all" s.running Tx.learn.randomize Tx.learn.reallyRandomize
@@ -355,7 +361,9 @@ errHtml s at = if s.err.at == at then "<p class=\"hint warn\" role=\"alert\">" <
 slotsHtml :: Array Number -> St -> String
 slotsHtml cur s =
   field "use" Tx.learn.use "chips"
+    -- 使う重み：最初の重みと保存枠。今の重みと同じものに印が付く（2回押しで切り替わる）
     (slotChip s "initial" (cur == initial) (askLabel s "initial" Tx.learn.initial Tx.learn.reallyInitial) <> fold (A.mapWithIndex (\i sl -> let a = "slot-load:" <> show i in slotChip s a (sl.w == cur) (askLabel s a sl.name Tx.learn.reallyUse)) s.slots))
+    -- 重みの保存：名前の欄、保存先（新しい枠か、上書きする枠）、保存のボタン
     <> "<div class=\"field\">" <> lab "save" (Tx.learn.saveTitle (A.length s.slots) slotMax)
     <> "<input type=\"text\" id=\"slotName\" class=\"slotname\" maxlength=\"" <> show slotNameMax <> "\" placeholder=\"" <> Tx.learn.namePlaceholder <> "\" aria-label=\"" <> Tx.learn.nameLabel <> "\">"
     <> "<div class=\"chips\">"
@@ -365,11 +373,13 @@ slotsHtml cur s =
     <> "<div class=\"actions\">" <> learnBtn "slot-save" (attr "class" "main") Tx.learn.saveCurrent <> "</div>"
     <> errHtml s errSave
     <> "</div>"
+    -- ファイル：形式を選ぶボタンと、書き出し・読み込み
     <> "<div class=\"field\">" <> lab "file" Tx.learn.file <> "<div class=\"seg\">"
     <> A.foldMap (\f -> learnBtn ("fmt:" <> f.id) (pressed (s.fmt == f.id)) f.name) formats
     <> "</div><div class=\"chips\">"
     <> learnBtn "export:cur" (attr "class" "chip all") Tx.learn.writeFile
     <> learnBtn "import" (attr "class" "chip all" <> disabledIf s.running) Tx.learn.readFile
+    -- base64 のときだけ、文字を貼り付ける欄と、コピー・貼り付けのボタン
     <> (if s.fmt == "base64" then
           "</div><textarea id=\"b64Box\" class=\"b64box\" rows=\"4\" spellcheck=\"false\" placeholder=\"" <> Tx.learn.b64Placeholder <> "\" aria-label=\"" <> Tx.learn.b64Label <> "\"></textarea>"
             <> "<div class=\"chips\">" <> learnBtn "b64:copy" (attr "class" "chip all") Tx.learn.copy
@@ -378,6 +388,7 @@ slotsHtml cur s =
     <> "</div>"
     <> errHtml s errFile
     <> "</div>"
+    -- 保存枠の一覧
     <> (if A.null s.slots then "<p class=\"hint\">" <> Tx.learn.noSlots <> "</p>" else "<ul class=\"slots\">" <> fold (A.mapWithIndex row s.slots) <> "</ul>")
   where
   -- 「今の重みを保存」の保存先のボタン（学習中は新しい枠だけ選べる）
@@ -504,14 +515,17 @@ type Msg = { type :: String, w :: Array Number, games :: Int, moves :: Int, avgM
 onWorker :: Int -> Msg -> Effect Unit
 onWorker i m = do
   case m.type of
+    -- 学習の途中の知らせ。止めている途中（stopped が届き始めたあと）に来たものは使わない
     "progress" -> do
       s <- Ref.read st
       when (s.running && A.null s.stops) (gather i m)
+    -- 止まった知らせ（最後の重みつき）。全部のワーカーのぶんがそろったら締める
     "stopped" -> do
       s <- Ref.read st
       let stops = A.snoc s.stops m
       Ref.modify_ (_ { stops = stops }) st
       when (A.length stops >= A.length s.workers) (finish stops)
+    -- 腕前の結果
     "bench" -> do
       s0 <- Ref.read st
       cur <- targetWeights s0
@@ -616,6 +630,7 @@ action a ts = do
       Ref.modify_ (_ { awake = on }) st
       D.storeSet "learnawake" on
       when s.running (D.setWake on)
+    -- 保存と、書き出し（今の重み・保存枠）
     "slot-save" -> saveCurrent s
     "export:cur" -> do
       cur <- N.current
@@ -625,6 +640,7 @@ action a ts = do
     _ | Just i <- idxOf "export:" -> for_ (A.index s.slots i) \sl -> do
       writeFile s.fmt sl.t sl.name sl.w
       tell (Tx.learn.exported sl.name)
+    -- ファイルの形式、base64 のコピー・貼り付け、ファイルの読み込み
     _ | Just v <- after "fmt:" -> do
       let f = fmtOr v
       Ref.modify_ (_ { fmt = f }) st
@@ -638,6 +654,7 @@ action a ts = do
     _ | Just i <- idxOf "slot-del:" -> unless (writing s i) (askFirst s Nothing (deleteSlot i))
     "initial" -> idle $ askFirst s (Just initial) (useInitial *> switched Tx.learn.resetInitial)
     "random" -> idle $ askFirst s Nothing (useRandom *> switched Tx.learn.resetRandom)
+    -- 選ぶだけのボタン：保存先・結果の書き込み先・学習する重み（負の数は、枠ではない選び方の印）・並列の数・人数
     _ | Just i <- idxOf "saveto:" -> idle (Ref.modify_ (_ { saveTo = i }) st)
     _ | Just i <- idxOf "dest:" -> idle (Ref.modify_ (_ { dest = i }) st)
     _ | Just i <- idxOf "target:" -> idle (Ref.modify_ (_ { target = if i < 0 then Nothing else Just i, bench = Nothing }) st)
@@ -647,6 +664,7 @@ action a ts = do
     _ | Just n <- idxOf "players:" -> idle do
       Ref.modify_ (_ { players = playersOr n }) st
       D.storeSet "learnplayers" (playersOr n)
+    -- 始める・止める・腕前を測る
     "start" -> idle (startTraining s ts)
     -- 頼むのは1回だけ（2回頼むと「止めた」の知らせも2回来て、書き戻し先を忘れたあとに、今の重みへ書き込んでいた）
     "stop" -> when (s.running && not s.stopping) do
@@ -677,7 +695,9 @@ saveCurrent s = do
       _ -> ""
     auto = Tx.learn.autoName (fmtDate now) s.total lines
     name = if Str.trim typed == "" then auto else Tx.learn.namedAt (Str.trim typed) (fmtDate now)
+  -- 上書きのとき、名前を打っていなければ、枠の元の名前のままにする（keepName）
   ok <- putSlot { at: errSave, name, keepName: Str.trim typed == "", w: N.copyOf cur, done: Tx.learn.saved }
+  -- 保存できたら、打っていた名前の欄を空にする
   when ok (Ref.modify_ (_ { slotName = "" }) st)
 
 -- | 今の重みを base64 の文字にして、欄に出してコピーする（コピーできたかはあとで分かるので、分かったときに知らせを出して render する）
@@ -744,6 +764,7 @@ startTraining :: St -> TrainSettings -> Effect Unit
 startTraining s ts = do
   ws <- poolOf
   let fresh = s.dest == destNew
+  -- ワーカーを作れないか、新しい枠を足せないときは、始めずに知らせる
   if A.null ws then tell Tx.learn.noWorker
   else if fresh && isFull s then tell (Tx.learn.full slotMax)
   else do
@@ -754,6 +775,7 @@ startTraining s ts = do
     when fresh do
       now <- D.dateNow
       Ref.modify_ (addSlot { name: Tx.learn.trainedName (fmtDate now), t: now, w: N.copyOf cur } >>> (_ { target = Just 0, dest = destSame })) st
+    -- 学習中は、遊びながらの学習を止める（元の設定は wasOnline に覚えておき、終わったら戻す）
     Ref.write false N.learnOn
     Ref.modify_
       ( \x -> x
@@ -764,6 +786,7 @@ startTraining s ts = do
       )
       st
     D.setWake s.awake
+    -- 全部のワーカーに、同じ重みと条件を渡して始める（腕前をときどき測るのは、最初の1つだけ）
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
       D.postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
 

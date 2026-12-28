@@ -110,6 +110,7 @@ init = do
 -- | 1フレームぶん。gap：前のフレームからの間隔、work：このフレームの処理時間、paint：そのうち描画
 frame :: Number -> Number -> Number -> Effect Unit
 frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>= for_ <@> \e -> do
+  -- 数を足していく（late：前のフレームから lateMs より長くあいた回数）
   Ref.modify_ (\a -> a
     { frames = a.frames + 1, work = a.work + work, workMax = max a.workMax work, paint = a.paint + paint
     , gapMax = max a.gapMax gap, late = a.late + (if gap > lateMs then 1 else 0) }) acc
@@ -120,11 +121,13 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
     d <- D.devicePixelRatio
     r <- D.pixelRatio
     let
+      -- n：フレームの数、sec：その間の秒数、ai：AI が1手考えた時間の平均と最大（考えていなければ -）
       n = toNumber a.frames
       sec = (now - a.since) / 1000.0
       ms = S.num1
       ai = if a.ai == 0 then "-" else Tx.perf.aiTime (ms (a.aiSum / toNumber a.ai)) (ms a.aiMax)
     D.setText e
+      -- 3行：（切り分けのスイッチ）fps と遅れ、処理と描画の時間、AI の時間と画素の倍率
       ( (if A.null flags then "" else "[" <> Str.joinWith " " flags <> "] ") <> Tx.perf.frames (show (round (n / sec))) (show a.late) (ms a.gapMax) <> "\n"
           <> Tx.perf.work (ms (a.work / n)) (ms (a.paint / n)) (ms a.workMax) <> "\n"
           <> Tx.perf.ai ai (ms r) (ms d)

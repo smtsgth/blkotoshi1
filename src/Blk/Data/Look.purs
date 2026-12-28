@@ -17,16 +17,20 @@ fontFamily = "\"Blk Rounded\", \"M PLUS Rounded 1c\", system-ui, sans-serif"
 -- | 色のテーマの値：背景・パネル・盤面・文字・弱い文字・強調・ボタン・おじゃま、各ブロックの色。
 -- | pentoHue は、5マスの色の並びの始まり（色相、度）
 type ThemeSpec =
+  -- 保存する値と、画面に出す名前
   { id :: String
   , name :: String
   , pentoHue :: Number
+  -- 画面の背景・パネル（カードや枠の地）・盤面の地
   , bg :: String
   , panel :: String
   , board :: String
+  -- 文字・弱い文字（説明など）・強調の色・ボタンの地
   , ink :: String
   , dim :: String
   , acc :: String
   , btn :: String
+  -- おじゃまのマスの色と、4マスのブロック7種の色（名前で引く。5マスの色は pentoHue から計算する）
   , garbage :: String
   , blocks :: O.Object String
   }
@@ -41,6 +45,7 @@ sodaSpec =
 -- | 色のテーマの表（メニューの選択肢になる）
 themeSpecs :: Array ThemeSpec
 themeSpecs =
+  -- 初めのテーマ（上の sodaSpec）。並びの順に、メニューに出る
   [ sodaSpec
   , { id: "strawberry", name: "いちごミルク", pentoHue: 330.0, bg: "#ffdde8", panel: "#ffffff", board: "#fff5f8", ink: "#4a1d2e", dim: "#9a6578", acc: "#ff3d7f", btn: "#ffc4d7", garbage: "#dcbac6"
     , blocks: O.fromHomogeneous { "I": "#ff8fb8", "O": "#ffcf5c", "T": "#cf78ff", "S": "#6fd690", "Z": "#ff5072", "J": "#8a9dff", "L": "#ffa057" }
@@ -105,6 +110,7 @@ glossSpec =
 -- | ブロックの見た目の表（メニューの選択肢になる）
 skinSpecs :: Array SkinSpec
 skinSpecs =
+  -- 値はどれも1マスの大きさに対する割合（〜Min は px、light・dark・edge の一部は明るさの増減。正なら明るく、負なら暗く）
   [ glossSpec
   , { id: "flat", name: "フラット", shape: Flat { edge: -0.15, edgeW: 0.06, edgeMin: 1.0 } }
   , { id: "retro", name: "レトロ", shape: Retro { bevel: 0.17, bevelMin: 1.0, light: 0.5, dark: -0.35 } }

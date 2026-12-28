@@ -11,6 +11,7 @@ if (!file) { console.log('使い方: node tools/survive.mjs 重み.json [ゲー�
 const w = loadWeights(file);
 if (!N.replace(w)()) { console.error('重みの数が合いません（', w.length, '個）'); process.exit(1); }
 const t0 = Date.now(); const out = [];
+// 3通りのルールで、同じ数だけ遊んで測る
 for (const pieces of ['tetro', 'mix', 'pento']) {
   const cfg = { ...T.defaultConfig, pieces, maxPieces: 2000 };
   const b = T.survival(cfg)(w)(Number(games))(Number(every))(Number(lines))();

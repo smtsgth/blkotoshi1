@@ -249,6 +249,7 @@ say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
           count = A.length (A.filter isText lifted)
           trimmed = if count >= textStack.max then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
         in
+          -- 新しい文字は、いちばん後ろ（手前）に足す
           s { items = A.snoc trimmed (item lifeMs.text (Text { text, acc, size, pop, lift: 0.0 })) }
     )
     fx.st
@@ -344,8 +345,10 @@ drawRowFlash { c, cell, theme, cols } ys tier p = do
 drawSweep :: Board -> Number -> Number -> Number -> Effect Unit
 drawSweep { c, cell, cols } top bottom p = do
   let
+    -- x：帯の真ん中（p が 0→1 で、左の外から右の外まで動く）、w：真ん中から端までの幅
     x = (p * sweepLook.span - sweepLook.lead) * cols * cell
     w = cell * sweepLook.width
+  -- 真ん中が明るく、両端が透ける、横向きの濃淡
   g <- D.linearGradient c (x - w) 0.0 (x + w) 0.0
   D.addStop g 0.0 sweepLook.edge
   D.addStop g 0.5 sweepLook.center
@@ -577,15 +580,20 @@ updateShots :: AttackFx -> Number -> Effect Unit
 updateShots fx dt = do
   shots <- Ref.read fx.shots
   let
+    -- 全部の弾の時計を dt 進める（t が負の弾は、まだ出番待ち）
     moved = map (\s -> s { t = s.t + dt }) shots
+    -- まだ知らせていない弾（hit がある）が、相手に着いたか。ビームは伸びきったとき
     arrived s = case s.hit of
       Just _ -> s.t >= (if s.style == "beam" then beamMs.reach else s.life)
       Nothing -> false
+    -- 届いた弾の知らせを集め、その弾からは外す（2回知らせないように）
     hits = A.mapMaybe (\s -> if arrived s then s.hit else Nothing) moved
     next = map (\s -> if arrived s then s { hit = Nothing } else s) moved
+    -- はじける輪も消えたら終わり
     done s = s.t >= s.life + burstMs
   traverse_ removeParts (A.filter done next)
   Ref.write (A.filter (not <<< done) next) fx.shots
+  -- 一覧を書き戻してから知らせる
   sequence_ hits
 
 -- | 部品を今の位置・濃さにする

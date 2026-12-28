@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import { appName } from './output/Blk.Data.Text/index.js';
 
+// まとめ方：1つのファイルに・モジュールの形で・縮めて（minify）・注釈は残さない
 const common = { bundle: true, format: 'esm', target: 'es2020', minify: true, legalComments: 'none', logLevel: 'warning' };
 await build({ ...common, entryPoints: ['js/main.js'], outfile: 'dist/app.js' });
 await build({ ...common, entryPoints: ['js/aiworker.js'], outfile: 'dist/aiworker.js' });

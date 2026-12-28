@@ -60,12 +60,15 @@ foreign import data Param :: Type
 foreign import data Buffer :: Type
 foreign import data Timer :: Type
 
+-- Web Audio の命令そのまま（〜Impl）。使うのは、下の同じ名前のほう
+-- 音全体：作る（使えないブラウザでは null）・様子（"running" など）・いまの時刻（秒）・動かす・止める・出口（スピーカー）
 foreign import newContextImpl :: Effect (Nullable Ctx)
 foreign import stateImpl :: EffectFn1 Ctx String
 foreign import nowImpl :: EffectFn1 Ctx Number
 foreign import resumeImpl :: EffectFn1 Ctx Unit
 foreign import suspendImpl :: EffectFn1 Ctx Unit
 foreign import destination :: Ctx -> Node
+-- 音の部品：大きすぎる音を抑える・音量・発振器（波の形）・フィルター（種類・周波数・鋭さ）・録った音・残響。connect で順につなぐ
 foreign import compressorImpl :: EffectFn1 Ctx Node
 foreign import gainImpl :: EffectFn1 Ctx Node
 foreign import oscImpl :: EffectFn2 Ctx String Node
@@ -73,17 +76,23 @@ foreign import filterImpl :: EffectFn4 Ctx String Number Number Node
 foreign import sourceImpl :: EffectFn2 Ctx Buffer Node
 foreign import convolverImpl :: EffectFn2 Ctx Buffer Node
 foreign import connectImpl :: EffectFn2 Node Node Unit
+-- 部品のつまみ（音量・周波数・わずかな高さのずれ）
 foreign import gainParam :: Node -> Param
 foreign import freqParam :: Node -> Param
 foreign import detuneParam :: Node -> Param
+-- つまみの動かし方：すぐ変える・決まった時刻に変える・まっすぐ動かす・比で動かす（高さをすべらせる）・
+-- 目標へだんだん近づける（最後の数は速さ。小さいほど速い）
 foreign import setValueImpl :: EffectFn2 Param Number Unit
 foreign import setAtImpl :: EffectFn3 Param Number Number Unit
 foreign import linearToImpl :: EffectFn3 Param Number Number Unit
 foreign import expToImpl :: EffectFn3 Param Number Number Unit
 foreign import targetAtImpl :: EffectFn4 Param Number Number Number Unit
+-- 鳴らし始める時刻と止める時刻
 foreign import startStopImpl :: EffectFn3 Node Number Number Unit
+-- 残響の響き（長さ・小さくなる速さ）と、雑音1秒ぶん
 foreign import impulseImpl :: EffectFn3 Ctx Number Number Buffer
 foreign import noiseImpl :: EffectFn1 Ctx Buffer
+-- くり返しのタイマー（BGM の予約に使う）
 foreign import setIntervalImpl :: EffectFn2 Int (Effect Unit) Timer
 foreign import clearIntervalImpl :: EffectFn1 Timer Unit
 -- | 32ビットの掛け算（Math.imul）
@@ -201,6 +210,7 @@ shortIn b = if b.sfx then sfxShort else 1.0
 tone :: Kit -> Bus -> ToneOpts -> Effect Unit
 tone kit b oRaw = do
   let
+    -- sh：長さの倍率（効果音は短め）、k：やわらかさ（BGM は 0 なので、下の変化は付かない）
     sh = shortIn b
     o0 = oRaw { dur = oRaw.dur * sh, decay = oRaw.decay * sh, release = oRaw.release * sh }
     k = softIn kit b
@@ -216,16 +226,20 @@ tone kit b oRaw = do
           , typ = if k >= softness.roundFrom && o0.typ == "triangle" then "sine" else o0.typ -- 角のある音色を丸い音色に
           }
     ac = kit.g.ac
+  -- 部品：発振器・音量・高い音を削るフィルター
   o1 <- osc ac o.typ
   g <- gain ac
   lp <- filter ac "lowpass" o.cutoff toneQ
+  -- 高さ：glide があれば、鳴っている間に、その高さへすべらせる
   setAt (freqParam o1) o.f o.t
   when (o.glide > 0.0) (expTo (freqParam o1) o.glide (o.t + o.dur))
   setValue (detuneParam o1) o.detune
+  -- 音量：0 から attack 秒で上げ、decay があればすぐ減り始める。無ければ dur だけのばしてから消す
   setAt (gainParam g) 0.0 o.t
   linearTo (gainParam g) o.gain (o.t + o.attack)
   if o.decay > 0.0 then targetAt (gainParam g) 0.0 (o.t + o.attack) o.decay
   else targetAt (gainParam g) 0.0 (o.t + o.dur) (o.release / fading.fade)
+  -- つないで、消え切るころに止める
   connect o1 lp
   connect lp g
   connect g b.node
@@ -362,16 +376,22 @@ graphOf s = Ref.read s.graph >>= case _ of
   Nothing -> do
     mac <- toMaybe <$> newContext
     case mac of
+      -- Web Audio の無いブラウザ
       Nothing -> pure Nothing
       Just ac -> do
+        -- 出口：音が重なって大きくなりすぎるのを抑えてから、スピーカーへ
         out <- compressor ac
         connect out (destination ac)
+        -- 残響：だんだん小さくなる雑音を響きの型にする（数が多く、作るのに時間がかかる）
         verb <- convolver ac =<< impulse ac reverb.sec reverb.falloff
         connect verb out
+        -- 効果音と BGM の、それぞれの通り道
         sb <- bus ac out verb reverbSend.sfx
         bb <- bus ac out verb reverbSend.bgm
+        -- 雑音は1秒ぶんを1つだけ作って、使い回す
         noiseBuf <- newNoise ac
         let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, noiseBuf }
+        -- 覚えておき、いまの音量の設定を当てる
         Ref.write (Just g) s.graph
         applyVolume s
         pure (Just g)
@@ -417,11 +437,13 @@ resume s = Ref.read s.graph >>= for_ <@> \g -> resumeCtx g.ac
 -- | 効果音1つを t から鳴らす（音の並びは Blk.Data.Sound の sfxList）。count は連続消去の数（RisingArp の高さ）
 playSfx :: Kit -> Sfx -> Number -> Int -> Effect Unit
 playSfx kit x t count = for_ x.voices case _ of
+  -- 楽譜の中の時刻は、効果音の始まりからの秒数なので、鳴らし始める時刻 t を足す
   Tone o -> tone kit sb o { t = t + o.t }
   Note o -> note kit sb o { t = t + o.t }
   Noise o -> noise kit sb o { t = t + o.t }
   Arp a -> arp kit a.notes (t + a.at) a.gap a.amp a.decay
   RisingArp a -> do
+    -- 連続するほど高くする（上限 comboPitchMax まで）
     let up = min count comboPitchMax - comboFrom
     arp kit (map (_ + up) a.notes) (t + a.at) a.gap a.amp a.decay
   Bell v -> bell kit sb v.m (t + v.at) v.amp v.decay
@@ -441,11 +463,14 @@ play s name force arg = Ref.read s.graph >>= case _ of
     st <- state g.ac
     o <- s.opts
     case O.lookup name sfxTable of
+      -- 鳴らせるのは、音が動いているとき（force なら、動き出す前も）で、音量が 0 でないとき
       Just x | (st == "running" || force && st == "suspended") && o.sfx > 0.0 -> do
         t <- now g.ac
         last <- Ref.read s.last
+        -- 同じ音を最後に鳴らした時刻から、minGap より近ければ飛ばす
         when (force || t - fromMaybe 0.0 (O.lookup name last) >= sfxTiming.minGap) do
           Ref.write (O.insert name t last) s.last
+          -- 少しだけ先（lead）に予約する
           k <- softOf s
           playSfx { g, soft: k, inst: o.inst } x (t + sfxTiming.lead) arg
       _ -> pure unit
@@ -522,10 +547,12 @@ playStep :: Kit -> Track -> Song -> Int -> Number -> Number -> Effect Unit
 playStep kit tr song step t sd = do
   let
     b = kit.g.bgmBus
+    -- barIdx：何小節目か、st：小節の中の何番目か、c：この小節の和音の根音（度数）、chord：その和音の3つの音
     barIdx = step `div` steps
     st = step `mod` steps
     c = at tr.prog (barIdx `mod` progBars)
     chord = map (c + _) bgmParts.chord
+    -- noteAt：メロディの i 番目（休みなら Nothing）
     melodyLen = Arr.length song.melody
     noteAt i = join (Arr.index song.melody i)
     pad = bgmParts.pad
@@ -536,6 +563,7 @@ playStep kit tr song step t sd = do
       tone kit b pad.voice { f = mtofI (midiOf tr d), t = t, dur = sd * toNumber steps * pad.length, detune = det }
   when (Arr.elem st bass.steps) do -- ベース
     tone kit b bass.voice { f = mtofI (midiOf tr c - bass.down), t = t, decay = sd * bass.decay }
+  -- 分散和音で、いま鳴らす音
   let chordNote = midiOf tr (at chord (at arpOrder st))
   if tr.arp == "pluck" then -- 分散和音
     tone kit b bgmParts.pluck { f = mtofI chordNote, t = t }
@@ -545,6 +573,7 @@ playStep kit tr song step t sd = do
     Nothing -> pure unit
     Just m -> do
       let
+        -- 次の音か、上限まで、何個ぶんのばすか
         len = holdLen 1
         holdLen l = if l < melody.hold && noteAt ((step + l) `mod` melodyLen) == Nothing then holdLen (l + 1) else l
       tone kit b melody.voice { f = mtofI (midiOf tr m), t = t, dur = sd * toNumber len * melody.length, typ = if tr.arp == "bell" then "sine" else "triangle" }
@@ -569,6 +598,7 @@ setBgm s id = do
   g <- Ref.read s.graph
   case g, Arr.find (\k -> k.id == id) tracks of
     Just g', Just track -> do
+      -- 曲を組み立て、少し先（lead）から始める。このあとは schedule が tickMs ごとに、先の音符を予約していく
       t <- now g'.ac
       Ref.write (Just { track, song: composeSong track, step: 0, next: t + bgmClock.lead }) s.bgm
       timer <- setInterval bgmClock.tickMs (schedule s)

@@ -62,6 +62,7 @@ toggle s get set = { key: s.key, label: s.label, hint: s.hint, group: s.group, k
 -- | 調整できる項目の一覧（名前や範囲は Blk.Data.AI）。画面のスライダーとスイッチはこの表から作る
 params :: Array Param
 params =
+  -- 表の順に画面に並ぶ。それぞれ：項目の値（Data/AI）、設定から読む関数、設定に書く関数。はじめは動き方と考え方
   [ slider AD.stepSpec _.step (\v c -> c { step = v })
   , slider AD.thinkSpec _.think (\v c -> c { think = v })
   , slider AD.noiseSpec _.noise (\v c -> c { noise = v })
@@ -70,6 +71,7 @@ params =
   , toggle AD.useHoldSpec _.useHold (\v c -> c { useHold = v })
   , toggle AD.dropSpec _.drop (\v c -> c { drop = v })
   , toggle AD.useNetSpec _.useNet (\v c -> c { useNet = v })
+  -- ここから「置き方の好み」（手で決めた評価の式の重み。ニューラルネットで評価するときは使わない）
   , slider AD.wHeightSpec _.wHeight (\v c -> c { wHeight = v })
   , slider AD.wLinesSpec _.wLines (\v c -> c { wLines = v })
   , slider AD.wTetrisSpec _.wTetris (\v c -> c { wTetris = v })
@@ -157,6 +159,7 @@ riskFor = case _ of
 request :: Maybe N.Weights -> Game -> AIParams -> AI.Request
 request net g c =
   let
+    -- hp：HOLD したら何が出るか。alt：HOLD した場合の、置くブロックと次からの並び（HOLD を使えないときは無し）
     hp = E.holdPreview g
     alt = if c.useHold && g.cfg.holdCount > 0 && g.canHold && hp.kind /= "" then Just (A.cons hp.kind hp.rest) else Nothing
     depth = floor c.depth
@@ -166,9 +169,11 @@ request net g c =
     stickSoon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth soon + soonMargin) g.queue <> g.holds)
     wPenta = if g.cfg.pieces /= "tetro" && stickSoon then c.wPenta else 0.0
   in
+    -- 盤面は1行を1つの整数にして渡す（Bits）。queue は、今のブロックを先頭にした NEXT の並び
     { bits: Bits.toBits g.board
     , queue: A.cons g.piece.kind g.queue
     , alt: toNullable alt
+    -- 今の HOLD のブロック（枠がいくつあっても、入っている最初の1つ）と、HOLD したあとのもの
     , hold: fromMaybe "" (A.find (_ /= "") g.holds)
     , altHold: fromMaybe "" (A.find (_ /= "") hp.holds)
     , cfg:
@@ -202,13 +207,16 @@ learnFrom :: Ctl -> AIParams -> AI.Result -> Effect Unit
 learnFrom ctl c res = do
   on <- Ref.read N.learnOn
   when (on && c.useNet) do
+    -- 置き場所が決まっていて、盤面の特徴も付いているときだけ（ネットで考えたときに付く）
     case toMaybe res.plan >>= \p -> toMaybe p.feat <#> \f -> { f, rew: p.rew } of
       Just next -> do
         w <- N.current
         s <- Ref.read ctl.st
+        -- 1手前の盤面の目標＝この手の加点＋割引×この手のあとの盤面の価値。1手目は前が無いので、覚えるだけ
         for_ s.prev \pf -> do
           void (N.learn w pf (next.rew + N.gamma * N.value w next.f) onlineRate)
           Ref.modify_ (_ + 1) N.updates
+        -- この手のあとの盤面を、次の手での「前の盤面」として覚えておく
         Ref.modify_ (_ { prev = Just next.f }) ctl.st
       Nothing -> pure unit
 

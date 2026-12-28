@@ -53,11 +53,14 @@ first = { you: make start.you, foe: make start.foe }
   where
   make s =
     let
+      -- 最初に落ちてくるブロック（台本の先頭）と、その出る位置
       kind = fromMaybe "" (A.head s.kinds)
       at = E.spawnAt demoRule.cols kind
+      -- 台本の1行（. が空き、ほかの字はブロックの名前）を、盤面の1行にする
       row r = map (\c -> if c == '.' then "" else CU.singleton c) (CU.toCharArray r)
       g = E.newGame { cols: demoRule.cols, rows: demoRule.rows, holdCount: 0, garbageDelay: demoRule.delay, comboRate: demoRule.comboRate, pieces: "tetro", pentoRatio: 0.0 } s.seed
     in
+      -- 台本の盤面は下の数行だけなので、上に空の行を足す。NEXT は台本の2番目から
       g { board = A.replicate (demoRule.rows - A.length s.board) (A.replicate demoRule.cols "") <> map row s.board
         , queue = A.drop 1 s.kinds
         , piece = { kind, cells: E.cellsOf kind, x: at.x, y: at.y, rot: 0 } }
@@ -72,14 +75,18 @@ steps rot x g = A.replicate rot E.rotate <> shift (foldl (\a f -> fromMaybe a (f
 putAt :: Int -> Int -> Number -> Game -> { game :: Game, done :: Boolean }
 putAt rot x t g0 =
   let
+    -- ops：置くまでの操作（回す・動かす）、n：始めの間（pace.ready）のあと、ここまでに済んでいる操作の数
     ops = steps rot x g0
     n = max 0 (floor ((t - pace.ready) / pace.step))
+    -- 済んだ操作をしたところまでの盤面（できない操作は飛ばす）
     g = foldl (\a f -> fromMaybe a (f a)) g0 (A.take n ops)
+    -- 操作がすべて済んでから落ち始める。fallen：落ち始めてからの時間で落ちる段数、way：下までの段数、down：実際に落とす段数
     fallen = floor ((t - pace.ready - toNumber (A.length ops + 1) * pace.step) / pace.fall)
     way = E.ghostY g - g.piece.y
     down = if n > A.length ops then max 0 (min way fallen) else 0
   in
     { game: g { piece = g.piece { y = g.piece.y + down } }
+    -- 下に着いてから、さらに pace.land だけ待って固定する
     , done: n > A.length ops && toNumber (fallen - way) * pace.fall >= pace.land }
 
 -- | おじゃまを受け取る（相手の攻撃も、全員へのおじゃまも同じ）
@@ -174,12 +181,15 @@ bindDemo app = do
           pl <- planFor stage top you foe (th.id <> sk.id) w plan
           s0 <- Ref.read st
           k <- Ref.read speed
+          -- real：前のフレームからの時間（しばらく止まっていたあとに一気に進まないよう、上限をかける）
           let real = max 0.0 (min pace.frame (now - t0))
           when s0.playing do
             Ref.modify_ (\x -> x { beat = x.beat + real }) st -- 点滅は、速さを上げてもちらつかないように、いつも同じ速さ
             advance { you, foe } (speeds.base * k * real) st
           s <- Ref.read st
+          -- 項目が変わったか、最後まで見終わったら、見出しと説明の文を直す
           when (s.item /= s0.item || s.ended /= s0.ended) (caption st)
+          -- 2つの盤面を描き、その上に枠・吹き出し・飛ぶ玉（drawTop）を重ねる
           for_ [ { side: You, p: you, ctx: pl.you }, { side: Foe, p: foe, ctx: pl.foe } ] \b ->
             R.drawBoard b.ctx (notNull (nowGame b.side s)) demoRule.cols demoRule.rows pl.cell th sk (putting b.side s) (notNull b.p.fx) b.p.layer
           drawTop pl th s
@@ -192,6 +202,7 @@ bindDemo app = do
     wake = do
       on <- Ref.read looping
       unless on (Ref.write true looping *> D.raf frame)
+  -- 項目の番号、速さ、「止める・続き」のボタン
   onPick "demoSeg" "rule" (go <<< intOf)
   onPick "demoSpeed" "speed" \v -> do -- 途中で変えても、いまの場面から続ける
     Ref.write (numOf v) speed
@@ -204,6 +215,7 @@ bindDemo app = do
   caption st
   showSpeed
   where
+  -- 盤面1つぶんの部品：キャンバス・演出・作り置き
   pane id = { cv: _, fx: _, layer: _ } <$> el id <*> F.newFx app.fxo <*> Ref.new Nothing
 
 -- | 実演の半分以上（画面より高いときは、画面の半分以上）が見えているか。折り畳みを開いてすぐや、スクロールして見えない間は、進めずに待つ
@@ -229,6 +241,7 @@ planFor stage top you foe look0 w ref = do
   d <- D.pixelRatio
   vh <- D.viewportHeight
   old <- Ref.read ref
+  -- 前と比べる印：テーマと見た目・画素の倍率・画面の高さ（幅は別に比べる）
   let look = look0 <> show d <> "/" <> show vh
   case old of
     Just o | o.w == w && o.p.look == look -> pure o.p
@@ -239,6 +252,7 @@ planFor stage top you foe look0 w ref = do
         byWidth = (w - place.edge * 2.0) / (cols * 2.0 + place.gap)
         byHeight = (vh * place.tall - place.head - place.edge) / toNumber demoRule.rows
         cell = max 1.0 (min place.maxCell (toNumber (floor (min byWidth byHeight))))
+        -- bw・bh：盤面の幅と高さ、left：2つ合わせて真ん中に来るときの、左の盤面の左端（画素の途中にならないよう切り捨てる）
         bw = cols * cell
         bh = toNumber demoRule.rows * cell
         left = toNumber (floor ((w - bw * 2.0 - place.gap * cell) / 2.0))
@@ -246,6 +260,7 @@ planFor stage top you foe look0 w ref = do
         x = case _ of
           You -> left
           Foe -> left + bw + toNumber (floor (place.gap * cell))
+        -- 実演の全体の高さ（名前の場所＋盤面＋下の余白）
         h = place.head + bh + place.edge
       -- キャンバスを置き直す（大きさを変えると絵が消えるので、作り置きも捨てる）
       ctxs <- for [ { p: you, side: You }, { p: foe, side: Foe } ] \b -> do
@@ -253,6 +268,7 @@ planFor stage top you foe look0 w ref = do
         D.setStyle b.p.cv "top" (px place.head)
         Ref.write Nothing b.p.layer
         D.sizeOpaque (D.toCanvas b.p.cv) bw bh
+      -- 全体の高さを決めて、上に重ねるキャンバスを同じ大きさにする
       D.setStyle stage "height" (px h)
       topCtx <- D.sizeCanvas (D.toCanvas top) w h
       let p = { cell, x, w, h, you: fromMaybe topCtx (A.index ctxs 0), foe: fromMaybe topCtx (A.index ctxs 1), top: topCtx, look }
@@ -356,9 +372,11 @@ drawFrame pl th s m = do
     -- 枠の形。下で、縁（太い線）を先に引き、その上に強調色の枠を重ねる
     path = D.beginPath c *> D.roundRect c (r.x - g) (r.y - g) (r.w + g * 2.0) (r.h + g * 2.0) markLook.round
   path
+  -- 縁（点滅しない）
   D.strokeStyle c th.panel
   D.lineWidth c markLook.edge
   D.stroke c
+  -- 強調色の枠（いちばん薄いときでも markLook.dim は残す）
   D.alpha c (markLook.dim + (1.0 - markLook.dim) * wave)
   path
   D.strokeStyle c th.acc
@@ -386,6 +404,7 @@ drawBubble pl th s m = do
     -- 枠の上・下に出すときの、吹き出しの上端
     above = r.y - markLook.tail - h
     below = r.y + r.h + markLook.tail
+    -- up：上に出せるか、inside：上にも下にも入らないので、枠の中に出すか
     up = above >= 0.0
     inside = not up && below + h > pl.h
     y = if up then above else if inside then r.y + markLook.tail * 2.0 else below
@@ -394,16 +413,19 @@ drawBubble pl th s m = do
     root = if up then y + h - 1.0 else y + 1.0
     -- 三角の根もとの真ん中（吹き出しの角の丸みにかからないように）
     tx = max (x + markLook.corner * 2.0) (min (x + w - markLook.corner * 2.0) cx)
+  -- 吹き出しの地（文字の色で塗り、字はパネルの色で抜く）
   D.fillStyle c th.ink
   D.beginPath c
   D.roundRect c x y w h markLook.corner
   D.fill c
+  -- 三角
   unless inside do
     D.beginPath c
     D.moveTo c (tx - markLook.tailHalf) root
     D.lineTo c (tx + markLook.tailHalf) root
     D.lineTo c cx tip
     D.fill c
+  -- 文字（1行ずつ、真ん中ぞろえ）
   D.fillStyle c th.panel
   D.textAlign c "center"
   for_ (A.mapWithIndex { i: _, row: _ } rows) \q ->

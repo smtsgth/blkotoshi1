@@ -71,11 +71,14 @@ mkEnvWith dedup cols rows =
   , spawns: table (spawnAt cols)
   }
   where
+  -- ブロックの種類ごとに f で作った値を、名前で引ける表にする
   table :: forall a. (String -> a) -> O.Object a
   table f = O.fromFoldable (map (\t -> Tuple t (f t)) types)
+  -- 回した順の全部の向き（省かない。置き場所まで回せるかを、順に調べるため）
   turnsOf t = A.mapWithIndex (\r cs -> mkForm r cs) (rotations t)
   -- dedup のとき、回した形が前と同じ（回転しても重なる形。I・S・Z など）なら、置き場所が重複するので1つにする
   formsOf t = (if dedup then A.nubByEq (\a b -> norm a == norm b) else identity) (turnsOf t)
+  -- 左端が 0 列目に来るようにそろえた形（向きどうしを比べるため）
   norm f = map (\m -> m `shr` (-f.minX)) f.masks
   -- 回した形を順に（O は回しても同じなので1つだけ）
   rotations t =
@@ -86,11 +89,13 @@ mkEnvWith dedup cols rows =
       c3 = rotateCells t c2
     in
       if t == "O" then [ c0 ] else [ c0, c1, c2, c3 ]
+  -- マスの並びから、1つの向きの形（Form）を作る。r：回した回数
   mkForm :: Int -> Array Pt -> Form
   mkForm r cells =
     let
       xs = map _.x cells
       ys = map _.y cells
+      -- 形の上端と下端の行
       y0 = fromMaybe 0 (minimum ys)
       y1 = fromMaybe 0 (maximum ys)
       -- 形の上端〜下端の各行（dys）と、その行で埋まる列のビット（masks）を作る。minX は x=0 基準にするため左端を引いた値
@@ -184,11 +189,14 @@ reach env b turns p r x =
 dropAt :: Fn5 Env (Array Int) Form Int Int (Maybe { b :: Array Int, cleared :: Int })
 dropAt = mkFn5 \env b form x y0 ->
   let
+    -- これ以上落ちない段
     y = runFn6 fallImpl env.rows b form.dys form.masks x y0
   in
+    -- 形のいちばん上の行が盤面より上なら、置けない
     if y + runFn2 ix form.dys 0 < 0 then Nothing
     else
       let
+        -- 形を書き込んでから、そろった行を数える（消す行が無ければ、詰め直しはしない）
         nb = runFn5 placeImpl b form.dys form.masks x y
         cleared = countFull env.full nb 0 0
       in
@@ -237,13 +245,16 @@ wellFrom rows h x well wx =
   let
     cols = A.length h
   in
+    -- 全部の列を見たら、いちばん深かった列を返す（井戸が無ければ、始めに渡された wx のまま）
     if x >= cols then { well, wx }
     else
       let
+        -- 左右の隣の高さ（壁の外は、盤面の高さいっぱいの列とみなす）。d：低いほうの隣より何段低いか
         l = if x > 0 then runFn2 ix h (x - 1) else rows
         r = if x < cols - 1 then runFn2 ix h (x + 1) else rows
         d = (if l < r then l else r) - runFn2 ix h x
       in
+        -- 同じ深さなら、先に見た左の列を残す
         if d > well then wellFrom rows h (x + 1) d x else wellFrom rows h (x + 1) well wx
 
 -- | 1つの置き方：r＝回した回数、x＝左端の列、b＝置いて行を消したあとの盤面、cleared＝消した行数

@@ -55,12 +55,15 @@ data Op
 -- | 操作をする（できないときは Nothing）。遊んでいるときも再生も、これを通す
 run :: Op -> Game -> Maybe Step
 run op g = case op of
+  -- 動かす・回す・HOLD：できないことがある（壁やほかのブロックに当たる、HOLD をもう使った）。盤面が変わるだけで、出来事は起きない
   Move dx -> still <$> E.move dx g
   Rotate -> still <$> E.rotate g
   RotateLeft -> still <$> E.rotateLeft g
   Hold slot -> still <$> E.hold slot g
+  -- 下げる・一気に落とす：固定や行の消去が起きることがあるので、出来事も返す
   Soft -> Just (E.softDrop g)
   Hard -> Just (E.hardDrop g)
+  -- おじゃまを受け取る（送った人の番号は、演出のためだけの記録）
   Receive n _ -> Just (still (E.receive n g))
   where
   still game = { game, events: [] }
@@ -93,7 +96,9 @@ opOf = case _ of
   "d" -> Just Soft
   "h" -> Just Hard
   s
+    -- HOLD：表の先頭は「枠を決めない」（-1）なので、1つずらす
     | Just i <- A.elemIndex s holdCodes -> Just (Hold (i - 1))
+    -- おじゃま：「g段数;」か「g段数,送った人;」
     | S.take 1 s == "g" -> case S.split (S.Pattern ",") (S.replace (S.Pattern ";") (S.Replacement "") (S.drop 1 s)) of
         [ n ] -> fromString n <#> \k -> Receive k Nothing
         [ n, from ] -> Receive <$> fromString n <*> (Just <$> fromString from)
@@ -170,9 +175,11 @@ decode j
   -- ルールの版が違う記録は、同じ動きにならないので読まない
   | (D.field j "v" >>= D.asNumber) /= Just (toNumber replayVersion) = Nothing
   | otherwise = do
+      -- 盤面が1つも読めないか、多すぎる記録は使わない
       boards <- D.field j "boards" >>= D.asArray <#> A.mapMaybe board
       if A.null boards || A.length boards > maxPlayers then Nothing
       else Just
+        -- cfg はルール、mode・target は一人用のモードと目標、time は遊んだ時間
         { v: replayVersion
         , cfg: fit (D.mergeTyped cfg0 (D.field j "cfg"))
         , mode: fromMaybe "" (D.field j "mode" >>= D.asString)

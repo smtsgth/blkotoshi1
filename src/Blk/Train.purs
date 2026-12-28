@@ -98,6 +98,7 @@ move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
 move c env w s0 = do
   s <- fill c s0
   let
+    -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
     cur = fromMaybe "I" (A.index s.bag 0)
     nxt = fromMaybe "" (A.index s.bag 1)
     nxt2 = fromMaybe "" (A.index s.bag 2)
@@ -106,6 +107,7 @@ move c env w s0 = do
     options =
       [ { kind: cur, next: nxt, hold: s.hold, used: 1 } ]
         <> if c.useHold then [ if s.hold == "" then { kind: nxt, next: nxt2, hold: cur, used: 2 } else { kind: s.hold, next: nxt, hold: cur, used: 1 } ] else []
+    -- 置き方1つずつの点数 q。atk：送れる段数、f：置いたあとの盤面の特徴、o：HOLD したかどうか（used：袋から使ったブロックの数）
     candsOf o = map
       ( \p ->
           let
@@ -124,12 +126,14 @@ move c env w s0 = do
       learnPrev s N.deathValue
       pure { me: s { alive = false }, send: 0 }
     Just { head, tail } -> do
+      -- いちばん良い手の点数を目標に、前の盤面の価値を直す（実際に打つ手がランダムでも、目標は最善の手のもの）
       let best = foldl (\b x -> if x.q > b.q then x else b) head tail
       learnPrev s best.q
       -- ときどきランダムに置く（いろいろな盤面を経験するため）
       u <- random
       chosen <- if u < c.eps then fromMaybe best <$> randomOf cands else pure best
       let
+        -- 攻撃で、まず自分のおじゃまを打ち消す（残りが相手に送る分）。ready：待つ手数が過ぎて、せり上がれるおじゃま
         cancel = offsetGarbage chosen.atk s.incoming
         ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
       -- 消せなかったときは、せり上がれるおじゃまがせり上がる
@@ -139,6 +143,7 @@ move c env w s0 = do
           pure (Tuple ready.n (riseGarbage env chosen.p.b ready.n hole))
         else pure (Tuple 0 (Just chosen.p.b))
       let
+        -- 待っているおじゃまは、1手ごとに1つ古くなる（age）
         incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
         base = s { combo = chosen.combo, incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f
                  , bag = A.drop chosen.o.used s.bag, hold = chosen.o.hold }
@@ -262,16 +267,19 @@ evenRate players = 1.0 / toNumber (max 1 players)
 -- | 学習ワーカーの入口：start・stop・setw・bench を受けて、sliceMs ずつ学習し、progressEvery ごとに知らせる
 workerMain :: Effect Unit
 workerMain = do
+  -- 学習の状態（start で全部入れ直す）
   st <- Ref.new
     { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
   D.onCommand \m -> case m.cmd of
+    -- 始める：数を 0 に戻し、世代（gen）を進める（前の学習の続きが残っていても、世代が違うので止まる）。まず、始めの重みの腕前を測る
     "start" -> do
       t <- D.perfNow
       Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       postBench s.cfg s.w
       trainLoop st s.gen
+    -- 止める：最後の重みと数を返す
     "stop" -> do
       Ref.modify_ (_ { running = false }) st
       s <- Ref.read st

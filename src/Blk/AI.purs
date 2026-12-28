@@ -36,15 +36,19 @@ import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv,
 -- | pending: 受け取ったまま、まだせり上がっていないおじゃまの段数
 -- | risk: 5マスが出るルールでは形がそろいにくいので小さくし、積む高さを抑える（0〜1）
 type AICfg =
+  -- 評価の式の重み：高さの合計・消した行数・穴・でこぼこ・4行消し・5行消し（net があるときは使わない）
   { wHeight :: Number
   , wLines :: Number
   , wHoles :: Number
   , wBump :: Number
   , wTetris :: Number
   , wPenta :: Number
+  -- 点数に足すぶれの大きさ（ミスのしやすさ。0 なら、いつも最善の手）
   , noise :: Number
+  -- 先読みの手数と、1手ごとに残す候補の数
   , depth :: Int
   , width :: Int
+  -- いまの状況（上の説明）
   , pending :: Int
   , risk :: Number
   , net :: Nullable (Array Number) -- ニューラルネットの重み。あれば、盤面の評価にこちらを使う
@@ -77,13 +81,16 @@ evaluate = mkFn7 \env c b lines tetrises pentas small ->
   let
     cols = env.cols
     rows = env.rows
+    -- 盤面を数える。top：いちばん上の埋まっている行（それより上は見なくてよい）、h：列ごとの高さ、hx：x 列の高さ
     top = topFrom rows b 0
     h = map (\bit -> colHeight rows b bit top) env.colBits
     hx x = runFn2 ix h x
     holes = holesFrom rows env.full b top 0 0
     total = sumFrom h 0 0
     bump0 = bumpFrom h 1 0
+    -- どの設定でも使う、基本の点数（でこぼこは、下で井戸のぶんを除いてから引く）
     base = -c.wHeight * toNumber total + c.wLines * toNumber lines - c.wHoles * toNumber holes
+    -- まとめ消しを狙う強さ。k：4行・5行のうち強いほう（どちらも 0 なら、狙わない）
     k4 = c.wTetris
     k5 = c.wPenta
     k = if k4 > k5 then k4 else k5
@@ -94,14 +101,17 @@ evaluate = mkFn7 \env c b lines tetrises pentas small ->
         -- 4行・5行消しねらい：1列だけ深い「井戸」を残すと加点、小さな消しは少し減点、4行・5行消しは大きく加点。
         -- 5行消しを狙うときは井戸を5段まで深くする
         w = wellFrom rows h 0 0 (-1)
+        -- わざと空けた井戸は「でこぼこ」に数えない：井戸の列と、その両隣との高さの差を引く
         bump =
           if w.wx >= 0 then bump0 - ((if w.wx > 0 then abs (hx w.wx - hx (w.wx - 1)) else 0) + (if w.wx < cols - 1 then abs (hx (w.wx + 1) - hx w.wx) else 0))
           else bump0
+        -- まとめ消しの加点・小さな消しの減点・井戸の深さの加点（狙う行数より深くしても、加点は増えない）
         s1 = base + k4 * toNumber tetrises + k5 * toNumber pentas - k * goalWeights.smallClear * toNumber small + k * goalWeights.well * toNumber (min w.well (if k5 > k4 then pentaLines else tetrisLines))
         -- 低く積むのは許し（高さの減点をゆるめる）、安全な高さ（下の safe。4マスだけなら盤面の半分）を超えたら強く減点して詰まりを防ぐ
         -- 受け取ったせり上がり（pending）があるときは、そのぶん安全な高さを下げる
         maxH = toNumber (maxFrom h 0 0)
         safe = max goalWeights.safeMin (toNumber rows * (goalWeights.safeBase + goalWeights.safeRisk * c.risk) - toNumber c.pending)
+        -- s2：高さの減点の一部を返す。s3：安全な高さを超えた段数の2乗で減点する（少し超えるだけなら軽く、大きく超えると急に重い）
         s2 = s1 + c.wHeight * toNumber total * min goalWeights.lenientMax (k * goalWeights.lenient) * c.risk
         s3 = if maxH > safe then s2 - (maxH - safe) * (maxH - safe) * goalWeights.tooHigh else s2
       in
@@ -123,16 +133,21 @@ type Best = { roots :: Array Place, scores :: M.Map Int Number }
 bestMove :: Env -> AICfg -> Array Int -> Array String -> String -> Maybe Best
 bestMove env c bits queue hold =
   let
+    -- 今のブロックの置き方の全部。ここでは同じ盤面もまとめない（答えに、置き方そのものが要るため）
     first = placements env bits (fromMaybe "" (A.head queue))
     net = toMaybe c.net
     -- ニューラルネットのときは「ここまでの加点 + 盤面の価値」、そうでなければ手で決めた評価
     score b lines tet pen small rew nextK = case net of
       Just w -> rew + N.value w (N.features env b c.pending nextK hold)
       Nothing -> runFn7 evaluate env c b lines tet pen small
+    -- n 行消した手の加点（消した行数と、送れる段数。連続のぶんは数えない）
     reward cleared = N.moveReward cleared (fromMaybe 0 (A.index attackTable (min cleared pentaLines)))
+    -- d 手先のブロックを置いたあとに、次に来るブロック（ネットの入力。分からなければ空の文字）
     nextOf d = fromMaybe "" (A.index queue (d + 1))
+    -- 先読みは、見えている NEXT の数まで
     depth = min c.depth (A.length queue - 1)
     width = max 1 c.width
+    -- ①最初の1手の全候補（root は、その置き方の番号）
     start = A.mapWithIndex
       ( \i p ->
           let
@@ -146,6 +161,7 @@ bestMove env c bits queue hold =
     -- 1段先に進める：今の候補から点数の高い width 個を残し、それぞれに queue の d 番目のブロックを置く全候補を作る
     grow beam d =
       let
+        -- 点数の高い順に width 個。t：この段で置くブロック
         kept = A.take width (A.sortBy (\a b -> compare b.s a.s) beam)
         t = fromMaybe "" (A.index queue d)
         next = A.concatMap
@@ -168,6 +184,7 @@ bestMove env c bits queue hold =
       in
         -- 置ける場所がなければ（詰み）、そこまでの候補で決める
         if A.null next then beam else next
+    -- ④ depth 手先まで進め、⑤最初の1手ごとに、いちばん良かった点数を集める
     final = if depth >= 1 then foldl grow start (A.range 1 depth) else start
     scores = foldl (\m n -> M.insertWith max n.root n.s m) M.empty (if depth >= 1 then final else start)
   in
@@ -220,10 +237,13 @@ envFor cols rows = Ref.read lastEnv >>= case _ of
 decide :: Request -> Effect Result
 decide req = do
   env <- envFor req.cols req.rows
+  -- そのまま置く場合。nextOf：置いたあとに来るブロック
   plan <- maybe (pure Nothing) (choose env req.cfg nextOf req.hold) (bestMove env req.cfg req.bits req.queue req.hold)
+  -- HOLD した場合：alt の先頭が置くブロックで、その次（1番目）が、置いたあとに来るブロック。altHold は HOLD したあとの枠
   other <- case toMaybe req.alt of
     Just alt -> maybe (pure Nothing) (choose env req.cfg (fromMaybe "" (A.index alt 1)) req.altHold) (bestMove env req.cfg req.bits alt req.altHold)
     Nothing -> pure Nothing
+  -- HOLD は、点数がはっきり高いときだけ（同じ点なら、そのまま置く）。そのままでは置き場所が無いとき（plan が Nothing）も HOLD する
   pure case other of
     Just o | all (\p -> o.s > p.s) plan -> { plan: toNullable plan, hold: true }
     _ -> { plan: toNullable plan, hold: false }

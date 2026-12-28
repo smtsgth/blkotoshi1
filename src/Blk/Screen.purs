@@ -244,10 +244,12 @@ buildPanes app n = do
     D.queryAll ".pane.extra" >>= traverse_ D.remove
     arena <- el "arena"
     D.appendHtml arena $ A.foldMap
+      -- k 番目（0 から）に足す盤面。id の番号は、1人目が 0 なので k + 1
       ( \k ->
           let
             s = show (k + 1)
           in
+            -- 名前欄（who 名前・lv レベル・sub 得点など）、盤面と HOLD・NEXT の帯、消した行数の枠
             "\n    <section class=\"pane extra\" data-i=\"" <> s <> "\">\n"
               <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"who" <> s <> "\"></span><span class=\"lvb\" id=\"lv" <> s <> "\"></span></div><span class=\"sub\" id=\"sub" <> s <> "\"></span></div>\n"
               <> "      <div class=\"brow\"><canvas id=\"cv" <> s <> "\" aria-label=\"" <> Tx.board.label (Tx.common.player (k + 1)) <> "\"></canvas><canvas id=\"side" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
@@ -365,12 +367,14 @@ placePanes arena plan panes = for_ (join (A.head panes)) \mainEl -> do
 -- | 縦長の画面と横長の画面（wide）で、名前欄の置き場所（上／左）が変わる
 layout :: App -> Effect Unit
 layout app = do
+  -- ①盤面の数だけ部品をそろえ、CSS の目印（watch：観戦、multi：複数の盤面）を付ける
   n <- shownCount app
   buildPanes app n
   human <- hasHuman app
   bodyEl <- D.body
   D.toggleClass bodyEl "watch" (not human)
   D.toggleClass bodyEl "multi" (n > 1)
+  -- 副題：リプレイの印とモードの名前、観戦のときは操作の案内
   vm <- viewMode app
   subEl <- el "subtitle"
   watching <- isReplay app
@@ -379,6 +383,7 @@ layout app = do
   -- HOLD ありなら、下に HOLD のボタンも並べる（遊んでいる間は、設定を変えてもそのゲームの数のまま。holdCount）
   hc <- holdCount app
   el "pads" >>= \pads -> D.toggleClass pads "withHold" (hc > 0)
+  -- 使える大きさ（どの大きさで配置したかを覚えておき、watchLayout が見比べる）
   arena <- el "arena"
   room <- arenaSize arena
   Ref.write room app.laid
@@ -404,11 +409,13 @@ layout app = do
   Ref.write true app.measuring
   forWithIndex_ views0 \i _ -> setTagFor app i false
   Ref.write false app.measuring
+  -- ②1人目と2人目の名前欄で代表させる（2人目以降はどれも同じ大きさ） ③並べ方を選ぶ
   big <- tagSize wide (join (A.index panes 0))
   small <- if n > 1 then tagSize wide (join (A.index panes 1)) else pure big
   let res = choosePlan { n, human, w, h, cols, rows, f: side.f, sg: side.gap, big, small }
   placePanes arena res.plan panes
 
+  -- ④選んだ大きさで、盤面ごとにキャンバスを作る。u：HOLD・NEXT の1マス
   dpr <- D.pixelRatio
   views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) -> do
     let
@@ -420,6 +427,7 @@ layout app = do
     -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
     for_ (join (A.index panes i)) \p ->
       D.setStyle p "width" (if wide then "" else px (cols * cell + side.gap + R.sideWidth u))
+    -- 消した行数と連続回数の枠を、盤面の大きさに合わせる
     co <- D.byIdN ("co" <> show i)
     placeCallout app (toMaybe co) cell u side.has
     pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
@@ -447,6 +455,7 @@ watchLayout app = do
     before <- Ref.read app.laid
     unless (now == before) (layout app)
   D.onPixelRatio (layout app)
+  -- P1 の名前欄を見張る。layout が中の文字を変えても知らせが来るので、大きさが本当に変わったときだけ配置し直す
   p1 <- el "p1"
   pane0 <- D.closest p1 ".pane"
   for_ (toMaybe pane0) \pe -> D.queryIn pe ".tag" >>= \tn -> for_ (toMaybe tn) \tag -> do
@@ -455,8 +464,10 @@ watchLayout app = do
       key <- sizeKey tag
       lastKey <- Ref.read app.lastTag
       unless (key == lastKey) (Ref.write key app.lastTag *> layout app)
+  -- 文字の読み込みが終わったら、仮の文字で作った絵と測った幅を捨てて、配置し直す
   D.fontsReady (F.clearTextCache *> R.clearLabelCache *> layout app)
   where
+  -- 大きさを、比べやすい文字にする（"幅x高さ"）
   sizeKey tag = do
     w <- D.offsetWidth tag
     h <- D.offsetHeight tag
@@ -486,6 +497,7 @@ buildZoom app = do
         let
           s = show p.i
         in
+          -- 名前欄、盤面と帯、消した行数の枠（ふつうの盤面と同じ作り。id の頭に z を付ける）
           "\n    <section class=\"zpage\" data-i=\"" <> s <> "\">\n"
             <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"zwho" <> s <> "\"></span><span class=\"lvb\" id=\"zlv" <> s <> "\"></span></div><span class=\"sub\" id=\"zsub" <> s <> "\"></span></div>\n"
             <> "      <div class=\"brow\"><canvas id=\"zcv" <> s <> "\" aria-label=\"" <> Tx.board.zoomLabel (Tx.common.player p.i) <> "\"></canvas><canvas id=\"zside" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
@@ -510,6 +522,7 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
     -- 幅と高さの両方に入る、いちばん大きいマス
     let cell = max zoomMinCell (N.floor (min (h / rows) ((w - side.gap) / (cols + side.f))))
     ps <- Ref.read app.players
+    -- 全員ぶんのキャンバスを同じ大きさにする（作り置きは空から始める）
     zv <- for ps \p -> do
       let u = cell * side.f / R.boxW
       cv <- el ("zcv" <> show p.i)
@@ -590,6 +603,7 @@ bindZoom app = do
   onClick "zclose" (closeZoom app)
   onClick "zprev" (goZoom app (-1))
   onClick "znext" (goZoom app 1)
+  -- 指で横にめくったとき：位置をページの幅で割って、いちばん近いページを見ている盤面にする
   D.onPassive zpages "scroll" \_ -> do
     sl <- D.getScrollLeft zpages
     cw <- D.clientWidth zpages
@@ -671,10 +685,13 @@ fitText measuring e text mx lo =
 -- | 測ると画面の配置計算が毎回走って重い。得点は落とすたびに変わるため）
 fitHTML :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
 fitHTML measuring e html mx lo =
+  -- 配置を測っている間：いちばん大きい文字で入れるだけ。覚えていた中身と形は忘れる（次に、必ず測り直すように）
   if measuring then markFit e *> D.clearCache e *> D.setData e "shape" "" *> D.setHtml e html *> D.setStyle e "fontSize" (px (toNumber mx))
   else do
+    -- 中身が前と同じなら、何もしない
     changed <- D.setHtmlCached e html
     when changed do
+      -- 数字の並び方（桁の数など）が前と同じなら、測り直さない
       let shape = digitShape html
       old <- D.getData e "shape"
       unless (old == toNullable (Just shape)) do
@@ -707,14 +724,17 @@ setTagFor app i big = do
 -- | 一人用のモードでは2・3行目が変わる（下の html）
 setTag :: App -> Int -> D.Element -> D.Element -> Boolean -> D.Element -> Effect Unit
 setTag app i who sub big lvEl = do
+  -- human：この人は人が操作するか、mini：小さな名前欄か（拡大表示では使わない）
   ps <- Ref.read app.players
   human <- humanAt app i
   pane <- toMaybe <$> D.closest who ".pane"
   mini <- if big then pure false else maybe (pure false) (\p -> D.hasClass p "mini") pane
+  -- 1行目の左：名前（CPU なら強さも）
   nm <- nameOf app i
   label <- aiLabel app i
   measuring <- Ref.read app.measuring
   fitText measuring who (if human then nm else nm <> Tx.common.dot <> label) (fontFor whoFont big mini) whoFont.min
+  -- 得点などを出すための、いまの盤面・順位・遊んだ時間・モード
   g <- for (A.index ps i) \p -> Ref.read p.game
   rank <- rankAt ps i
   pt <- Ref.read app.playTime
@@ -724,6 +744,7 @@ setTag app i who sub big lvEl = do
   let
     -- 1行：項目の名前と値（before は名前の前に置く順位）
     line before name v = "<div class=\"r\">" <> before <> "<span>" <> name <> "</span><b>" <> v <> "</b></div>"
+    -- rk：順位（決まっていれば）、clock：モードに合わせた時計の文字
     rk = maybe "" (\r -> "<b class=\"rank\">" <> Tx.common.rank r <> "</b>") rank
     score = line rk Tx.common.score (S.num (maybe 0 _.score g))
     lines = S.num (maybe 0 _.lines g)

@@ -81,6 +81,7 @@ renderMenu app = do
   s <- Ref.read app.set
   ps <- Ref.read app.players
   game <- inGame app
+  -- 操作ボタンは、人が操作しないときは隠す（ゲーム中は今の P1、始まる前は設定で見る）
   pads <- el "pads"
   D.toggleClass pads "off" (if game then not (p1Human ps) else s.p1 /= "human")
   renderHero app
@@ -135,9 +136,11 @@ renderPlayers app = do
     lb <- aiLabel app i
     let
       human = isHumanSlot s i
+      -- P1 だけ、人か AI かを選べる
       kind =
         if i == 0 then "<div class=\"seg mini\">" <> segBtn "p1" "human" human Tx.menu.human <> segBtn "p1" "ai" (not human) Tx.menu.ai <> "</div>"
         else "<span class=\"fixed\">" <> Tx.menu.ai <> "</span>"
+      -- 右側：人なら「あなたが操作」、AI なら強さと調整ボタン
       right =
         if human then "<span class=\"you\">" <> Tx.menu.youPlay <> "</span>"
         else button (attr "class" "tune" <> attr "data-tune" (show i)) ("<span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small>")
@@ -184,6 +187,7 @@ renderHero app = do
     sk <- skinNow app
     el "titleArt" >>= \c -> R.drawTitle (D.toCanvas c) sk th
     let
+      -- 題名の1文字。色は titleColors の順にくり返す（読み上げは、題名の aria-label に任せる）
       letter i ch =
         let
           color = A.index titleColors (i `mod` A.length titleColors) >>= \t -> O.lookup t th.blocks
@@ -202,16 +206,20 @@ renderSwitches :: App -> Effect Unit
 renderSwitches app = do
   s <- Ref.read app.set
   o <- Ref.read app.fxo
+  -- おじゃまが届いたときの、揺れの強さ
   putHtml "atkShakeSeg" (seg F.attackShake \k ->
     segBtn "atk-shake" (jsNum k.v) (k.v == o.atkShake) k.name)
 
+  -- 操作説明・小さい盤面を描く速さ・計測表示
   pf <- Perf.shown
   putHtml "helpSeg" (yesNo "help" s.help)
   putHtml "miniFpsSeg" (seg miniFpsChoices \f -> segBtn "minifps" (show f) (f == s.miniFps) (Tx.menu.fps f))
   putHtml "perfSeg" (segBtn "perf" "1" pf Tx.common.on <> segBtn "perf" "0" (not pf) Tx.common.off)
 
+  -- おじゃまを送る演出の種類（1つ選ぶ）
   putHtml "atkSeg" (seg F.attackStyles \k -> chipBtn "atk" k.id (k.id == s.attackFx) k.name)
 
+  -- 盤面の演出（1つずつオン・オフ。最後のボタンで全部まとめて切り替える）
   putHtml "fxSeg" (seg F.fxOptions (\x -> chipBtn "fx" x.key (F.getOpt x.key o) x.label)
     <> button (attr "class" "chip all" <> attr "data-fx" "*") (if all (\x -> F.getOpt x.key o) F.fxOptions then Tx.menu.allOff else Tx.menu.allOn))
 
@@ -293,10 +301,12 @@ bindMenu :: App -> Effect Unit
 bindMenu app = do
   bindSliderScroll
   menuView <- el "menuView"
+  -- ボタンは作り直されるので、1つずつでなく、メニュー全体で受け取る
   D.on menuView "click" \e -> do
     mb <- closestN (D.target e) "button"
     for_ mb \b ->
       let
+        -- choices の i 番目から順に見る。当てはまる data-○○ が無いボタン（スタートなど）は、何もしない
         from i = for_ (A.index choices i) \c -> dataOf b c.key >>= case _ of
           Just v -> keepFocus e c.key v (c.act app v)
           Nothing -> from (i + 1)
@@ -399,6 +409,7 @@ toggleFx app v = do
   o <- Ref.read app.fxo
   let
     o' =
+      -- 1つでもオフがあれば全部オンに、全部オンなら全部オフにする
       if v == "*" then
         let on = not (all (\x -> F.getOpt x.key o) F.fxOptions) in A.foldl (\acc x -> F.setOpt x.key on acc) o F.fxOptions
       else F.setOpt v (not (F.getOpt v o)) o
@@ -439,9 +450,11 @@ renderAI app = do
       let
         head = if p.group /= "" && p.group /= acc.group then "<h3>" <> p.group <> "</h3>" else ""
         body = case p.kind of
+          -- オン・オフの項目
           Toggle t ->
             "\n        <label class=\"param toggle\">\n          <span><b>" <> p.label <> "</b><small>" <> p.hint <> "</small></span>\n"
               <> "          <input type=\"checkbox\" data-key=\"" <> p.key <> "\" " <> (if t.get c then "checked" else "") <> ">\n        </label>"
+          -- スライダーの項目（名前の右に、今の値を出す）
           Slider sl ->
             "\n      <div class=\"param\">\n        <label for=\"pr-" <> p.key <> "\"><b>" <> p.label <> "</b><output id=\"out-" <> p.key <> "\">" <> fmtParam sl.step sl.unit (sl.get c) <> "</output></label>\n"
               <> "        <input type=\"range\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" min=\"" <> jsNum sl.min <> "\" max=\"" <> jsNum sl.max <> "\" step=\"" <> jsNum sl.step <> "\" value=\"" <> jsNum (sl.get c) <> "\">\n"
@@ -542,7 +555,9 @@ bindLearn :: App -> Effect Unit
 bindLearn app = do
   onClick "learnOpen" (Learn.opened *> openLearn)
   onClick "learnBack" (closeLearn app)
+  -- 文字を打つたびに覚えておく（画面を作り直しても消えないように）
   el "learnView" >>= \v -> D.on v "input" \_ -> Learn.keepTyped
+  -- 学習の条件（盤面の大きさ・ブロック・おじゃま）は、押したときのメニューの設定を渡す
   onPick "learnView" "learn" \v -> do
     s <- Ref.read app.set
     sz <- Ref.read app.size
@@ -610,10 +625,12 @@ volumes =
 renderSound :: App -> Effect Unit
 renderSound app = do
   s <- Ref.read app.snd
+  -- BGM の曲（最後に「オフ」を足す）と、効果音の音色
   putHtml "bgmSeg" (seg (map (\t -> { id: t.id, name: t.name }) Snd.tracks <> [ { id: "off", name: Tx.common.off } ]) \k ->
     chipBtn "track" k.id (k.id == s.track) k.name)
   putHtml "instSeg" (seg Snd.instruments \k ->
     chipBtn "inst" k.id (k.id == s.inst) k.name)
+  -- 音量などのスライダー（保存は 0〜1、画面は 0〜100）。値はスライダーに入れてから読み直す（範囲や刻みに合わせた値を出すため）
   for_ volumes \r -> do
     input <- el r.id
     D.setValue input (show (floor (r.get s * 100.0 + 0.5)))
@@ -634,10 +651,12 @@ bindSound app = do
       s <- Ref.read app.snd
       when (not has && s.track /= "off") (Snd.setBgm app.sound s.track)
     pure ok
+  -- 効果音の一覧（押すと試しに鳴る）
   putText "sfxSummary" (Tx.menu.sfxTitle (A.length Snd.sfxList))
   sfxGrid <- el "sfxGrid"
   D.setHtml sfxGrid (seg Snd.sfxList \x -> button (attr "class" "chip" <> attr "data-sfx" x.id) x.name)
   onPick "sfxGrid" "sfx" \id -> withSound app (Snd.play app.sound id true 0)
+  -- BGM の曲・効果音の音色・音量：変えたらすぐ保存して、鳴っている音にも反映する
   onPick "bgmSeg" "track" \id -> do
     Ref.modify_ (_ { track = id }) app.snd
     saveSound app
@@ -673,14 +692,18 @@ bindSound app = do
 -- | スライダーと −／＋ボタンの HTML（表から作る）
 garbageHtml :: GarbageRule -> String
 garbageHtml r =
+  -- 1行目：名前（押すと説明が出る）と今の値、初期値に戻すボタン
   "<div class=\"vol\"><span>" <> button (attr "class" "vlabel" <> attr "data-tip" r.key) r.label <> "<output id=\"" <> r.id <> "Out\"></output>"
     <> button (attr "class" "rst" <> attr "data-reset" r.key) Tx.menu.reset <> "</span>"
+    -- 説明（ふだんは隠しておく）
     <> "<div class=\"tip\" id=\"" <> r.id <> "Tip\" hidden>" <> r.desc <> "</div>"
+    -- −ボタン・スライダー・＋ボタン
     <> "<div class=\"sl\">" <> btn (-r.fine) Tx.menu.minus Tx.menu.decrease
     <> "<input type=\"range\" id=\"" <> r.id <> "In\" min=\"" <> jsNum r.lo <> "\" max=\"" <> jsNum r.hi
     <> "\" step=\"" <> jsNum r.step <> "\" aria-label=\"" <> r.aria <> "\">"
     <> btn r.fine Tx.menu.plus Tx.menu.increase <> "</div></div>"
   where
+  -- −／＋ボタン：data-d に、1回で変わる量（負なら減らす）を入れておく
   btn d sym word = button (attr "data-adj" r.key <> attr "data-d" (jsNum d) <> attr "aria-label" (r.fineName <> word)) sym
 
 -- | おじゃま設定のスライダーと数字を、今の設定の値に合わせる。連続の倍率の説明には、今の値での例（2連続 +○…）を出す
@@ -713,11 +736,13 @@ bindGarbage app = do
   putHtml "garbageVols" (A.foldMap garbageHtml garbageRules)
   tipT <- Ref.new Nothing
   let
+    -- 項目 r の説明だけを出し、少ししたら隠す（続けて触ったら、隠すまでの時間を測り直す）
     showTip r = do
       for_ garbageRules \q -> setHide (q.id <> "Tip") (q.key /= r.key)
       Ref.read tipT >>= traverse_ D.clearTimeout_
       t <- D.setTimeout_ tipMs (for_ garbageRules \q -> setHide (q.id <> "Tip") true)
       Ref.write (Just t) tipT
+  -- スライダーを動かした・名前を押した（説明だけ）・初期値に戻した
   for_ garbageRules \r -> do
     el (r.id <> "In") >>= \input -> D.on input "input" \_ ->
       D.getValue input >>= \v -> setGarbage app r (numOf v) *> showTip r
@@ -752,6 +777,7 @@ changeSize app cols rows = do
   Ref.modify_ (_ { cols = cols, rows = rows }) app.set
   D.storeSet "cols" cols
   D.storeSet "rows" rows
+  -- スライダーの横の数字
   putText "colsOut" (show cols)
   putText "rowsOut" (show rows)
   game <- inGame app
@@ -759,6 +785,7 @@ changeSize app cols rows = do
     setSize app cols rows
     clearPlayers app
     layout app
+  -- ゲーム中に、今の盤面と違う大きさを選んだら「最初から」で反映するという注意書きを出す。ベストはルールごとなので、記録の行も直す
   sz <- Ref.read app.size
   setHide "sizeNote" (not game || (cols == sz.cols && rows == sz.rows))
   renderRecord app

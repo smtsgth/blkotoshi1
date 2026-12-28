@@ -87,8 +87,10 @@ staticImage look g layerRef = do
     h = toNumber look.rows * look.cell
   cur <- Ref.read layerRef
   case cur of
+    -- 盤面（同じ配列）も大きさも前のままなら、作り置きをそのまま使う
     Just l | same l.board g.board && l.w == w && l.h == h -> pure l.img
     _ -> do
+      -- 大きさが同じなら、前のキャンバスに描き足す
       sp <- case cur of
         Just l | l.w == w && l.h == h -> pure { img: l.cv, ctx: l.ctx }
         _ -> D.layer w h
@@ -100,6 +102,7 @@ staticImage look g layerRef = do
           forWithIndex_ g.board \y row -> when (A.index l.board y /= Just row) (drawBaseRow sp.ctx look g.board y)
         _ -> drawBase sp.ctx look g.board
       Ref.write (Just { board: g.board, w, h, img: sp.img, cv: sp.img, ctx: sp.ctx }) layerRef
+      -- 絵を ImageBitmap にして差し替える設定のとき。できるのは少しあとなので、その間に盤面が変わっていたら使わない
       bm <- Perf.bitmapOn
       when bm $ D.toBitmap sp.img \b ->
         Ref.modify_ (map \l -> if same l.board g.board then l { img = b } else l) layerRef
@@ -113,7 +116,9 @@ drawBase c look board = do
     w = toNumber look.cols * cell
     h = toNumber look.rows * cell
   D.fillStyle c look.theme.board
+  -- 背景（端に細いすき間が出ないよう、1px 大きく塗る）
   D.fillRect c 0.0 0.0 (w + 1.0) (h + 1.0)
+  -- 方眼：全部の線を1つの道にまとめて、1回で引く（0.5 は、1px の線を画素の真ん中に合わせるため）
   gridPen c look
   for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) 0.0 *> D.lineTo c (toNumber x * cell + 0.5) h
   for_ (upTo 1 (look.rows - 1)) \y -> D.moveTo c 0.0 (toNumber y * cell + 0.5) *> D.lineTo c w (toNumber y * cell + 0.5)
@@ -132,7 +137,9 @@ drawBaseRow c look board y = do
     w = toNumber look.cols * cell
     y0 = toNumber y * cell
   D.fillStyle c look.theme.board
+  -- 背景（いちばん下の行だけは、drawBase と同じに 1px 下まで塗る）
   D.fillRect c 0.0 y0 (w + 1.0) (cell + (if y == look.rows - 1 then 1.0 else 0.0))
+  -- この行にかかる方眼（縦の線と、行の上の横線。いちばん上の行には横線が無い）
   gridPen c look
   for_ (upTo 1 (look.cols - 1)) \x -> D.moveTo c (toNumber x * cell + 0.5) y0 *> D.lineTo c (toNumber x * cell + 0.5) (y0 + cell)
   when (y >= 1) (D.moveTo c 0.0 (y0 + 0.5) *> D.lineTo c w (y0 + 0.5))
@@ -207,6 +214,7 @@ drawPending ctx theme cell rows g = do
     -- all：予告の全部の段数（盤面の高さまで）、ready：そのうち、もうせり上がる段数
     all = min (pending g) rows
     ready = min (pendingReady g) all
+    -- box：帯と札の寸法、edge：まわりの縁の太さ、top：札の下端
     box = pendingBox cell rows all
     pb = pendingBar
     edge = max pb.edgeMin (cell * pb.edge)
@@ -230,8 +238,10 @@ drawPending ctx theme cell rows g = do
     D.fill ctx
     D.beginPath ctx
     D.roundRect ctx (edge / 2.0) (box.y + edge / 2.0) (box.w - edge) (box.tag - edge) round
+    -- もうせり上がる段があれば塗りつぶし、無ければ枠だけ
     if ready > 0 then D.fillStyle ctx theme.acc *> D.fill ctx
     else D.strokeStyle ctx theme.acc *> D.lineWidth ctx edge *> D.stroke ctx
+    -- 合計の段数
     D.fillStyle ctx (if ready > 0 then theme.panel else theme.ink)
     D.font ctx (D.roundedFont box.font)
     D.textAlign ctx "center"
@@ -278,6 +288,7 @@ holdSlotAt y u hold =
 -- | 小さな枠（盤面の色の角丸）を描き、その中にブロック t を小さく描く（HOLD・NEXT 用。t が空なら枠だけ。a：透明度）
 drawMini :: D.Ctx -> String -> Number -> Number -> Number -> Theme -> Skin -> Number -> Effect Unit
 drawMini ctx t x y u theme skin a = do
+  -- 枠
   D.fillStyle ctx theme.board
   D.beginPath ctx
   D.roundRect ctx x y (boxW * u) (boxInner * u) (min miniRadius.max (u * miniRadius.scale))
@@ -296,6 +307,7 @@ drawMini ctx t x y u theme skin a = do
       -- 枠の真ん中に来るように置く
       ox = x + (boxW * u - w * k) / 2.0
       oy = y + (boxInner * u - h * k) / 2.0
+    -- 1マスの絵を、マスの数だけ並べる
     img <- pieceImage theme skin k t
     D.alpha ctx a
     for_ cells \c -> D.drawImage ctx img (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k k
@@ -308,6 +320,7 @@ drawSide ctx gameN u theme skin next hold full = do
   let
     game = toMaybe gameN
     w = boxW * u
+  -- full のとき：全体を消し、見出しの文字の設定をする（lf：見出しの字の大きさと、いちばん長い見出しの幅）
   when full (D.clearRect ctx 0.0 0.0 (w + 1.0) (sideUnits next hold * u + 2.0))
   lf <- if full then labelFit ctx u w else pure { fs: 0.0, m: 0.0 }
   when full do
@@ -337,6 +350,7 @@ drawSide ctx gameN u theme skin next hold full = do
         D.clearRect ctx 0.0 y0 (w + 1.0) (y1 - y0 + 1.0 / d)
       drawMini ctx t 0.0 y u theme skin a
       Ref.write (y + boxH * u) yRef
+  -- HOLD の見出しと枠。NEXT もあれば、間をあける
   when (hold > 0) do
     label Tx.board.hold
     for_ (A.range 0 (hold - 1)) \i -> do
@@ -348,6 +362,7 @@ drawSide ctx gameN u theme skin next hold full = do
           _ -> 1.0
       slot t a
     when (next > 0) $ Ref.modify_ (_ + sepH * u) yRef
+  -- NEXT の見出しと枠
   when (next > 0) do
     label Tx.board.next
     for_ (A.range 0 (next - 1)) \i -> slot (fromMaybe "" (game >>= \g -> A.index g.queue i)) 1.0

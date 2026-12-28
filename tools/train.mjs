@@ -27,8 +27,10 @@ const bench = n => T.benchmark({ ...cfg0, pieces: process.env.BENCH_PIECES ?? cf
 const t0 = Date.now(); let games = 0, moves = 0, lastShow = 0;
 // 途中で止まっても使えるように書き出す（出力が .net.json で終わるなら、層ごとの行列の形式。tools/netfile.mjs）
 const saveOut = () => { if (!out) return; saveWeights(out, Array.from(out_w())); };
+// 経過とゲーム数、腕前を1行で出す
 const show = () => { const b = bench(benchGames); console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s games ${games} moves ${moves} | bench avgLines ${b.avgLines.toFixed(1)} avgMoves ${b.avgMoves.toFixed(0)} survived ${(b.survived * 100).toFixed(0)}%`); };
 show();
+// 時間が来るまで、1ゲームずつ学習する
 while (Date.now() - t0 < minutes * 60000) {
   const eps = T.epsFor({ ...cfg0, eps: startEps })(games);
   const r = T.playGame({ ...cfg0, eps })(w)(); games++; moves += r.moves;

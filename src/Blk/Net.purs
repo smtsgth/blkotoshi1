@@ -162,11 +162,13 @@ value w x = runFn3 valueImpl w x dims
 -- | 重み・入力・層の大きさから、ネットの出力（盤面の価値）を計算する
 foreign import valueImpl :: Fn3 (Array Number) (Array Number) Dims Number
 
+-- 学習1回ぶんの計算（引数：重み・入力・目標・学習の細かさ・層の大きさ・誤差の上限）。下の learn から使う
 foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number Dims Number Number
 
 -- 層の大きさと重みの並びの位置（valueImpl・learnImpl に渡す）
 type Dims = { nIn :: Int, nH1 :: Int, nH2 :: Int, oB1 :: Int, oW2 :: Int, oB2 :: Int, oW3 :: Int, oB3 :: Int }
 
+-- 今の形の Dims
 dims :: Dims
 dims = { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 }
 
@@ -285,12 +287,14 @@ rows n k o w = map (\j -> A.slice (o + j * k) (o + (j + 1) * k) w) (A.range 0 (n
 toFile :: String -> Weights -> String
 toFile name w =
   stringify
+    -- ほかの道具でも読めるように、形（shape）と活性化の種類も書く
     { format: fileFormat
     , version: fileVersion
     , name
     , shape: [ nIn, nH1, nH2, 1 ]
     , activation: "relu"
     , layers:
+        -- 層ごとに、W：重みの行列（1行がユニット1つぶん）、b：偏り
         [ { "W": rows nH1 nIn 0 w, b: A.slice oB1 (oB1 + nH1) w }
         , { "W": rows nH2 nH1 oW2 w, b: A.slice oB2 (oB2 + nH2) w }
         , { "W": rows 1 nH2 oW3 w, b: A.slice oB3 (oB3 + 1) w }
@@ -307,6 +311,7 @@ fromFile text = do
       w <- traverse D.asNumber xs
       upgrade w <#> \w' -> { name: "", w: w' }
     Nothing -> do
+      -- 層ごとの行列の形式：形式の名前が合い、層がちょうど3つあるものだけ読む
       fmt <- D.field v "format" >>= D.asString
       if fmt /= fileFormat then Nothing
       else do
@@ -321,6 +326,7 @@ fromFile text = do
             Just { name, w }
           _ -> Nothing
   where
+  -- 3つの層を、形 s（i：入力の数、a・b：第1・第2層のユニットの数）で読んでつなげる。1つでも合わなければ Nothing
   layersOf s l1 l2 l3 = do
     a <- layer s.a s.i l1
     b <- layer s.b s.a l2
@@ -372,6 +378,7 @@ fromBytes bytes = case fromSafetensorsBytes bytes of
 -- | safetensors のバイト列から重みを読む（float32／float64／float16／bfloat16）。形が合わないか、数でないものがあれば Nothing
 fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
+  -- ヘッダ（JSON）と、データの始まる位置 p.base
   p <- toMaybe (safetensorsParts bytes)
   h <- toMaybe (parseJson p.header)
   -- 今の形を先に、だめなら昔の形（legacyShapes）で読む
@@ -383,6 +390,7 @@ fromSafetensorsBytes bytes = do
         Nothing -> ""
   Just { name, w }
   where
+  -- テンソル t を1つ読む。ヘッダにある型・形・データの範囲を確かめてから
   tensor base h t = do
     d <- D.field h t.name
     dtype <- D.field d "dtype" >>= D.asString

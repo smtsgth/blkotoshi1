@@ -79,16 +79,26 @@ board =
 
 -- | メニューの文字の型
 type Menu =
+  -- 5マスの色の選び方
   { pentoOwn :: String, pentoSame :: String
+  -- プレイヤーの欄（人か AI か、強さの調整ボタン）
   , human :: String, ai :: String, youPlay :: String, tune :: String
+  -- 盤面の演出を、まとめて切り替えるボタン
   , allOn :: String, allOff :: String
+  -- 始めるボタンと、一時停止の見出し・説明
   , start :: String, restart :: String, again :: String
   , pauseTitle :: String, pauseNote :: String
+  -- AI の調整画面の見出しと、「全員に反映」したときの文
   , aiTitle :: String -> String, copiedAll :: String
+  -- 成績を消すボタンの、1回目と2回目を押したあとの文
   , clearAgain :: String, cleared :: String
+  -- 効果音の一覧の見出し（種類の数）と、小さい盤面を描く速さ
   , sfxTitle :: Int -> String, fps :: Int -> String
+  -- おじゃまの調整：初期値に戻す・減らす・増やす（記号はボタンの字、decrease・increase は読み上げ用）
   , reset :: String, minus :: String, decrease :: String, plus :: String, increase :: String
+  -- 連続の倍率の値・例（何連続で何段）・今の値での例をまとめた文
   , rate :: String -> String, comboExample :: Int -> Int -> String, comboNow :: String -> String
+  -- 盤面を標準の大きさ（列数・行数）に戻すボタン
   , sizeReset :: Int -> Int -> String
   }
 
@@ -144,15 +154,25 @@ result =
 
 -- | 成績の文字の型
 type Stats =
+  -- 遊んだ時間の書き方
   { hoursMinutes :: Int -> Int -> String, minutes :: Int -> String
+  -- ルールの名前（列数・行数・ブロックの種類）と、5マスの割合
   , ruleName :: Int -> Int -> String -> String, pentoShare :: Int -> String
+  -- ライン消しの失敗（消した行数・目標）、新記録の印、対戦で1位になったとき
   , failed :: Int -> Int -> String, newRecord :: String, first :: String
+  -- 対戦の成績（勝った数・遊んだ数）と、記録が無いとき
   , vsRecord :: Int -> Int -> String, noRecord :: String
+  -- 「成績」の画面の見出し
   , solo :: String, ofRule :: String -> String, vs :: String, total :: String, recent :: String
+  -- 通算の項目の名前
   , playCount :: String, playTime :: String, clearedLines :: String
+  -- ベストの横に小さく添える文（最後までできた数と遊んだ数・遊んだ数だけ・最多の行数）
   , clearsOf :: Int -> Int -> String, playsOf :: Int -> String, mostLines :: String -> String
+  -- 勝率と、人数ごとに分けて記録する前の勝敗の見出し
   , winRate :: Int -> String, beforeByCount :: String
+  -- CPU だけのゲームの見出しと勝った CPU の書き方、中断の印
   , cpu :: String, cpuWinner :: String -> String -> String, stopped :: String
+  -- リプレイのボタンの字・読み上げ・説明（見られないとき・記録が無くなっているときの文も）
   , replayMark :: String, replayLabel :: String, replayHint :: String, replayBusy :: String, replayGone :: String
   }
 
@@ -223,6 +243,7 @@ type Learn =
 -- | 学習の画面の文字
 learn :: Learn
 learn =
+  -- 様子（学習中の数字、止まっているとき、腕前）
   { running: "学習中…"
   , parallel: \n -> "（" <> show n <> "並列）"
   , counts: \games moves -> "　このゲーム数 " <> show games <> "／手数 " <> show moves
@@ -231,6 +252,7 @@ learn =
   , stopped: "止まっています"
   , bench: \lines moves survived -> "腕前（ひとりで積む・おじゃまなし）：平均 " <> lines <> " ライン・" <> moves <> " 手・最後まで続いた割合 " <> survived
   , noBench: "腕前：まだ測っていません"
+  -- 操作と選ぶ項目の名前
   , start: "学習を始める", stop: "学習を止める"
   , players: "自己対戦の人数", par: "並列の数", auto: "自動"
   , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
@@ -238,10 +260,12 @@ learn =
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
   , measure: "腕前を測る", randomize: "乱数から作り直す", reallyRandomize: "本当に作り直す"
   , total: \n -> "学習したゲーム：" <> show n
+  -- 使う重みの切り替えと、保存の欄（really〜 は、1回目を押したあとのボタンの字）
   , use: "使う重み", initial: "最初の重み", reallyInitial: "本当に戻す", reallyUse: "本当に切り替える"
   , saveTitle: \n max -> "重みの保存（" <> show n <> "／" <> show max <> "）"
   , namePlaceholder: "名前（空なら日時と腕前）", nameLabel: "保存する重みの名前"
   , emptySlot: "新しい枠", saveCurrent: "今の重みを保存"
+  -- ファイルの書き出し・読み込みの欄
   , file: "ファイル", writeFile: "書き出す", readFile: "読み込む"
   , b64Placeholder: "ここに base64 の文字を貼り付けて読み込みます", b64Label: "base64 の文字"
   , copy: "コピー", paste: "貼り付けを読み込む"
@@ -266,6 +290,7 @@ learn =
   , badFile: "このファイルは読めません（重みの形が合わないか、途中で切れています）"
   , using: \name -> "この重みを使います（" <> name <> "）"
   , deleted: "削除しました"
+  -- できなかったときの文と、測っている間の文
   , noWorker: "このブラウザでは、画面なしの学習ができません"
   , broken: "学習用のプログラムを動かせなくなったので、止めました。ネットにつながっているか見て、もう一度始めてください。それでも動かなければ、ページを読み直してください"
   , full: \max -> "保存枠がいっぱいです（" <> show max <> "個）。不要な重みを削除してください"

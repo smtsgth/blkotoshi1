@@ -132,14 +132,17 @@ attack app p lines = do
 -- | おじゃまを送った演出：送った側に「P3へ +2」、受け取る盤面へ飛ばし、届いたら受け取った側がはじける
 showShot :: App -> Player -> Player -> Int -> Effect Unit
 showShot app p t lines = do
+  -- 音は、聞かせる盤面（人の盤面。全員 AI なら、拡大している盤面か P1）が送ったときだけ
   hd <- heard app p
   when hd (sfx app "attack")
   s <- Ref.read app.set
   unless (s.attackFx == "none") do
     o <- Ref.read app.fxo
+    -- 送った側の盤面に、相手の名前と段数を出す
     when o.text (nameOf app t.i >>= F.sent p.fx lines)
     from <- boardRect app p.i
     to <- boardRect app t.i
+    -- 送った盤面から相手の盤面へ飛ばす（届いたときに F.hit で相手の盤面を揺らす）
     F.sendShot app.attack s.attackFx from to lines (F.hit t.fx lines)
 
 -- | AI が盤面を動かすときの窓口（人の操作と違って、動かしたときの音は鳴らさない。置いたあとの演出や音は onEvent でつく）
@@ -272,6 +275,7 @@ loop app gen now = do
 -- | 1フレームで考えすぎないよう、長く待っている AI から順に考える（必ず1人は考える）
 stepPlayers :: App -> Number -> Array Player -> Effect Unit
 stepPlayers app dt ps = do
+  -- n：この1フレームで、ゲームを何回（stepMs ずつ）進めるか。thought：画面側で、もう誰かが考えたか
   n <- ticks app dt
   t0 <- D.perfNow
   thought <- Ref.new false
@@ -280,6 +284,7 @@ stepPlayers app dt ps = do
     ai <- Ref.read p.ai
     ws <- maybe (pure 0.0) AC.waitSince ai
     pure { p, k: if ws == 0.0 then N.infinity else ws }
+  -- 演出はゲームが終わった人も進める。AI とゲームは、まだ残っている人だけ
   for_ (map _.p (A.sortBy (comparing _.k) keyed)) \p -> do
     F.update p.fx dt
     g <- Ref.read p.game
@@ -293,6 +298,7 @@ stepPlayers app dt ps = do
           -- mustThink：画面側で考える必要がある、canThink：このフレームで考えてよい
           mustThink = not w && np
           canThink = not th' || t1 - t0 < aiBudget
+        -- AI が操作を決めて動かしてから、時間を進める
         AC.update ai dt canThink
         when (mustThink && canThink) (Ref.write true thought)
       times n (tickBoard app p)
@@ -544,6 +550,7 @@ showResultStats :: App -> Player -> Boolean -> Maybe { isNew :: Boolean, best ::
 showResultStats app p solo res = do
   g <- Ref.read p.game
   m <- Ref.read app.match
+  -- 遊んだ時間(ms)
   pt <- Ref.read app.playTime
   let
     mode = maybe "vs" _.mode m
@@ -559,11 +566,14 @@ showResultStats app p solo res = do
         <> [ row Tx.common.placed (S.num info.placed <> "<small>" <> Tx.result.perSecond (fixed2 (toNumber info.placed / max 1.0 (pt / 1000.0))) <> "</small>") false
            , row Tx.common.quads (Tx.common.times (show info.quads)) false
            ]
+        -- 5マスのブロックが出るルールのときだけ、5行消しの回数を出す
         <> (if g.cfg.pieces /= "tetro" then [ row Tx.common.pentas (Tx.common.times (show info.pentas)) false ] else [])
         <> [ row Tx.common.maxCombo (Tx.common.chain info.maxCombo) false ]
+        -- 一人用の記録をしたときは、ベスト（ライン消しは時間、ほかは得点）
         <> case res of
           Just r -> [ row Tx.common.best (maybe Tx.common.dash (\b -> if mode == "sprint" then S.fmtTime b 2 else Tx.common.points (S.num (floor (b + 0.5)))) r.best) false ]
           Nothing -> []
+  -- AI が操作したゲームは、記録に入らないことを添える
   e <- el "resultStats"
   D.setHtml e ((if p.human then "" else "<p class=\"hint\">" <> Tx.result.aiNotRecorded <> "</p>") <> Str.joinWith "" rows)
   D.setHidden e false
@@ -577,6 +587,7 @@ showRanking app = do
     g <- Ref.read p.game
     nm <- nameOf app p.i
     lb <- aiLabel app p.i
+    -- k：並べる順（順位。まだ決まっていない人は 0 で先頭）、html：その人の1行
     pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe Tx.result.alive Tx.common.rank r <> "</b><span>" <> nm <> (if p.human then "" else Tx.result.strength lb) <> "</span><span class=\"num\">" <> Tx.common.lineCount (show g.lines) <> "</span></li>" }
   e <- el "ranking"
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
@@ -589,6 +600,7 @@ pause app = do
   when live do
     Ref.write true app.paused
     Ref.read app.replay >>= case _ of
+      -- リプレイ：いまの場面を描き直して、操作の欄（再生・停止の印）を直す
       Just _ -> draw app *> updateReplayBar app
       Nothing -> do
         recordStopped app
@@ -606,6 +618,7 @@ resume app = do
       Just x | x.ended -> startReplay app x.tape x.speed
       x -> do
         Ref.write false app.paused
+        -- リプレイはメニューを出していないので、操作の欄だけ直す
         if isJust x then updateReplayBar app
         else sfx app "resume" *> hideOverlay app
         run app
@@ -616,10 +629,12 @@ act app a slot = do
   live <- playing app
   watching <- isReplay app
   ps <- Ref.read app.players
+  -- 人が操作できるのは P1 だけ。進んでいるゲームで、まだ負けていないときに限る（リプレイ中は受け付けない）
   for_ (A.head ps) \me -> do
     g <- Ref.read me.game
     when (live && not watching && me.human && not g.over) do
       let
+        -- 操作の名前（ボタンの data-act やキーの表）を、記録に残す形の操作（Replay の Op）にする
         op = case a of
           "left" -> Just (Rp.Move (-1))
           "right" -> Just (Rp.Move 1)
@@ -629,6 +644,7 @@ act app a slot = do
           "drop" -> Just Rp.Hard
           "hold" -> Just (Rp.Hold slot)
           _ -> Nothing
+      -- できた操作だけ音を鳴らす（壁に当たって動けなかったときは鳴らさない）。g は操作の前の盤面
       for_ op \o -> do
         done <- doOp app me o
         when done (opSound app me o g)
@@ -689,16 +705,19 @@ startReplay app tape speed = do
 -- | リプレイを閉じて、メニューの成績に戻る（盤面の大きさは、設定の値に戻す）
 closeReplay :: App -> Effect Unit
 closeReplay app = do
+  -- 再生を止めて、盤面と人を片づける
   Ref.write false app.running
   Ref.write false app.paused
   Ref.write Nothing app.replay
   clearPlayers app
   s <- Ref.read app.set
   setSize app s.cols s.rows
+  -- 画面に残っている弾・拡大表示・消去の枠を消し、リプレイ用の表示をやめる
   F.clearShots app.attack
   closeZoom app
   resetCallouts
   watchMode false
+  -- メニューを出して、押した ▶ のあった成績の欄まで動かす
   showOverlay app "menu" Tx.appName ""
   layout app
   el "statsBox" >>= D.scrollIntoView
@@ -838,6 +857,7 @@ prepare = do
 -- | 進み具合（running・paused・elapsed・playTime）、リプレイ（replay）など。どれも Ref（あとから書き換えられる箱）で、画面の各部分が共有する
 newApp :: Effect App
 newApp = do
+  -- 設定・演出・音・AI。保存が無い項目や、形の合わない項目は、初期値で補う
   set <- loadSettings >>= Ref.new
   reduce <- D.reducedMotion
   fxo <- (D.mergeTyped (F.defaultFx reduce) <$> D.storeGet "fx") >>= Ref.new
@@ -849,16 +869,19 @@ newApp = do
   oldWin <- getI "win" 0
   oldGames <- getI "games" 0
   stats <- Ref.new (S.load rawStats { best: oldBest, win: oldWin, games: oldGames })
+  -- テーマは仮のもの（このあと showFirst が、保存してあるテーマにする）
   theme <- Ref.new Look.sodaTheme
   sound <- Snd.newSound (Ref.read snd <#> \s -> { sfx: s.sfx, bgm: s.bgm, soft: s.soft, inst: s.inst })
   attackFx <- el "fxLayer" >>= F.newAttackFx
   -- ここから下は、ゲームや画面の状態の初めの値（意味は Screen の App に書いてある）
+  -- 人・描く先・拡大表示と、前に描いたときの様子
   players <- Ref.new []
   views <- Ref.new []
   zoomIdx <- Ref.new Nothing
   zoomViews <- Ref.new []
   painted <- Ref.new []
   zpainted <- Ref.new []
+  -- 進み具合と時計（running・paused・last ほか）、AI の調整画面で開いている人（editing）
   running <- Ref.new false
   paused <- Ref.new false
   last <- Ref.new 0.0
@@ -868,14 +891,17 @@ newApp = do
   rushFrom <- Ref.new 0.0
   match <- Ref.new Nothing
   playTime <- Ref.new 0.0
+  -- 盤面の大きさ（保存してある値を、決まった範囲に収める）
   s0 <- Ref.read set
   size <- Ref.new (E.clampSize s0.cols s0.rows)
+  -- 確かめ待ち・配置の測り直しに使う覚え書き・見えている高さ
   clearArmed <- Ref.new 0.0
   lastTag <- Ref.new ""
   measuring <- Ref.new false
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
   stopped <- Ref.new Nothing
   laid <- Ref.new { w: 0.0, h: 0.0 }
+  -- 見ているリプレイ、まだ進めていない時間の余り、くり返しの世代
   replay <- Ref.new Nothing
   acc <- Ref.new 0.0
   loopGen <- Ref.new 0
@@ -927,9 +953,11 @@ bindHoldTap app = do
   D.on side0 "pointerdown" \e -> do
     vs <- Ref.read app.views
     ps <- Ref.read app.players
+    -- P1 を人が操作していて、HOLD の帯が出ているときだけ
     for_ (A.index vs 0) \v -> when (D.mainButton e && isJust v.sctx && p1Human ps) do
       r <- D.rect side0
       hc <- holdCount app
+      -- 触れた高さから、何番目の枠かを出す（枠の外なら -1 で、何もしない）
       let slot = R.holdSlotAt (D.clientY e - r.top) v.u hc
       when (slot >= 0) (D.preventDefault e *> act app "hold" slot)
 
@@ -940,9 +968,12 @@ bindKeys app = do
   p1 <- el "p1"
   overlay <- el "overlay"
   bindControls
+    -- 操作ボタンと、はらう面（P1 の盤面）
     { buttons
     , surface: p1
+    -- いまの1マスの大きさ（はらった距離を、何マスぶんかに直すため。まだ描いていなければ仮の値）
     , cellSize: Ref.read app.views <#> \vs -> maybe fallbackCell (\v -> if v.cell == 0.0 then fallbackCell else v.cell) (A.head vs)
+    -- いま落ちているブロックの番号
     , piece: Ref.read app.players >>= \ps -> maybe (pure 0) (\me -> _.pieceId <$> Ref.read me.game) (A.head ps)
     , act: \a -> act app a E.anySlot
     -- メニューが出ていて、調整か学習の画面を開いているときは、それを閉じてメニューに戻るだけ（前は、画面が消えてゲームが急に再開していた）
@@ -1029,12 +1060,14 @@ bindSurface c = do
       let
         x = D.clientX e
         y = D.clientY e
+        -- dx・dy：前の1歩からの動き。step：横に1マス動かすのに要る距離（マスが小さくても minStep は要る）、down：1段下げるのに要る距離
         dx = x - sx
         dy = y - s.sy
         step = max cell swipe.minStep
         down = step * swipe.down
       -- 1歩動いたら、もう一方の向きはそこから測り直す（指の向きがぶれても、横の移動中に HOLD や下げ、
       -- 下げている間に横の移動にならないように）。余りは次の1歩に残す（速くなぞっても、指の分だけ動くように）
+      -- 下へ：動いた距離のぶんだけ、1段ずつ下げる
       if dy >= down && dy > N.abs dx then do
         let n = floor (dy / down)
         for_ (A.range 1 n) \_ -> do
@@ -1043,9 +1076,11 @@ bindSurface c = do
           piece <- c.piece
           when (now - s.t0 >= swipe.flickMs || piece == s.piece) (c.act "down")
         Ref.modify_ (_ { sx = Just x, sy = s.sy + toNumber n * down, moved = true }) st
+      -- 上へ：HOLD（1回触れている間に1回だけ）
       else if dy <= -step * swipe.up && N.abs dy > N.abs dx && not s.held then do
         c.act "hold"
         Ref.modify_ (_ { sx = Just x, held = true, moved = true }) st
+      -- 横へ：動いた距離のぶんだけ、1マスずつ動かす
       else when (N.abs dx >= step) do
         let n = floor (N.abs dx / step)
         for_ (A.range 1 n) \_ -> c.act (if dx > 0.0 then "right" else "left")
@@ -1058,9 +1093,11 @@ bindSurface c = do
       -- はらい：すぐ離し、触れた所から下へ（横より縦に大きく）離れている。
       -- 1段下げた所（sy）から測ると、下げながらはらったぶんが引かれて、ほとんど当たらない
       flick = now - s.t0 < swipe.flickMs && dy > swipe.flickPx && dy > N.abs dx
+    -- はらいは、触れたときのブロックがまだ落ちているときだけ、一気に落とす
     if flick then do
       piece <- c.piece
       when (piece == s.piece) (c.act "drop")
+    -- 動かさずに離した＝タップ：触れた所が左半分か右半分かで、回す向きを変える
     else when (not s.moved) do
       r <- D.rect c.surface
       c.act (if s.x0 < r.left + r.width / 2.0 then "rotateLeft" else "rotate")

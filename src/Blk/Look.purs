@@ -65,14 +65,17 @@ hexToSL :: String -> { s :: Number, l :: Number }
 hexToSL hex =
   let
     n = parseHex hex
+    -- "#rrggbb" の赤・緑・青を 0〜1 にする
     r = toNumber (n `shr` 16) / 255.0
     g = toNumber ((n `shr` 8) .&. 255) / 255.0
     b = toNumber (n .&. 255) / 255.0
     mx = max r (max g b)
     mn = min r (min g b)
+    -- 明るさは、いちばん強い色と弱い色の真ん中。d：その差（0 なら灰色で、鮮やかさは 0）
     l = (mx + mn) / 2.0
     d = mx - mn
   in
+    -- 鮮やかさ：その明るさで取れるいちばん大きい差に対する割合（HSL の決まった式）
     { s: if d == 0.0 then 0.0 else d / (1.0 - abs (2.0 * l - 1.0)), l }
 
 -- | 色相(度)・鮮やかさ・明るさから "#rrggbb"
@@ -98,6 +101,7 @@ hslToHex h s l =
 
 -- | 色のテーマ：背景・パネル・盤面・文字・弱い文字・強調・ボタン・おじゃま、各ブロックの色
 type Theme =
+  -- ここから garbage までは、表（ThemeSpec）の値のまま
   { id :: String
   , name :: String
   , bg :: String
@@ -108,6 +112,7 @@ type Theme =
   , acc :: String
   , btn :: String
   , garbage :: String
+  -- 4マスのブロックの色と、テーマの色相から計算した5マスの色（どちらも名前で引く）
   , blocks :: O.Object String
   , pento :: O.Object String
   }
@@ -204,9 +209,11 @@ drawShape shape c x y s col = case shape of
     -- 右下の影の面
     D.fillStyle c (shade col k.dark)
     poly [ x + s, y, x + s, y + s, x, y + s, x + b, y + s - b, x + s - b, y + s - b, x + s - b, y + b ]
+    -- 真ん中の平らな面
     D.fillStyle c col *> D.fillRect c (x + b) (y + b) (s - 2.0 * b) (s - 2.0 * b)
   -- 丸い濃淡と光
   Jelly k -> do
+    -- 中心をずらした丸い濃淡で、ふくらんで見せる
     g <- D.radialGradient c (x + s * k.innerX) (y + s * k.innerY) (s * k.innerR) (x + s * k.outerX) (y + s * k.outerY) (s * k.outerR)
     D.addStop g 0.0 (shade col k.light)
     D.addStop g k.mid col
@@ -218,13 +225,16 @@ drawShape shape c x y s col = case shape of
     D.fill c
   -- 透ける中身とふち
   Glass k -> do
+    -- 中身：いまの濃さに、さらに透け具合を掛けて塗り、濃さを戻す
     a <- D.getAlpha c
     D.alpha c (a * k.body) *> D.fillStyle c col *> D.fillRect c x y s s
     D.alpha c a
+    -- ふちは透かさない
     let w = max k.edgeMin (s * k.edge)
     innerFrame c x y s s w col
     D.fillStyle c k.shine
     D.beginPath c
+    -- 左上の三角の光
     D.moveTo c (x + w) (y + w)
     D.lineTo c (x + s * k.reach) (y + w)
     D.lineTo c (x + w) (y + s * k.reach)
@@ -247,6 +257,7 @@ applyBackground :: String -> D.Element -> Number -> Effect Background
 applyBackground id el scale = do
   let
     b = findBackground id
+    -- CSS の値の中の「○px」を全部見つけて、scale 倍に書き換える
     sc = R.replace' (R.unsafeRegex "([\\d.]+)px" R.global) \_ groups -> case groups of
       [ g ] -> show' (fromMaybe 0.0 (N.fromString (fromMaybe "0" g)) * scale) <> "px"
       _ -> ""

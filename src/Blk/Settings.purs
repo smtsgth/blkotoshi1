@@ -79,6 +79,7 @@ loadAIs = do
   let arr = fromMaybe [] (saved >>= D.asArray)
   pure $ map (one <<< A.index arr) (upTo 0 (E.maxPlayers - 1))
   where
+  -- has：保存に k があるか、one：1人ぶんの設定を作る
   has raw k = isJust (D.field raw k)
   one Nothing = AC.makeConfig AC.defaultPreset
   one (Just raw) =
@@ -91,6 +92,7 @@ loadAIs = do
       -- 後から増えた項目（4行・5行消しの加点）が無い古い設定は、元のプリセットに合わせた値を入れる（プリセット表示を保つため。合うプリセットが無ければ 0）
       added = A.filter (not <<< has raw) [ "wTetris", "wPenta" ]
       match = A.find (\pr -> all (\p -> A.elem p.key added || AC.sameParam pr.cfg cfg1 p) AC.params) AC.presets
+      -- k（足りない項目）を、合うプリセットの値で埋める
       fill c k = case k of
         "wTetris" -> c { wTetris = maybe 0.0 (_.cfg.wTetris) match }
         _ -> c { wPenta = maybe 0.0 (_.cfg.wPenta) match }
@@ -101,16 +103,19 @@ loadAIs = do
 loadSettings :: Effect Settings
 loadSettings = do
   -- 名前に 0 の付くものは、保存してあったままの値（下で範囲を確かめる）
+  -- 遊び方：人数・モード・目標
   count0 <- getI "count" defaults.count
   mode0 <- getS "mode" defaults.mode
   sprint0 <- getI "sprintLines" defaults.sprintLines
   ultra0 <- getI "ultraMin" defaults.ultraMin
+  -- ルール：NEXT・HOLD の数と、出てくるブロック
   next0 <- getI "next" defaults.next
   hold0 <- getI "hold" defaults.hold
   pieces <- getS "pieces" defaults.pieces
   pentoRatio <- getI "pentoRatio" defaults.pentoRatio
   pentoColor <- getB "pentoColor" defaults.pentoColor
   skin5 <- getS "skin5" defaults.skin5
+  -- おじゃまの調整、盤面の大きさ、P1 が人か AI か（大きさは、使うときに clampSize で範囲に収める）
   garbageDelay <- getN "garbageDelay" defaults.garbageDelay
   comboRate <- getN "comboRate" defaults.comboRate
   rushStart <- getN "rushStart" defaults.rushStart
@@ -118,6 +123,7 @@ loadSettings = do
   cols <- getI "cols" defaults.cols
   rows <- getI "rows" defaults.rows
   p1 <- getS "p1" defaults.p1
+  -- 見た目と表示（表に無い名前は、使うときに初めのものになる）
   theme <- getS "theme" defaults.theme
   bg <- getS "bg" defaults.bg
   skin <- getS "skin" defaults.skin
@@ -252,9 +258,11 @@ newRepeater time = do
   t1 <- Ref.new Nothing
   t2 <- Ref.new Nothing
   let
+    -- どちらのタイマーも止める（もう終わったものを止めても、何も起きない）
     stop = do
       Ref.read t1 >>= for_ <@> D.clearTimeout_
       Ref.read t2 >>= for_ <@> D.clearInterval_
+    -- delay だけ待ってから、every ごとに f をする（最初の1回は、呼ぶ側で行う）
     begun f = do
       stop
       t <- D.setTimeout_ time.delay do

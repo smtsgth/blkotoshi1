@@ -43,10 +43,12 @@ foreign import appendHtml :: Element -> String -> Effect Unit
 foreign import remove :: Element -> Effect Unit
 -- | 子の div（class つき）を足して返す
 foreign import appendDiv :: Element -> String -> Effect Element
+-- | 隠す（hidden）・class を付け外しする・あるかを見る
 foreign import setHidden :: Element -> Boolean -> Effect Unit
 foreign import getHidden :: Element -> Effect Boolean
 foreign import toggleClass :: Element -> String -> Boolean -> Effect Unit
 foreign import hasClass :: Element -> String -> Effect Boolean
+-- | data-○○ の値（名前は dataset の書き方）、属性、style、CSS の変数（setVar：その要素、rootVar：ページ全体）、ブラウザの枠の色
 foreign import getData :: Element -> String -> Effect (Nullable String)
 foreign import setData :: Element -> String -> String -> Effect Unit
 foreign import setAttr :: Element -> String -> String -> Effect Unit
@@ -54,6 +56,7 @@ foreign import setStyle :: Element -> String -> String -> Effect Unit
 foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import rootVar :: String -> String -> Effect Unit
 foreign import setThemeColor :: String -> Effect Unit
+-- | 大きさと位置（px）：client〜：枠線の内側、offset〜：枠線を含む大きさと、親の中の位置、scroll〜：はみ出した中身の幅と、スクロールした量
 foreign import clientWidth :: Element -> Effect Number
 foreign import clientHeight :: Element -> Effect Number
 foreign import offsetWidth :: Element -> Effect Number
@@ -64,22 +67,31 @@ foreign import scrollWidth :: Element -> Effect Number
 foreign import getScrollLeft :: Element -> Effect Number
 foreign import setScrollLeft :: Element -> Number -> Effect Unit
 foreign import setScrollTop :: Element -> Number -> Effect Unit
+-- | 横の位置 left まで動かす（true なら、なめらかに）
 foreign import scrollToLeft :: Element -> Number -> Boolean -> Effect Unit
+-- | 画面の中の位置と大きさ
 foreign import rect :: Element -> Effect Rect
+-- | 入力の欄やボタン：値・チェック・押せなくする、折り畳み（details）が開いているか
 foreign import getValue :: Element -> Effect String
 foreign import setValue :: Element -> String -> Effect Unit
 foreign import getChecked :: Element -> Effect Boolean
 foreign import setDisabled :: Element -> Boolean -> Effect Unit
 foreign import isOpen :: Element -> Effect Boolean
+-- | 中身が前と同じなら書き換えない setHtml（書き換えたら true）と、覚えている前の中身を忘れさせるもの
 foreign import setHtmlCached :: Element -> String -> Effect Boolean
 foreign import clearCache :: Element -> Effect Unit
+-- | 要素をキャンバスとして扱う（型を変えるだけ）
 foreign import toCanvas :: Element -> Canvas
 
+-- | イベント（起きたことの知らせ）を受け取る。文字は "click" などの種類。
+-- | on：要素で、onPassive：要素で（既定の動きを止めない約束。スクロールが重くならない）、onDoc：ページ全体で、
+-- | onDocCaptureUntil：ページ全体で、ほかより先に、true を返すまで（最初のタップで音を使えるようにするため）、onWindow：窓で
 foreign import on :: Element -> String -> (Event -> Effect Unit) -> Effect Unit
 foreign import onPassive :: Element -> String -> (Event -> Effect Unit) -> Effect Unit
 foreign import onDoc :: String -> (Event -> Effect Unit) -> Effect Unit
 foreign import onDocCaptureUntil :: String -> (Event -> Effect Boolean) -> Effect Unit
 foreign import onWindow :: String -> Effect Unit -> Effect Unit
+-- | 知らせの中身：触れた要素、画面の中の位置（左上から。px）、押したキーの文字
 foreign import target :: Event -> Element
 foreign import clientX :: Event -> Number
 foreign import clientY :: Event -> Number
@@ -102,10 +114,13 @@ foreign import mainButton :: Event -> Boolean
 foreign import withModifier :: Event -> Boolean
 -- | 値を書き換えたことを、"input" を聞いているところに知らせる
 foreign import fireInput :: Element -> Effect Unit
+-- | ブラウザの既定の動きを止める・ほかの受け手に渡さない・ページが裏に回っているか
 foreign import preventDefault :: Event -> Effect Unit
 foreign import stopImmediate :: Event -> Effect Unit
 foreign import docHidden :: Effect Boolean
 
+-- | タイマー（時間は ms）：setTimeout_：あとで1回、setInterval_：くり返し（clear〜 で止める）、raf：次に画面を描くとき（時刻を渡す）、
+-- | perfNow：経過を測るための時計（ms。端末の時刻合わせに左右されない）、dateNow：日時（1970年からの ms）
 foreign import setTimeout_ :: Int -> Effect Unit -> Effect Timer
 foreign import clearTimeout_ :: Timer -> Effect Unit
 foreign import setInterval_ :: Int -> Effect Unit -> Effect Timer
@@ -114,9 +129,12 @@ foreign import raf :: (Number -> Effect Unit) -> Effect Unit
 foreign import perfNow :: Effect Number
 foreign import dateNow :: Effect Number
 
+-- | 端末が「動きを減らす」設定か
 foreign import reducedMotion :: Effect Boolean
 -- | 振動（1つなら長さ、複数なら「振動・休み・振動…」）
 foreign import vibrate :: Array Int -> Effect Unit
+-- | 画面の大きさ：viewportHeight：見えている高さ、onViewportResize：それが変わったとき（文字を打つキーボードが出たときなど）、
+-- | watchVisible：ページのうち、実際に見えている部分の上端と高さを知らせる（最初の数は、知らせる細かさ）、onResizeObs：要素の大きさが変わったとき（見張り始めにも1回来る）
 foreign import viewportHeight :: Effect Number
 foreign import onViewportResize :: Effect Unit -> Effect Unit
 foreign import watchVisible :: Int -> (Number -> Number -> Effect Unit) -> Effect Unit
@@ -127,14 +145,17 @@ foreign import onPixelRatio :: Effect Unit -> Effect Unit
 foreign import setInert :: Element -> Boolean -> Effect Unit
 -- | キーで押せる所（フォーカス）をその要素に移す（画面は動かさない）
 foreign import focus :: Element -> Effect Unit
+-- | 文字（フォント）の読み込みが終わったら呼ぶ
 foreign import fontsReady :: Effect Unit -> Effect Unit
 
 -- | 同じもの（同じ参照）か
 foreign import same :: forall a. a -> a -> Boolean
 
+-- | ブラウザの名前などの文字（Firefox かを見る）と、アドレスの ? から後ろ（?perf など）
 foreign import userAgent :: Effect String
 foreign import locationSearch :: Effect String
 
+-- | 保存してあった値を読む（無い・壊れている・保存が使えないときは null）。下の storeGet から使う
 foreign import storeGetImpl :: String -> Effect (Nullable Json)
 -- | 保存する（できなくても知らせない。知りたいときは storeTry）
 foreign import storeSet :: forall a. String -> a -> Effect Unit
@@ -215,6 +236,9 @@ setMaxRatio r = Ref.write r maxRatio
 pixelRatio :: Effect Number
 pixelRatio = min <$> devicePixelRatio <*> Ref.read maxRatio
 
+-- Canvas 2D の命令そのまま（〜Impl）。引数をまとめて渡す形（EffectFnN）なのは、毎フレーム何度も呼ぶので、1つずつ渡すより速いため。
+-- 使うのは、下の「PureScript から使う形」のほう
+-- 塗り・線の設定（色・濃淡・太さ・角のつなぎ方・濃さ）
 foreign import fillStyleImpl :: EffectFn2 Ctx String Unit
 foreign import fillGradientImpl :: EffectFn2 Ctx Gradient Unit
 foreign import strokeStyleImpl :: EffectFn2 Ctx String Unit
@@ -222,9 +246,11 @@ foreign import lineWidthImpl :: EffectFn2 Ctx Number Unit
 foreign import lineJoinImpl :: EffectFn2 Ctx String Unit
 foreign import alphaImpl :: EffectFn2 Ctx Number Unit
 foreign import getAlphaImpl :: EffectFn1 Ctx Number
+-- 四角：塗る・ふち・消す（左・上・幅・高さ）
 foreign import fillRectImpl :: EffectFn5 Ctx Number Number Number Number Unit
 foreign import strokeRectImpl :: EffectFn5 Ctx Number Number Number Number Unit
 foreign import clearRectImpl :: EffectFn5 Ctx Number Number Number Number Unit
+-- 道をつくって、塗る・線を引く（直線・曲線・丸・楕円・角の丸い四角）
 foreign import beginPathImpl :: EffectFn1 Ctx Unit
 foreign import moveToImpl :: EffectFn3 Ctx Number Number Unit
 foreign import lineToImpl :: EffectFn3 Ctx Number Number Unit
@@ -234,21 +260,25 @@ foreign import ellipseImpl :: EffectFn6 Ctx Number Number Number Number Number U
 foreign import roundRectImpl :: EffectFn6 Ctx Number Number Number Number Number Unit
 foreign import fillImpl :: EffectFn1 Ctx Unit
 foreign import strokeImpl :: EffectFn1 Ctx Unit
+-- 設定と座標の覚え書き・戻し、座標の移動・拡大・回転
 foreign import saveImpl :: EffectFn1 Ctx Unit
 foreign import restoreImpl :: EffectFn1 Ctx Unit
 foreign import translateImpl :: EffectFn3 Ctx Number Number Unit
 foreign import scaleImpl :: EffectFn3 Ctx Number Number Unit
 foreign import rotateImpl :: EffectFn2 Ctx Number Unit
+-- 絵を写す（左・上・幅・高さ）、濃淡を作る（丸い・まっすぐ・途中の色）
 foreign import drawImageImpl :: EffectFn6 Ctx Image Number Number Number Number Unit
 foreign import radialImpl :: EffectFn7 Ctx Number Number Number Number Number Number Gradient
 foreign import linearImpl :: EffectFn5 Ctx Number Number Number Number Gradient
 foreign import addStopImpl :: EffectFn3 Gradient Number String Unit
+-- 文字：字体、幅を測る、塗る・ふち、横と縦のそろえ方
 foreign import fontImpl :: EffectFn2 Ctx String Unit
 foreign import measureImpl :: EffectFn2 Ctx String Number
 foreign import fillTextImpl :: EffectFn4 Ctx String Number Number Unit
 foreign import strokeTextImpl :: EffectFn4 Ctx String Number Number Unit
 foreign import textAlignImpl :: EffectFn2 Ctx String Unit
 foreign import textBaselineImpl :: EffectFn2 Ctx String Unit
+-- 画面の画素の倍率と、キャンバスの用意（大きさ合わせ・1マスの絵の作り置き用）
 foreign import devicePixelRatio :: Effect Number
 foreign import sizeCanvasImpl :: EffectFn5 Canvas Number Number Boolean Number Ctx
 foreign import spriteImpl :: EffectFn2 Number Number { img :: Image, ctx :: Ctx }
@@ -407,6 +437,7 @@ sprite = runEffectFn2 spriteImpl
 roundedFont :: Number -> String
 roundedFont px = "800 " <> show px <> "px " <> fontFamily
 
+-- 盤面の作り置き用のキャンバスと、それを写す（下の layer・paste）
 foreign import layerImpl :: EffectFn3 Number Number Number { img :: Image, ctx :: Ctx }
 foreign import pasteImpl :: EffectFn2 Ctx Image Unit
 
@@ -418,6 +449,7 @@ layer w h = pixelRatio >>= runEffectFn3 layerImpl w h
 paste :: Ctx -> Image -> Effect Unit
 paste = runEffectFn2 pasteImpl
 
+-- 下の toBitmap から使う
 foreign import toBitmapImpl :: EffectFn2 Image (Image -> Effect Unit) Unit
 
 -- | 絵を ImageBitmap にして、できたら渡す（Firefox ではキャンバスから写すより軽いことがある）

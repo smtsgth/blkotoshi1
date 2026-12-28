@@ -3,6 +3,7 @@
 // ワーカーと tools/ の Node からも読むので、読み込んだだけでは document などに触らない
 
 // ===== ページ =====
+// 要素を探す・中身や属性を読み書きする・大きさを測る。名前はブラウザの命令とほぼ同じ（型と使い方の説明は Dom.purs）
 export const byId = id => () => document.getElementById(id);
 export const body = () => document.body;
 export const queryAll = sel => () => Array.from(document.querySelectorAll(sel));
@@ -26,6 +27,7 @@ export const setStyle = el => k => v => () => { el.style[k] = v; };
 export const setVar = el => k => v => () => { el.style.setProperty(k, v); };
 export const rootVar = k => v => () => { document.documentElement.style.setProperty(k, v); };
 export const setThemeColor = v => () => { const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = v; };
+// 大きさと位置。client：枠線を除いた内側、offset：枠線を含む（offsetLeft・Top は親の中の位置）、scroll：はみ出した分も含む中身
 export const clientWidth = el => () => el.clientWidth;
 export const clientHeight = el => () => el.clientHeight;
 export const offsetWidth = el => () => el.offsetWidth;
@@ -37,6 +39,7 @@ export const getScrollLeft = el => () => el.scrollLeft;
 export const setScrollLeft = el => v => () => { el.scrollLeft = v; };
 export const setScrollTop = el => v => () => { el.scrollTop = v; };
 export const scrollToLeft = el => left => smooth => () => { el.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); };
+// 画面の中の位置（スクロールや拡大も入った、見えているとおりの値）
 export const rect = el => () => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
 export const getValue = el => () => el.value;
 export const setValue = el => v => () => { el.value = v; };
@@ -49,6 +52,7 @@ export const clearCache = el => () => { el._html = null; };
 export const toCanvas = el => el;
 
 // ===== イベント =====
+// どれも、PureScript の関数 f(e) が返す「すること」を、その場で行う
 export const on = el => ev => f => () => { el.addEventListener(ev, e => f(e)()); };
 export const onPassive = el => ev => f => () => { el.addEventListener(ev, e => f(e)(), { passive: true }); };
 export const onDoc = ev => f => () => { document.addEventListener(ev, e => f(e)()); };
@@ -58,6 +62,7 @@ export const onDocCaptureUntil = ev => f => () => {
   document.addEventListener(ev, h, true);
 };
 export const onWindow = ev => f => () => { window.addEventListener(ev, () => f()); };
+// 知らせの中身を取り出すだけ
 export const target = e => e.target;
 export const clientX = e => e.clientX;
 export const clientY = e => e.clientY;
@@ -70,6 +75,7 @@ export const pointerId = e => e.pointerId;
 export const capturePointer = el => e => () => { try { el.setPointerCapture(e.pointerId); } catch { /* もう離れている指など */ } };
 export const pointerType = e => e.pointerType;
 export const buttons = e => e.buttons;
+// 押したのが主のボタン（指か左クリック）か、一緒に押しているキーがあるか
 export const mainButton = e => e.button === 0;
 export const withModifier = e => e.ctrlKey || e.metaKey || e.altKey;
 export const fireInput = el => () => { el.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -78,6 +84,7 @@ export const stopImmediate = e => () => { e.stopImmediatePropagation(); };
 export const docHidden = () => document.hidden;
 
 // ===== 時間 =====
+// タイマーと時計（説明は Dom.purs）
 export const setTimeout_ = ms => f => () => setTimeout(f, ms);
 export const clearTimeout_ = t => () => { clearTimeout(t); };
 export const setInterval_ = ms => f => () => setInterval(f, ms);
@@ -87,8 +94,10 @@ export const perfNow = () => performance.now();
 export const dateNow = () => Date.now();
 
 // ===== 端末 =====
+// 使えない・分からないときは false
 export const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 export const vibrate = p => () => { try { navigator.vibrate && navigator.vibrate(p.length === 1 ? p[0] : p); } catch (e) { /* 非対応なら何もしない */ } };
+// 文字を打つキーボードや拡大で変わる、実際に見えている高さ（分からなければ窓の高さ）
 export const viewportHeight = () => (window.visualViewport && window.visualViewport.height) || window.innerHeight;
 export const onViewportResize = f => () => { window.visualViewport && window.visualViewport.addEventListener('resize', () => f()); };
 // 高さが画面いっぱいの、見えない目印（幅 1px）を置き、画面に実際に映っている部分（上端と高さ）を知らせる。
@@ -104,22 +113,26 @@ export const watchVisible = steps => f => () => {
     if (r && r.height > 0) f(r.top)(r.height)();
   }, { threshold: Array.from({ length: steps + 1 }, (_, i) => i / steps) }).observe(m);
 };
+// 要素の大きさが変わったら知らせる（古いブラウザでは知らせない）
 export const onResizeObs = el => f => () => { if ('ResizeObserver' in window) new ResizeObserver(() => f()).observe(el); };
 // 画面の画素の倍率が変わるたびに呼ぶ（変わるたびに、新しい倍率で見張り直す）
 export const onPixelRatio = f => () => {
   const watch = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => { f(); watch(); }, { once: true });
   watch();
 };
+// 中を押せなくする・画面を動かさずにキーの選択を移す・文字の読み込みを待つ
 export const setInert = el => on => () => { el.inert = on; };
 export const focus = el => () => { el.focus({ preventScroll: true }); };
 export const fontsReady = f => () => { document.fonts && document.fonts.ready.then(() => f()); };
 
 // ===== 端末への保存（blk- で始まるキー。使えない環境でも動くように） =====
+// 読む・書く・書けたかを返す・消す・その名前で始まるキーの一覧（blk- は除いて返す）
 export const storeGetImpl = k => () => { try { const v = localStorage.getItem('blk-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 export const storeSet = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても続行 */ } };
 export const storeTry = k => v => () => { try { localStorage.setItem('blk-' + k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 export const storeRemove = k => () => { try { localStorage.removeItem('blk-' + k); } catch (e) { /* 消せなくても続行 */ } };
 export const storeKeys = prefix => () => { try { return Object.keys(localStorage).filter(k => k.startsWith('blk-' + prefix)).map(k => k.slice(4)); } catch (e) { return []; } };
+// 要素の上端が見えるところまでスクロールする
 export const scrollIntoView = el => () => { el.scrollIntoView({ block: 'start' }); };
 
 // ===== そのほか =====
@@ -140,6 +153,7 @@ export const appendDiv = parent => cls => () => {
 };
 
 // ===== キャンバス =====
+// Canvas 2D の命令をそのまま呼ぶだけ（まとまりごとの説明は Dom.purs）
 export const fillStyleImpl = (c, s) => { c.fillStyle = s; };
 export const fillGradientImpl = (c, g) => { c.fillStyle = g; };
 export const strokeStyleImpl = (c, s) => { c.strokeStyle = s; };
@@ -154,6 +168,7 @@ export const beginPathImpl = c => c.beginPath();
 export const moveToImpl = (c, x, y) => c.moveTo(x, y);
 export const lineToImpl = (c, x, y) => c.lineTo(x, y);
 export const quadImpl = (c, cx, cy, x, y) => c.quadraticCurveTo(cx, cy, x, y);
+// 丸と楕円は、いつも1周ぶん
 export const arcImpl = (c, x, y, r) => c.arc(x, y, r, 0, Math.PI * 2);
 export const ellipseImpl = (c, x, y, rx, ry, rot) => c.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
 // 角の丸い四角（古いブラウザでは角なし）
@@ -176,6 +191,7 @@ export const fillTextImpl = (c, t, x, y) => c.fillText(t, x, y);
 export const strokeTextImpl = (c, t, x, y) => c.strokeText(t, x, y);
 export const textAlignImpl = (c, s) => { c.textAlign = s; };
 export const textBaselineImpl = (c, s) => { c.textBaseline = s; };
+// 画面の画素の倍率（分からなければ 1）
 export const devicePixelRatio = () => window.devicePixelRatio || 1;
 
 // キャンバスを表示サイズに合わせ、高解像度画面でもくっきり描けるようにする
@@ -227,6 +243,7 @@ export const fmtDate = t => {
 };
 
 // ===== ワーカー（画面側）。作れない環境では null =====
+// ワーカーのファイルは、app.js と同じ場所の、同じ ?v= の印で読む（新しい画面と古いワーカーが混ざらないように）
 export const newAiWorker = () => {
   try {
     return new Worker(new URL('./aiworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
@@ -241,11 +258,13 @@ export const newTrainWorker = () => {
     return null;
   }
 };
+// AI のワーカー：問い合わせを送る・答えを受け取る（id は、どの問い合わせの答えかの番号。読み込めないなどの失敗は onErr）
 export const postAsk = w => id => req => () => { w.postMessage({ id, req }); };
 export const onAnswer = w => f => onErr => () => {
   w.onmessage = e => f(e.data.id)(e.data.res)();
   w.onerror = () => onErr();
 };
+// ワーカーを終わらせる・学習のワーカーとのやりとり
 export const terminate = w => () => { w.terminate(); };
 export const postMsg = w => m => () => { w.postMessage(m); };
 export const onMsg = w => f => onErr => () => {
@@ -276,6 +295,7 @@ export const later = f => () => {
 // 画面を消さない（Screen Wake Lock）。使えない環境では何もしない。画面が裏に回ると自動で外れるので、戻ったら取り直す
 let wakeWanted = false;
 let wakeLock = null;
+// 点灯を頼む（頼んでいない・もう取ってある・使えないときは何もしない）。取れるまでの間に要らなくなっていたら、すぐ外す
 const wakeTake = () => {
   if (!wakeWanted || wakeLock || !navigator.wakeLock) return;
   navigator.wakeLock.request('screen').then(l => {

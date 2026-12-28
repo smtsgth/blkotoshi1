@@ -21,11 +21,13 @@ root = Path(__file__).resolve().parent.parent
 
 def used_chars():
     """英数字・かな・よく使う記号の全部と、画面に出す文字（index.html・src/Blk/・CSS の content の、注釈を除いたところ）"""
+    # 画面に出る文字を集める（注釈の中の字は要らないので除く。重みの数だけの NetInit も飛ばす）
     text = re.sub(r"<!--.*?-->", "", (root / "index.html").read_text("utf-8"), flags=re.S)
     for f in sorted((root / "src/Blk").rglob("*.purs")):
         if f.name != "NetInit.purs":
             text += re.sub(r"(^|\s)--.*", "", f.read_text("utf-8"))
     text += "".join(re.findall(r'content: "([^"]*)"', (root / "css/style.css").read_text("utf-8")))
+    # いつも入れておく範囲：英数字、アクセント付きの字、句読点などの記号、かっこ、かな、全角の英数字
     ranges = [(0x20, 0x7E), (0xA0, 0xFF), (0x2010, 0x2027), (0x3000, 0x3015), (0x3041, 0x30FF), (0xFF01, 0xFF5E)]
     return {ord(c) for c in text if c >= " "} | {c for a, b in ranges for c in range(a, b + 1)}
 

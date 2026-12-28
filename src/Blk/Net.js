@@ -1,4 +1,5 @@
 // ニューラルネットのための、判断を持たない橋渡し：重み（数の配列）の読み書き、数の計算のループ、重みのファイルのバイト列の変換
+// 配列を読む・その場で書き換える・0 で埋めて作る
 export const getN = (a, i) => a[i];
 export const setN = (a, i, v) => { a[i] = v; };
 export const newN = n => new Array(n).fill(0);
@@ -122,6 +123,7 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
   const wall = (1 << (cols + 1)) - 1;
   let covered = 0, holes = 0, holeRows = 0, rowTrans = 0, colTrans = 0, cells = 0, almost = 0;
   for (let y = top; y < rows; y++) {
+    // row：この行のビット
     const row = b[y];
     // 上の行のどこかで埋まっていて、この行では空いている列が穴
     const hc = pop((full ^ row) & covered);
@@ -129,12 +131,15 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
     const ext = (row << 1) | 1 | (1 << (cols + 1));
     rowTrans += pop((ext ^ (ext >> 1)) & wall);
     colTrans += pop(row ^ (y === top ? 0 : b[y - 1]));
+    // hc：この行の穴の数。1つでもあれば、穴のある行に数える
     holes += hc; if (hc > 0) holeRows++;
     const pc = pop(row);
     cells += pc;
+    // あと1〜2マスで消える行
     if (pc >= cols - 2 && pc < cols) almost++;
     covered |= row;
   }
+  // 床は埋まっているとみなすので、いちばん下の行の空いている列も、縦の切り替わりに数える
   if (top < rows) colTrans += pop(full ^ b[rows - 1]);
   return [total, maxH, minH, holes, holeRows, rowTrans, colTrans, bump, well, wx, cells, almost, pit1, pit2, pit3];
 };
@@ -155,6 +160,7 @@ export const encodeSafetensors = header => w => {
   const hl = Math.ceil(h.length / 8) * 8;
   const out = new Uint8Array(8 + hl + w.length * 4);
   const dv = new DataView(out.buffer);
+  // 先頭8バイトにヘッダの長さ（小さい桁から）、ヘッダ、余りを空白で埋めて、そのあとに数
   dv.setBigUint64(0, BigInt(hl), true);
   out.set(h, 8);
   out.fill(0x20, 8 + h.length, 8 + hl);
@@ -199,6 +205,7 @@ export const readTensor = bytes => base => dtype => start => end => {
   return out;
 };
 
+// バイト列の長さと、文字への変換
 export const bytesLength = bytes => bytes.length;
 export const bytesToText = bytes => dec.decode(bytes);
 
