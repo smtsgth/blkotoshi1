@@ -305,7 +305,8 @@ offset fx cell = do
 -- | 描く先：キャンバス、1マスの大きさ(px)、テーマ、盤面のマス数
 type Board = { c :: D.Ctx, cell :: Number, theme :: Theme, cols :: Number, rows :: Number }
 
--- | いま出ている演出を盤面の上に描く（cell：1マスの大きさ(px)、colsI・rowsI：盤面のマス数）
+-- | いま出ている演出を盤面の上に描く（cell：1マスの大きさ(px)、colsI・rowsI：盤面のマス数）。
+-- | 濃さ（alpha）は、種類ごとの描き方がそれぞれ始めに決める（1つごとに元へ戻さない。終わったあとは、呼ぶ側の D.restore で戻る）
 draw :: Fx -> D.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
 draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
@@ -338,7 +339,6 @@ drawRowFlash { c, cell, theme, cols } ys tier p = do
     -- 中心は白く
     D.fillStyle c flashLook.color
     for_ ys \y -> D.fillRect c 0.0 (toNumber y * cell + cell * flashLook.coreY) (cols * cell) (cell * flashLook.coreH)
-  D.alpha c 1.0
 
 -- | 光の帯が左から右へ横切る（top〜bottom の行）
 drawSweep :: Board -> Number -> Number -> Number -> Effect Unit
@@ -350,6 +350,7 @@ drawSweep { c, cell, cols } top bottom p = do
   D.addStop g 0.0 sweepLook.edge
   D.addStop g 0.5 sweepLook.center
   D.addStop g 1.0 sweepLook.edge
+  D.alpha c 1.0
   D.fillGradient c g
   D.fillRect c (x - w) (top * cell) (w * 2.0) ((bottom - top) * cell)
 
@@ -363,7 +364,6 @@ drawRing { c, cell, theme, cols, rows } y big p = do
   D.beginPath c
   D.circle c (cols * cell / 2.0) (fromMaybe (rows / 2.0) y * cell) r
   D.stroke c
-  D.alpha c 1.0
 
 -- | 盤面全体がふわっと光り、縁が輝く
 drawGlow :: Board -> Number -> Effect Unit
@@ -373,7 +373,6 @@ drawGlow { c, cell, theme, cols, rows } p = do
   D.fillRect c 0.0 0.0 (cols * cell) (rows * cell)
   D.alpha c (1.0 - p)
   innerFrame c 0.0 0.0 (cols * cell) (rows * cell) (cell * glowLook.edge * (1.0 - p)) theme.acc
-  D.alpha c 1.0
 
 -- | 4つ角のきらめき
 drawStar :: Board -> StarInfo -> Number -> Effect Unit
@@ -381,7 +380,6 @@ drawStar { c, cell } d p = do
   D.fillStyle c starLook.color
   D.alpha c starLook.alpha
   fillStar c (d.x * cell) (d.y * cell) (d.size * cell * sin (pi * p)) -- 大きさは、出てから消えるまでに、ふくらんでしぼむ
-  D.alpha c 1.0
 
 -- | 紙吹雪
 drawConfetti :: Board -> ConfettiInfo -> Number -> Effect Unit
@@ -398,18 +396,21 @@ drawConfetti { c, cell, theme } d p = do
 -- | 置いたブロックが光る
 drawLand :: Board -> Array Pt -> Number -> Effect Unit
 drawLand { c, cell } cells p = do
+  D.alpha c 1.0
   D.fillStyle c ("rgba(" <> landLook.rgb <> "," <> show (landLook.alpha * (1.0 - p)) <> ")")
   for_ cells \pt -> when (pt.y >= 0) $ D.fillRect c (toNumber pt.x * cell) (toNumber pt.y * cell) cell cell
 
--- | はじける粒
+-- | はじける粒（盤面の外へ飛び出したものは見えないので描かない）
 drawDot :: Board -> DotInfo -> Number -> Effect Unit
-drawDot { c, cell, theme } d p = do
+drawDot { c, cell, theme, cols, rows } d p = when (near d.x cols && near d.y rows) do
   let sz = cell * dotLook.size * (1.0 - p * dotLook.shrink)
   D.alpha c (1.0 - p * p)
   col <- colorOf theme d.kind
   D.fillStyle c col
   D.fillRect c (d.x * cell - sz / 2.0) (d.y * cell - sz / 2.0) sz sz
-  D.alpha c 1.0
+  where
+  -- 盤面の端（0〜size）から dotLook.margin マスより外に出ていないか
+  near v size = v > -dotLook.margin && v < size + dotLook.margin
 
 -- | 浮き上がる文字（t は出てからの時間(ms)）
 drawText :: Board -> TextInfo -> Number -> Number -> Effect Unit
@@ -432,7 +433,6 @@ drawText { c, cell, theme, cols, rows } d t p = do
   D.alpha c (if p < textLook.fadeFrom then 1.0 else (1.0 - p) / textLook.fadeLen)
   D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
   D.restore c
-  D.alpha c 1.0
 
 -- ===== 文字の絵の作り置き =====
 -- 縁取りした文字は描くのが重い（とくに Firefox）ので、同じ文字・大きさ・色は1回だけ描いて、あとは写す

@@ -26,6 +26,7 @@ import Effect.Unsafe (unsafePerformEffect)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (lateMs, reportMs)
 import Blk.Dom as D
+import Blk.Stats as S
 
 -- | 原因を切り分けるための切り替えの名前（アドレスの &名前）。
 -- |  nodraw：盤面・HOLD/NEXT を描かない  notag：名前欄の数字を書き直さない  flat：盤面の角丸と影をやめる
@@ -121,8 +122,7 @@ frame gap work paint = Ref.read shownRef >>= \vis -> when vis $ Ref.read hud >>=
     let
       n = toNumber a.frames
       sec = (now - a.since) / 1000.0
-      -- 小数1けたの ms
-      ms x = show (toNumber (round (x * 10.0)) / 10.0)
+      ms = S.num1
       ai = if a.ai == 0 then "-" else Tx.perf.aiTime (ms (a.aiSum / toNumber a.ai)) (ms a.aiMax)
     D.setText e
       ( (if A.null flags then "" else "[" <> Str.joinWith " " flags <> "] ") <> Tx.perf.frames (show (round (n / sec))) (show a.late) (ms a.gapMax) <> "\n"

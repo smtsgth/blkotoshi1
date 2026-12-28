@@ -403,9 +403,9 @@ confettiLook = { halfW: 0.18, halfH: 0.09, w: 0.36, h: 0.18, minH: 1.0, offsetY:
 landLook :: { rgb :: String, alpha :: Number }
 landLook = { rgb: "255,255,255", alpha: 0.55 }
 
--- | はじける粒の大きさ（マス）と、消えるまでに小さくなる割合
-dotLook :: { size :: Number, shrink :: Number }
-dotLook = { size: 0.28, shrink: 0.6 }
+-- | はじける粒の大きさ（マス）と、消えるまでに小さくなる割合。margin：盤面の端からこれより外（マス）に出た粒は描かない（粒の半分と、盤面のゆれより大きくする）
+dotLook :: { size :: Number, shrink :: Number, margin :: Number }
+dotLook = { size: 0.28, shrink: 0.6, margin: 1.0 }
 
 -- | 文字の演出：大きさ（マスの size 倍、最低 minPx px）、出る高さ（盤面の高さの y 倍）、上る高さ（マス）。
 -- | 弾む文字は popFrom の大きさで出て、popMs で popFrom−popDrop まで縮み、settleMs までに元へ戻る。fadeFrom から消える

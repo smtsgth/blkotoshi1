@@ -20,7 +20,7 @@ import Data.Array as A
 import Data.Foldable (for_, maximum, minimum)
 import Data.FoldableWithIndex (forWithIndex_)
 import Data.Int (floor, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust)
 import Data.Nullable (Nullable, toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
@@ -45,13 +45,14 @@ import Blk.Settings (upTo)
 sprites :: Ref.Ref (O.Object D.Image)
 sprites = unsafePerformEffect (Ref.new O.empty)
 
--- | 1マスの絵を、見た目（skin）に従って (x, y) に大きさ s で描く
-cellImage :: D.Ctx -> Skin -> Number -> Number -> Number -> String -> Effect Unit
-cellImage ctx skin x y s color = do
+-- | 見た目（skin）と色で描いた、大きさ s の1マスの絵（あれば使い回し、なければ描いて作り置き）。
+-- | 絵を探すのにも時間がかかるので、同じ絵を何マスも置くときは、1回だけ呼んで使い回す
+cellImage :: Skin -> Number -> String -> Effect D.Image
+cellImage skin s color = do
   d <- D.pixelRatio
   let key = skin.id <> "|" <> color <> "|" <> show s <> "|" <> show d
   cache <- Ref.read sprites
-  img <- case O.lookup key cache of
+  case O.lookup key cache of
     Just img -> pure img
     Nothing -> do
       sp <- D.sprite s d
@@ -62,7 +63,13 @@ cellImage ctx skin x y s color = do
       bm <- Perf.bitmapOn
       when bm $ D.toBitmap sp.img \b -> Ref.modify_ (\o -> if O.member key o then O.insert key b o else o) sprites
       pure sp.img
-  D.drawImage ctx img x y s s
+
+-- | ブロック t の絵を、見た目とテーマから選んで用意する
+pieceImage :: Theme -> Skin -> Number -> String -> Effect D.Image
+pieceImage theme skin s t = do
+  sk <- skinFor skin t
+  col <- colorOf theme t
+  cellImage sk s col
 
 -- | 盤面の止まっている部分（背景・方眼・置かれたブロック）の作り置き。
 -- | 置かれたブロックが変わったとき（置いた・消した・せり上がった）だけ描き直し、ふだんは1枚の絵として写す
@@ -136,9 +143,8 @@ drawBaseRow c look board y = do
 drawRowCells :: D.Ctx -> BoardLook -> Int -> Array String -> Effect Unit
 drawRowCells c look y row = forWithIndex_ row \x t ->
   when (t /= "") do
-    sk <- skinFor look.skin t
-    col <- colorOf look.theme t
-    cellImage c sk (toNumber x * look.cell) (toNumber y * look.cell) look.cell col
+    img <- pieceImage look.theme look.skin look.cell t
+    D.drawImage c img (toNumber x * look.cell) (toNumber y * look.cell) look.cell look.cell
 
 -- | 盤面。game が無いときは空の盤面を描く。ghost：落ちる先を薄く出すか。
 -- | layer：止まっている部分の作り置き（色や見た目を変えたら、呼ぶ側が Nothing にして作り直させる）
@@ -152,14 +158,16 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
     rows = toNumber rowsI
     w = cols * cell
     h = rows * cell
-  -- 1 ずつ大きく塗る：画素の倍率が端数のとき、端の画素まで塗りきる（盤面のキャンバスは不透明なので、塗り残すと黒が混ざる）
-  D.fillStyle ctx theme.board
-  D.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
-  D.save ctx
   -- 揺れているぶんだけ、中身をずらして描く
   o <- case fx of
     Just f -> Fx.offset f cell
     Nothing -> pure { x: 0.0, y: 0.0 }
+  -- 下地を塗る。ゲーム中で揺れていなければ、このあと貼る絵が盤面をすき間なく覆うので塗らない（同じ広さを2回描かないように）。
+  -- 1 ずつ大きく塗る：画素の倍率が端数のとき、端の画素まで塗りきる（盤面のキャンバスは不透明なので、塗り残すと黒が混ざる）
+  unless (isJust game && o.x == 0.0 && o.y == 0.0) do
+    D.fillStyle ctx theme.board
+    D.fillRect ctx 0.0 0.0 (w + 1.0) (h + 1.0)
+  D.save ctx
   D.translate ctx o.x o.y
   -- 止まっている部分（升目と、置かれたブロック）は、作り置きの絵を貼る
   case game of
@@ -180,14 +188,15 @@ drawBoard ctx gameN colsI rowsI cell theme skin ghost fxN layerRef = do
 drawPiece :: D.Ctx -> Theme -> Skin -> Number -> Boolean -> Game -> Effect Unit
 drawPiece ctx theme skin cell ghost g = do
   let p = g.piece
-  col <- colorOf theme p.kind
-  sk <- skinFor skin p.kind
+  img <- pieceImage theme skin cell p.kind
+  let
+    -- 4〜5マスを、いちばん上の行が y になるように置く（盤面より上のマスは描かない）
+    put y = for_ p.cells \c -> when (y + c.y >= 0) $ D.drawImage ctx img (toNumber (p.x + c.x) * cell) (toNumber (y + c.y) * cell) cell cell
   when ghost do
-    let gy = ghostY g
     D.alpha ctx ghostAlpha
-    for_ p.cells \c -> when (gy + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (gy + c.y) * cell) cell col
+    put (ghostY g)
     D.alpha ctx 1.0
-  for_ p.cells \c -> when (p.y + c.y >= 0) $ cellImage ctx sk (toNumber (p.x + c.x) * cell) (toNumber (p.y + c.y) * cell) cell col
+  put p.y
 
 -- | 受け取ったせり上がりの予告：盤面の左端の帯（1段ずつ区切る。濃い部分：もうせり上がる段　薄い部分：遅れて待っている段）と、
 -- | その上の合計の段数の札（もうせり上がる段があれば強調色で塗り、待っている段だけなら白抜き）。
@@ -287,10 +296,9 @@ drawMini ctx t x y u theme skin a = do
       -- 枠の真ん中に来るように置く
       ox = x + (boxW * u - w * k) / 2.0
       oy = y + (boxInner * u - h * k) / 2.0
-    sk <- skinFor skin t
-    col <- colorOf theme t
+    img <- pieceImage theme skin k t
     D.alpha ctx a
-    for_ cells \c -> cellImage ctx sk (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k col
+    for_ cells \c -> D.drawImage ctx img (ox + toNumber (c.x - minX) * k) (oy + toNumber (c.y - minY) * k) k k
     D.alpha ctx 1.0
 
 -- | HOLD と NEXT の帯。full：見出しも描く（false なら枠の中だけ描き直す。見出しはゲーム中変わらないうえ、

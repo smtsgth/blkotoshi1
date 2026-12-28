@@ -286,6 +286,12 @@ type Shape = { i :: Int, a :: Int, b :: Int }
 legacyShapes :: Array Shape
 legacyShapes = [ { i: 67, a: 24, b: 12 }, { i: 17, a: 24, b: 12 }, { i: 13, a: 24, b: 12 } ]
 
+-- | 盤面の特徴を 0〜1 ほどにそろえるときの割る数と境目（Net の features。変えると、学習した重みに入る値が変わるので、学習し直しが要る）。
+-- | rowTurns・colTurns：横・縦の、埋まり／空きの切り替わりの数（1行・1列あたり）、bumps：でこぼこ（1列あたり）、
+-- | tall：いちばん高い列が、盤面の高さのこの割合を超えたぶんを「高すぎる」とみなす
+featureScale :: { rowTurns :: Number, colTurns :: Number, bumps :: Number, tall :: Number }
+featureScale = { rowTurns: 4.0, colTurns: 4.0, bumps: 3.0, tall: 0.5 }
+
 -- | 昔の形の重みに足す、新しいユニットへの重みの大きさの上限
 newWeightScale :: Number
 newWeightScale = 0.05

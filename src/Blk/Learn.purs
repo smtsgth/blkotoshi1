@@ -36,7 +36,8 @@ import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.Data.AI (learnConfig)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, slotMax, slotNameMax)
+import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, revokeMs, slotMax, slotNameMax)
+import Blk.Stats as S
 import Blk.Settings (attr, button, disabledIf, getB, getI, getS, pressed)
 import Blk.Train as T
 
@@ -225,28 +226,20 @@ finished = do
     save
     Ref.write 0 N.updates
 
--- | 小数1けたの文字
-fix1 :: Number -> String
-fix1 x = show (toNumber (round (x * 10.0)) / 10.0)
-
--- | 割合を % の文字にする
-pct :: Number -> String
-pct x = show (round (x * 100.0)) <> "%"
-
 -- | 学習中の様子（ゲーム数・手数・平均）の文。止まっているときは、知らせか「止まっています」
 statusText :: St -> String
 statusText s =
   if s.running then
     Tx.learn.running <> (if A.length s.workers > 1 then Tx.learn.parallel (A.length s.workers) else "") <> Tx.learn.counts s.games s.moves <> "<br>"
-      <> Tx.learn.average (fix1 s.avgMoves) (fix1 s.avgLines)
-      <> (if s.players > 1 then Tx.learn.winRate (pct s.win1) else "")
+      <> Tx.learn.average (S.num1 s.avgMoves) (S.num1 s.avgLines)
+      <> (if s.players > 1 then Tx.learn.winRate (S.percent s.win1) else "")
   else if s.msg /= "" then esc s.msg
   else Tx.learn.stopped
 
 -- | 腕前の文
 benchText :: St -> String
 benchText s = case s.bench of
-  Just b -> Tx.learn.bench (fix1 b.avgLines) (fix1 b.avgMoves) (pct b.survived)
+  Just b -> Tx.learn.bench (S.num1 b.avgLines) (S.num1 b.avgMoves) (S.percent b.survived)
   Nothing -> Tx.learn.noBench
 
 -- | 学習の様子（知らせの文も）と腕前の2行だけを書き直す（ボタンや入力欄は作り直さない。押している途中や打っている途中で入れ替わらないように）
@@ -470,9 +463,9 @@ fileName t ext = filePrefix <> fileStamp t <> ext
 -- | 重みをファイルに書き出す（fmt は formats の id）
 writeFile :: String -> Number -> String -> Array Number -> Effect Unit
 writeFile fmt t name w
-  | fmt == "base64" = D.downloadText (fileName t extensions.base64) (toBase64 (toSafetensors name w))
-  | fmt == "safetensors" = D.downloadBytes (fileName t extensions.safetensors) (toSafetensors name w)
-  | otherwise = D.downloadText (fileName t extensions.json) (toFile name w)
+  | fmt == "base64" = D.downloadText revokeMs (fileName t extensions.base64) (toBase64 (toSafetensors name w))
+  | fmt == "safetensors" = D.downloadBytes revokeMs (fileName t extensions.safetensors) (toSafetensors name w)
+  | otherwise = D.downloadText revokeMs (fileName t extensions.json) (toFile name w)
 
 -- | 保存枠の一覧を端末（localStorage の blk-netslots）に保存して、できたかを返す（空きが足りないと false）
 saveSlots :: Array Slot -> Effect Boolean
@@ -680,7 +673,7 @@ saveCurrent s = do
   cur <- N.current
   let
     lines = case s.bench of
-      Just b | b.w == cur -> Tx.learn.autoLines (fix1 b.avgLines)
+      Just b | b.w == cur -> Tx.learn.autoLines (S.num1 b.avgLines)
       _ -> ""
     auto = Tx.learn.autoName (fmtDate now) s.total lines
     name = if Str.trim typed == "" then auto else Tx.learn.namedAt (Str.trim typed) (fmtDate now)

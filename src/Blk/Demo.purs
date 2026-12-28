@@ -400,8 +400,8 @@ drawBubble pl th s m = do
   D.fill c
   unless inside do
     D.beginPath c
-    D.moveTo c (tx - markLook.tail * 0.8) root
-    D.lineTo c (tx + markLook.tail * 0.8) root
+    D.moveTo c (tx - markLook.tailHalf) root
+    D.lineTo c (tx + markLook.tailHalf) root
     D.lineTo c cx tip
     D.fill c
   D.fillStyle c th.panel
@@ -437,7 +437,7 @@ drawShot pl th side n k = do
   -- 尾：少し前の位置に、うしろほど小さく薄い玉を置く
   for_ (A.reverse (upTo 1 shotBall.tail)) \i -> do
     let f = 1.0 - toNumber i / toNumber (shotBall.tail + 1)
-    ball (k - toNumber i * shotBall.gap) (0.5 * f) (0.4 + 0.6 * f)
+    ball (k - toNumber i * shotBall.gap) (shotBall.alpha * f) (shotBall.min + (1.0 - shotBall.min) * f)
   ball k 1.0 1.0
   D.alpha c 1.0
   D.fillStyle c th.panel

@@ -91,18 +91,18 @@ export const reducedMotion = () => { try { return matchMedia('(prefers-reduced-m
 export const vibrate = p => () => { try { navigator.vibrate && navigator.vibrate(p.length === 1 ? p[0] : p); } catch (e) { /* 非対応なら何もしない */ } };
 export const viewportHeight = () => (window.visualViewport && window.visualViewport.height) || window.innerHeight;
 export const onViewportResize = f => () => { window.visualViewport && window.visualViewport.addEventListener('resize', () => f()); };
-// 高さが画面いっぱいの、見えない目印（幅 1px）を置き、画面に実際に映っている部分（上端と高さ）を知らせる
-export const watchVisible = f => () => {
+// 高さが画面いっぱいの、見えない目印（幅 1px）を置き、画面に実際に映っている部分（上端と高さ）を知らせる。
+// 見えている割合が 1/steps 変わるごとに知らせる
+export const watchVisible = steps => f => () => {
   const m = document.createElement('div');
   m.setAttribute('aria-hidden', 'true');
   m.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:100%;opacity:0;pointer-events:none;z-index:-1';
   document.body.appendChild(m);
   if (!('IntersectionObserver' in window)) return;
-  const steps = Array.from({ length: 101 }, (_, i) => i / 100);
   new IntersectionObserver(es => {
     const r = es[es.length - 1].intersectionRect;
     if (r && r.height > 0) f(r.top)(r.height)();
-  }, { threshold: steps }).observe(m);
+  }, { threshold: Array.from({ length: steps + 1 }, (_, i) => i / steps) }).observe(m);
 };
 export const onResizeObs = el => f => () => { if ('ResizeObserver' in window) new ResizeObserver(() => f()).observe(el); };
 // 画面の画素の倍率が変わるたびに呼ぶ（変わるたびに、新しい倍率で見張り直す）
@@ -296,18 +296,17 @@ export const setWake = on => () => {
 };
 // 使える処理の数（分からなければ 0）
 export const cores = () => navigator.hardwareConcurrency || 0;
-// ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを待ってから、作った URL を片づける
-const revokeMs = 1000;
-const download = (name, data, type) => {
+// ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを revokeMs(ms) 待ってから、作った URL を片づける
+const download = (revokeMs, name, data, type) => {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), revokeMs);
 };
-export const downloadText = name => text => () => { download(name, text, 'application/json'); };
+export const downloadText = revokeMs => name => text => () => { download(revokeMs, name, text, 'application/json'); };
 // バイト列をファイルに書き出す
-export const downloadBytes = name => bytes => () => { download(name, bytes, 'application/octet-stream'); };
+export const downloadBytes = revokeMs => name => bytes => () => { download(revokeMs, name, bytes, 'application/octet-stream'); };
 // ファイルを選んで、名前と中身（バイト列）を渡す（accept：選べるものの一覧）
 export const pickBytes = accept => cb => () => {
   const input = document.createElement('input');

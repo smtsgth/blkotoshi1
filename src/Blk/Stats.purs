@@ -17,6 +17,8 @@ module Blk.Stats
   , ultraLimit
   , fmtTime
   , num
+  , num1
+  , percent
   , ruleName
   , empty
   , load
@@ -85,6 +87,14 @@ fmtTime ms0 digits =
     s = (ms % minuteMs) / 1000.0
   in
     show m <> ":" <> padStart (digits + 3) "0" (toStringWith (fixed digits) s)
+
+-- | 小数1けたの文字
+num1 :: Number -> String
+num1 x = show (toNumber (round (x * 10.0)) / 10.0)
+
+-- | 割合（0〜1）を % の文字にする
+percent :: Number -> String
+percent x = show (round (x * 100.0)) <> "%"
 
 -- | 3桁ごとに「,」（12,345）
 num :: Int -> String

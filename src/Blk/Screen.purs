@@ -25,7 +25,7 @@ import Blk.Dom as D
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( FontSizes, Settings, SoundSet, arenaPad, calloutMin, calloutShort, calloutUnits, gap, minCell, orientationDelay, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
-  , tagPad, visibleHeight, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
+  , tagPad, visibleHeight, visibleSteps, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
 import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
 import Blk.Engine (Game, Size)
@@ -620,7 +620,7 @@ bindAppHeight app = do
   D.onWindow "resize" (fitAppHeight app)
   D.onViewportResize (fitAppHeight app)
   D.onWindow "orientationchange" (void (D.setTimeout_ orientationDelay (fitAppHeight app)))
-  D.watchVisible \top h -> do
+  D.watchVisible visibleSteps \top h -> do
     Ref.modify_ (_ { top = top, h = h }) app.vis
     applyAppHeight app
 
@@ -630,14 +630,19 @@ bindAppHeight app = do
 fontFor :: FontSizes -> Boolean -> Boolean -> Int
 fontFor f big mini = if big then f.big else if mini then f.mini else f.normal
 
+-- | 文字の大きさを合わせた欄の印（data-fit）を付ける。配置をやり直すとき、この印の欄を空にして測り直す。
+-- | 印は残るので、測り直すときにだけ付ける（同じ値でも、書くたびにブラウザが見た目を計算し直すため）
+markFit :: D.Element -> Effect Unit
+markFit e = D.setData e "fit" "1"
+
 -- | 名前を入れる。枠からはみ出すときは、入るまで文字を小さくする（mx から lo まで。measuring のときは縮めず mx のまま）
 fitText :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
-fitText measuring e text mx lo = do
-  D.setData e "fit" "1"
-  if measuring then D.setText e text *> D.setStyle e "fontSize" (show mx <> "px")
+fitText measuring e text mx lo =
+  if measuring then markFit e *> D.setText e text *> D.setStyle e "fontSize" (px (toNumber mx))
   else do
     cur <- D.getText e
     unless (cur == text) do
+      markFit e
       D.setText e text
       shrink e mx lo
 
@@ -645,15 +650,15 @@ fitText measuring e text mx lo = do
 -- | 数字だけが変わったときは測り直さない（数字はどれも同じ幅（tabular-nums）なので、はみ出し方は変わらない。
 -- | 測ると画面の配置計算が毎回走って重い。得点は落とすたびに変わるため）
 fitHTML :: Boolean -> D.Element -> String -> Int -> Int -> Effect Unit
-fitHTML measuring e html mx lo = do
-  D.setData e "fit" "1"
-  if measuring then D.clearCache e *> D.setData e "shape" "" *> D.setHtml e html *> D.setStyle e "fontSize" (show mx <> "px")
+fitHTML measuring e html mx lo =
+  if measuring then markFit e *> D.clearCache e *> D.setData e "shape" "" *> D.setHtml e html *> D.setStyle e "fontSize" (px (toNumber mx))
   else do
     changed <- D.setHtmlCached e html
     when changed do
       let shape = digitShape html
       old <- D.getData e "shape"
       unless (old == toNullable (Just shape)) do
+        markFit e
         D.setData e "shape" shape
         shrink e mx lo
 
@@ -664,7 +669,7 @@ digitShape = Str.fromCodePointArray <<< map (\c -> if c >= Str.codePointFromChar
 -- | 文字の大きさを size(px) から1ずつ下げて、枠に入る大きさにする（lo より小さくはしない）
 shrink :: D.Element -> Int -> Int -> Effect Unit
 shrink e size lo = do
-  D.setStyle e "fontSize" (show size <> "px")
+  D.setStyle e "fontSize" (px (toNumber size))
   sw <- D.scrollWidth e
   cw <- D.clientWidth e
   when (sw > cw && size > lo) (shrink e (size - 1) lo)

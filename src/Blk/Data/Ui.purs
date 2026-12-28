@@ -169,6 +169,10 @@ doneMs = 1400
 confirmMs :: Int
 confirmMs = 3000
 
+-- | そのあと、もう一度押されなかったボタンの文字を元に戻すまでの余り(ms)（先に戻って、まだ2回目が効くのに消えて見えることがないように）
+confirmSlack :: Int
+confirmSlack = 100
+
 -- | おじゃまの項目の説明を出しておく時間(ms)
 tipMs :: Int
 tipMs = 5000
@@ -217,6 +221,10 @@ filePrefix = "blk-net-"
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
+-- | ファイルを書き出してから、そのための一時的なアドレスを片づけるまでの時間(ms)（すぐ片づけると、保存が始まらないことがある）
+revokeMs :: Int
+revokeMs = 1000
+
 -- | 重みを読み込むとき、ファイルを選ぶ画面で選べるもの（拡張子と種類）。書き出せる3つの形式がどれも入るようにする。
 -- | スマホは拡張子でなく種類で絞るので、種類も並べる（safetensors は決まった種類がなく、octet-stream になる）
 acceptFiles :: String
@@ -257,6 +265,10 @@ firefoxMaxRatio = 2.0
 -- | 見えている範囲の高さは、min より大きく、窓の高さより slack より小さいときに使う(px)
 visibleHeight :: { min :: Number, slack :: Number }
 visibleHeight = { min: 120.0, slack: 2.0 }
+
+-- | 見えている範囲が変わったことを、何段階に分けて知らせてもらうか（100 なら 1% 変わるごと）
+visibleSteps :: Int
+visibleSteps = 100
 
 -- | 画面の向きが変わってから、高さを測り直すまでの時間(ms)
 orientationDelay :: Int

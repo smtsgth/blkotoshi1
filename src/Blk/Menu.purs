@@ -22,7 +22,7 @@ import Blk.Data.Game (comboRule, maxHold, maxNext)
 import Blk.Data.Look (titleColors)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
-  ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, doneMs, menuDuck, miniFpsChoices, previewSounds
+  ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, confirmSlack, doneMs, menuDuck, miniFpsChoices, previewSounds
   , resultGuardMs, swatchPieces, tipMs )
 import Blk.Dom as D
 import Blk.Effects as F
@@ -577,7 +577,7 @@ bindStats app = do
     if now - armed > toNumber confirmMs then do
       Ref.write now app.clearArmed
       D.setText statsClear Tx.menu.clearAgain
-      void $ D.setTimeout_ (confirmMs + 100) do -- 時間が過ぎても2回目が押されていなければ戻す（2回目で消したか、時間が過ぎてから押し直していたら、いまの表示のまま）
+      void $ D.setTimeout_ (confirmMs + confirmSlack) do -- 時間が過ぎても2回目が押されていなければ戻す（2回目で消したか、時間が過ぎてから押し直していたら、いまの表示のまま）
         a <- Ref.read app.clearArmed
         when (a == now) (D.setText statsClear clearLabel)
     else do

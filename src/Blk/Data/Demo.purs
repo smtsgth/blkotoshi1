@@ -137,14 +137,15 @@ place :: { edge :: Number, gap :: Number, maxCell :: Number, tall :: Number, hea
 place = { edge: 7.0, gap: 2.4, maxCell: 24.0, tall: 0.7, head: 26.0, name: 15.0 }
 
 -- | 枠と吹き出し(px)：枠の太さ・外側の縁の太さ・角の丸み・外へ広げる量（grow）、おじゃまの帯の枠を広げる量（barGrow。細い帯が縁に隠れないように）、点滅の速さ（ms で1周。選んだ速さによらない）と薄いときの濃さ、
--- | 吹き出しの文字・行の高さ・左右と上下の余白・枠との間（三角の大きさもこれで決まる）・角の丸み
+-- | 吹き出しの文字・行の高さ・左右と上下の余白・枠との間（三角の高さも同じ）・三角の幅の半分・角の丸み
 markLook ::
   { line :: Number, edge :: Number, round :: Number, grow :: Number, barGrow :: Number, beat :: Number, dim :: Number
-  , font :: Number, row :: Number, padX :: Number, padY :: Number, tail :: Number, corner :: Number }
+  , font :: Number, row :: Number, padX :: Number, padY :: Number, tail :: Number, tailHalf :: Number, corner :: Number }
 markLook =
   { line: 3.0, edge: 6.0, round: 5.0, grow: 2.0, barGrow: 4.0, beat: 900.0, dim: 0.55
-  , font: 14.0, row: 19.0, padX: 9.0, padY: 6.0, tail: 9.0, corner: 9.0 }
+  , font: 14.0, row: 19.0, padX: 9.0, padY: 6.0, tail: 9.0, tailHalf: 7.2, corner: 9.0 }
 
--- | 飛ぶおじゃま：玉の半径と、文字の大きさ・山なりの高さ（マス）、尾の玉の数と間隔（進み具合 0〜1）
-shotBall :: { size :: Number, text :: Number, arc :: Number, tail :: Int, gap :: Number }
-shotBall = { size: 0.85, text: 0.95, arc: 4.0, tail: 6, gap: 0.035 }
+-- | 飛ぶおじゃま：玉の半径と、文字の大きさ・山なりの高さ（マス）、尾の玉の数と間隔（進み具合 0〜1）、
+-- | 尾の濃さ（いちばん前の玉の alpha 倍から、うしろほど薄く）と大きさ（いちばんうしろの min 倍から、前ほど大きく）
+shotBall :: { size :: Number, text :: Number, arc :: Number, tail :: Int, gap :: Number, alpha :: Number, min :: Number }
+shotBall = { size: 0.85, text: 0.95, arc: 4.0, tail: 6, gap: 0.035, alpha: 0.5, min: 0.4 }

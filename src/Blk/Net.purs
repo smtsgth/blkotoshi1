@@ -49,7 +49,7 @@ import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
 import Blk.Data.AI
-  ( Shape, attackWeight, deathValue, errorClip, fileFormat, fileVersion, gamma, legacyShapes, lineRewards, maxWeight, nH1, nH2, newWeightScale )
+  ( Shape, attackWeight, deathValue, errorClip, featureScale, fileFormat, fileVersion, gamma, legacyShapes, lineRewards, maxWeight, nH1, nH2, newWeightScale )
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 import Blk.Dom (Bytes)
@@ -124,12 +124,12 @@ features env b pending next hold =
     , (at 1 - at 2) / fr -- 高さのばらつき
     , at 3 / fc -- 穴
     , at 4 / fr -- 穴のある行
-    , at 5 / (fr * 4.0) -- 横の埋まり／空きの切り替わり
-    , at 6 / (fc * 4.0) -- 縦の切り替わり
-    , at 7 / (fc * 3.0) -- でこぼこ
+    , at 5 / (fr * featureScale.rowTurns) -- 横の埋まり／空きの切り替わり
+    , at 6 / (fc * featureScale.colTurns) -- 縦の切り替わり
+    , at 7 / (fc * featureScale.bumps) -- でこぼこ
     , max 0.0 (at 8) / fr -- いちばん深い井戸
     , if at 9 == 0.0 || at 9 == fc - 1.0 then 1.0 else 0.0 -- 井戸が端にあるか
-    , max 0.0 (maxHn - 0.5) * 2.0 -- 半分より高いところ
+    , max 0.0 (maxHn - featureScale.tall) / (1.0 - featureScale.tall) -- 高すぎるところ
     , at 10 / (fc * fr) -- 埋まっているマス
     , toNumber pending / fr -- 待っているおじゃま
     , at 11 / fr -- あと1〜2マスで消える行

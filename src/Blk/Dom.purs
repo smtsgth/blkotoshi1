@@ -7,7 +7,7 @@ import Prelude
 import Blk.Data.Look (fontFamily)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Nullable (Nullable, toMaybe)
-import Data.Number (isFinite)
+import Data.Number (infinity, isFinite)
 import Foreign (Foreign, isArray, isNull, typeOf, unsafeFromForeign)
 import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
@@ -119,7 +119,7 @@ foreign import reducedMotion :: Effect Boolean
 foreign import vibrate :: Array Int -> Effect Unit
 foreign import viewportHeight :: Effect Number
 foreign import onViewportResize :: Effect Unit -> Effect Unit
-foreign import watchVisible :: (Number -> Number -> Effect Unit) -> Effect Unit
+foreign import watchVisible :: Int -> (Number -> Number -> Effect Unit) -> Effect Unit
 foreign import onResizeObs :: Element -> Effect Unit -> Effect Unit
 -- | 画面の画素の倍率が変わるたびに呼ぶ（拡大率の違う別の画面へ、ウィンドウを動かしたときなど）
 foreign import onPixelRatio :: Effect Unit -> Effect Unit
@@ -205,7 +205,7 @@ foreign import data Gradient :: Type
 
 -- | キャンバスの画素の倍率の上限（画面の倍率がこれより高くても、ここまでにする）
 maxRatio :: Ref.Ref Number
-maxRatio = unsafePerformEffect (Ref.new 100.0)
+maxRatio = unsafePerformEffect (Ref.new infinity)
 
 -- | 上限を決める（起動のとき、絵を描く前に呼ぶ）
 setMaxRatio :: Number -> Effect Unit
@@ -460,8 +460,8 @@ foreign import setWake :: Boolean -> Effect Unit
 -- | 使える処理の数（分からなければ 0）
 foreign import cores :: Effect Int
 -- | ファイル名と中身を渡して、ダウンロードさせる
-foreign import downloadText :: String -> String -> Effect Unit
-foreign import downloadBytes :: String -> Bytes -> Effect Unit
+foreign import downloadText :: Int -> String -> String -> Effect Unit
+foreign import downloadBytes :: Int -> String -> Bytes -> Effect Unit
 -- | クリップボードにコピーして、できたかを渡す（分かるのは、少しあとになることがある）
 foreign import copyText :: String -> (Boolean -> Effect Unit) -> Effect Unit
 -- | ファイルを選んで、名前と中身を渡す（accept：選べるものの一覧。HTML の accept と同じ書き方）
