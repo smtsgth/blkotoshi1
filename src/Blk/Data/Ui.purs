@@ -284,6 +284,10 @@ reportMs = 1000.0
 
 -- ===== 設定の初期値 =====
 
+-- | 起動してから、音の部品を作っておくまでの時間(ms)。始めの画面を出し終わってから作る
+warmMs :: Int
+warmMs = 700
+
 -- | メニューの設定（端末に「blk-」のキーで1つずつ保存する）。
 -- | count：対戦の人数、mode・sprintLines・ultraMin：一人用のモードと目標、next・hold：NEXT と HOLD の数、pieces：出てくるブロック（pieceSets の id）、
 -- | pentoRatio：5マスの割合(%)、pentoColor：5マスを別の色にするか、skin5：5マスの見た目、garbageDelay・comboRate・rushStart・rushEvery：おじゃまの調整、

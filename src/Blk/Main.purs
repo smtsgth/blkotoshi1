@@ -26,14 +26,14 @@ import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( aiBudget, blockedKeys, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
-  , replayTailMs, screenFps, swipe, tapClickMs, vibes )
+  , replayTailMs, screenFps, swipe, tapClickMs, vibes, warmMs )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
 import Blk.Engine as E
 import Blk.Learn as Learn
 import Blk.Look as Look
-import Blk.Menu (applyTheme, hideOverlay, saveStats, showOverlay)
+import Blk.Menu (hideOverlay, saveStats, setTheme, showOverlay)
 import Blk.Demo (bindDemo)
 import Blk.Menu as Menu
 import Blk.Perf as Perf
@@ -875,11 +875,12 @@ newApp = do
   measuring <- Ref.new false
   vis <- Ref.new { winH: 0.0, top: 0.0, h: 0.0 }
   stopped <- Ref.new Nothing
+  laid <- Ref.new { w: 0.0, h: 0.0 }
   replay <- Ref.new Nothing
   acc <- Ref.new 0.0
   loopGen <- Ref.new 0
   pure
-    { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, zoomIdx, zoomViews, painted, zpainted, running, paused, last
+    { set, fxo, snd, ais, stats, theme, sound, attack: attackFx, players, views, laid, zoomIdx, zoomViews, painted, zpainted, running, paused, last
     , editing, elapsed, rushT, rushFrom, match, playTime, size, clearArmed, lastTag, measuring, vis
     , stopped, replay, acc, loopGen }
 
@@ -1115,8 +1116,9 @@ showFirst app = do
   bodyEl <- D.body
   b <- Look.applyBackground s.bg bodyEl 1.0 -- 表に無い id なら無地に戻す
   Ref.modify_ (_ { bg = b.id }) app.set
-  applyTheme app s.theme
+  setTheme app s.theme
   applyHelp app
   showOverlay app "menu" Tx.appName ""
   layout app
   watchLayout app
+  void (D.setTimeout_ warmMs (Snd.warm app.sound))

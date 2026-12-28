@@ -18,19 +18,19 @@ import Data.Foldable (all, foldM, foldl)
 import Data.Function.Uncurried (Fn7, mkFn7, runFn2, runFn7)
 import Data.Int (toNumber)
 import Data.Map as M
-import Data.Set as Set
-import Data.String as Str
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random)
+import Effect.Ref as Ref
+import Effect.Unsafe (unsafePerformEffect)
 import Blk.Data.AI (goalWeights, soon)
 import Blk.Engine (attackTable, pentaLines, tetrisLines)
 import Blk.Net as N
 import Blk.Dom as D
-import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv, placements, sumFrom, topFrom, wellFrom)
+import Blk.Bits (Env, Place, bumpFrom, colHeight, holesFrom, ix, maxFrom, mkEnv, placements, sumFrom, topFrom, uniqBoards, wellFrom)
 
 -- | 考えるときの設定（AI の調整画面の値と、そのときの状況）
 -- | pending: 受け取ったまま、まだせり上がっていないおじゃまの段数
@@ -173,15 +173,6 @@ bestMove env c bits queue hold =
   in
     if A.null first then Nothing else Just { roots: first, scores }
 
--- | 同じ盤面になる置き方（I・S・Z・O を回した形など）は1つにする。先読みの途中では置き方そのものは要らず、
--- | 同じ盤面を何度も評価するのは無駄で、ビームの幅も同じ盤面で埋まってしまうため
-uniqBoards :: Array Place -> Array Place
-uniqBoards ps = (foldl step { seen: Set.empty, out: [] } ps).out
-  where
-  step acc p =
-    let k = Str.joinWith "," (map show p.b)
-    in if Set.member k acc.seen then acc else { seen: Set.insert k acc.seen, out: A.snoc acc.out p }
-
 -- | 点数にぶれ（noise。弱い CPU ほど大きい）を足して、いちばん高い置き方を1つ選ぶ。
 -- | ネットのとき、選んだ置き方の盤面の特徴（feat）と加点（rew）も返す（遊びながらの学習で使う）。
 -- | nextK・hold：そのあとの次のブロックと HOLD のブロック（ネットの入力）
@@ -211,11 +202,24 @@ choose env c nextK hold r = do
       , rew: N.moveReward p.cleared atk
       }
 
+-- | 前に使った形の表。盤面の大きさは1ゲームの間変わらないので、考えるたびに作り直さず使い回す
+lastEnv :: Ref.Ref (Maybe Env)
+lastEnv = unsafePerformEffect (Ref.new Nothing)
+
+-- | この大きさの盤面の形の表（前と同じ大きさなら、前の表）
+envFor :: Int -> Int -> Effect Env
+envFor cols rows = Ref.read lastEnv >>= case _ of
+  Just env | env.cols == cols && env.rows == rows -> pure env
+  _ -> do
+    let env = mkEnv cols rows
+    Ref.write (Just env) lastEnv
+    pure env
+
 -- | 1手ぶんの判断。まずそのまま置く場合を調べ、HOLD できるなら HOLD した場合（alt）も調べて、
 -- | 置き場所（plan）と、HOLD したほうが良いか（HOLD したときの最善の点数のほうが高ければ hold = true）を返す。ワーカーでも画面側でも同じ関数を使う
 decide :: Request -> Effect Result
 decide req = do
-  let env = mkEnv req.cols req.rows
+  env <- envFor req.cols req.rows
   plan <- maybe (pure Nothing) (choose env req.cfg nextOf req.hold) (bestMove env req.cfg req.bits req.queue req.hold)
   other <- case toMaybe req.alt of
     Just alt -> maybe (pure Nothing) (choose env req.cfg (fromMaybe "" (A.index alt 1)) req.altHold) (bestMove env req.cfg req.bits alt req.altHold)

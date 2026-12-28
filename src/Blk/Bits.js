@@ -36,3 +36,9 @@ export const clearImpl = (nb, full) => {
   for (let i = 0; i < out.length; i++) res.push(out[i]);
   return res;
 };
+
+// 盤面 b が前のどれかと同じ要素を除く（順番はそのまま。見分けは、行の数をつなげた文字）
+export const uniqImpl = ps => {
+  const seen = new Set();
+  return ps.filter(p => { const k = p.b.join(); return !seen.has(k) && !!seen.add(k); });
+};

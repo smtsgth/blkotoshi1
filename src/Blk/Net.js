@@ -8,7 +8,7 @@ export const newN = n => new Array(n).fill(0);
 // 価値を出す（順方向だけ）。層の途中の配列は使い回して、呼ぶたびに配列を作らない。dims は learnImpl と同じ。数の計算だけ
 const scratch1 = [], scratch2 = [], nz = [];
 export const valueImpl = (w, x, dims) => {
-  const [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3] = dims;
+  const { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 } = dims;
   // 0 でない入力だけを数える（次のブロックと HOLD の入力は、ほとんど 0 の並び）
   let m = 0;
   for (let i = 0; i < nIn; i++) if (x[i] !== 0) nz[m++] = i;
@@ -31,11 +31,11 @@ export const valueImpl = (w, x, dims) => {
   for (let k = 0; k < nH2; k++) v += w[oW3 + k] * scratch2[k];
   return v;
 };
-// 学習1回（誤差逆伝播）：dims = [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3]。判断は持たず、数の計算だけ。
+// 学習1回（誤差逆伝播）：dims = { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 }。判断は持たず、数の計算だけ。
 // 順方向で h1・h2・価値 v を出し、誤差（target − v、±clip で切る）を出力側から戻して、重み w をその場で書き換える。
 // 誤差は更新の前の重みで求める。戻り値は target − v
 export const learnImpl = (w, x, target, lr, dims, clip) => {
-  const [nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3] = dims;
+  const { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 } = dims;
   const h1 = new Array(nH1), h2 = new Array(nH2);
   for (let j = 0; j < nH1; j++) {
     let s = w[oB1 + j]; const o = j * nIn;

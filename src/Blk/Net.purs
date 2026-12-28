@@ -119,7 +119,7 @@ features env b pending next hold =
     at i = runFn2 getN st i
     maxHn = at 1 / fr
   in
-    [ at 0 / (fc * fr) -- 平均の高さ
+    A.concat [ [ at 0 / (fc * fr) -- 平均の高さ
     , maxHn -- いちばん高い列
     , (at 1 - at 2) / fr -- 高さのばらつき
     , at 3 / fc -- 穴
@@ -136,11 +136,19 @@ features env b pending next hold =
     , at 12 / fc -- 溝（深さ1以上）の数
     , at 13 / fc -- 深さ2以上の溝
     , at 14 / fc -- 深さ3以上の溝
-    ] <> pieceHot next <> pieceHot hold
+    ], pieceHot next, pieceHot hold ]
 
 -- | ブロックの種類を1つだけ 1 にした並び（空の文字や知らない名前は全部 0）
 pieceHot :: String -> Array Number
-pieceHot k = map (\t -> if t == k then 1.0 else 0.0) types
+pieceHot k = fromMaybe noPiece (O.lookup k pieceHots)
+
+-- 種類ごとの並びは決まっているので、先に全部作っておく（学習では、置き方の候補ごとに2回ずつ要る）
+pieceHots :: O.Object (Array Number)
+pieceHots = O.fromFoldable (map (\k -> Tuple k (map (\t -> if t == k then 1.0 else 0.0) types)) types)
+
+-- どの種類でもないとき（全部 0）
+noPiece :: Array Number
+noPiece = map (const 0.0) types
 
 -- 盤面から特徴のもとになる15個の数を数える（高さの合計・いちばん高い列・いちばん低い列・穴・穴のある行・横の切り替わり・縦の切り替わり・でこぼこ・いちばん深い井戸の深さと列（なければ -1）・埋まったマス・あと1〜2マスで消える行の数・深さ1以上・2以上・3以上の溝の数。計算は Net.js の statsImpl）
 foreign import statsImpl :: Fn5 (Array Int) Int Int Int (Array Int) (Array Number)
@@ -152,13 +160,15 @@ value :: Weights -> Array Number -> Number
 value w x = runFn3 valueImpl w x dims
 
 -- | 重み・入力・層の大きさから、ネットの出力（盤面の価値）を計算する
-foreign import valueImpl :: Fn3 (Array Number) (Array Number) (Array Int) Number
+foreign import valueImpl :: Fn3 (Array Number) (Array Number) Dims Number
 
-foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number (Array Int) Number Number
+foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number Dims Number Number
 
--- 層の大きさと重みの並びの位置（learnImpl に渡す）
-dims :: Array Int
-dims = [ nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 ]
+-- 層の大きさと重みの並びの位置（valueImpl・learnImpl に渡す）
+type Dims = { nIn :: Int, nH1 :: Int, nH2 :: Int, oB1 :: Int, oW2 :: Int, oB2 :: Int, oW3 :: Int, oB3 :: Int }
+
+dims :: Dims
+dims = { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 }
 
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
 -- | （誤差を ±errorClip で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）

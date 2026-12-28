@@ -12,6 +12,7 @@ module Blk.Bits
   , dropAt
   , placements
   , topFrom
+  , uniqBoards
   , colHeight
   , holesFrom
   , sumFrom
@@ -116,6 +117,9 @@ foreign import ix :: Fn2 (Array Int) Int Int
 foreign import fallImpl :: Fn6 Int (Array Int) (Array Int) (Array Int) Int Int Int
 foreign import placeImpl :: Fn5 (Array Int) (Array Int) (Array Int) Int Int (Array Int)
 foreign import clearImpl :: Fn2 (Array Int) Int (Array Int)
+
+-- 盤面 b が前のどれかと同じ要素を除く（順番はそのまま）
+foreign import uniqImpl :: forall r. Array { b :: Array Int | r } -> Array { b :: Array Int | r }
 
 -- ===== 速さのため =====
 -- よく呼ぶ処理は、ループを関数の外に出し（呼ぶたびに関数を作らないように）、
@@ -267,6 +271,11 @@ placements env b t =
               | Just res <- runFn5 dropAt env b form x y0 -> void (STA.push { r: form.r, x, b: res.b, cleared: res.cleared } out)
             _ -> pure unit
       STA.unsafeFreeze out
+
+-- | 同じ盤面になる置き方（I・S・Z・O を回した形など）は、始めの1つだけ残す。先読みの途中では置き方そのものは要らず、
+-- | 同じ盤面を何度も評価するのは無駄で、ビームの幅も同じ盤面で埋まってしまうため
+uniqBoards :: Array Place -> Array Place
+uniqBoards = uniqImpl
 
 -- | おじゃまの1段：1か所だけ空き（hole は空きの列）
 garbageRow :: Env -> Int -> Int

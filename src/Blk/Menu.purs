@@ -44,7 +44,11 @@ import Blk.Stats as S
 -- | 色のテーマを反映する：テーマの色を CSS の変数（--bg・--panel・--acc など）に入れ、ブラウザの上部の色も変えて、
 -- | メニューと盤面を描き直す。選んだテーマは保存する（localStorage の blk-theme）
 applyTheme :: App -> String -> Effect Unit
-applyTheme app id = do
+applyTheme app id = setTheme app id *> renderMenu app *> draw app
+
+-- | テーマを選んで、色を CSS に渡す（描き直しは呼ぶ側で行う。起動のときは、あとでまとめて描く）
+setTheme :: App -> String -> Effect Unit
+setTheme app id = do
   let t = fromMaybe Look.sodaTheme (A.find (\x -> x.id == id) Look.themes)
   Ref.write t app.theme
   Ref.modify_ (_ { theme = t.id }) app.set
@@ -52,8 +56,6 @@ applyTheme app id = do
   for_ [ "bg" /\ t.bg, "panel" /\ t.panel, "board" /\ t.board, "ink" /\ t.ink, "dim" /\ t.dim, "acc" /\ t.acc, "btn" /\ t.btn ] \(k /\ v) ->
     D.rootVar ("--" <> k) v
   D.setThemeColor t.bg
-  renderMenu app
-  draw app
 
 -- ===== メニューの表示 =====
 
@@ -381,6 +383,7 @@ chooseHelp app v = do
   let on = v == "1"
   keep app "help" (_ { help = on }) on
   applyHelp app
+  layout app
 
 -- | 計測表示を出すか
 choosePerf :: App -> String -> Effect Unit

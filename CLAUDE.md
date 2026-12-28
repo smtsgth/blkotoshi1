@@ -42,7 +42,7 @@
 | `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D、ワーカー（画面側と中の側）・画面の点灯・ファイル・クリップボードを使うための薄い橋渡し（`*.js` をほかに持つのは、音の `Sound` と、速さが要る計算の `Bits`・`Net` だけ）と、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Engine.purs` | ルール（ブロックの色・回転、ライン消去、HOLD、おじゃま、乱数。形と決まりの数は `Data/Game`）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
 | `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ |
-| `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`） |
+| `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`）、同じ盤面を除く `uniqImpl` |
 | `src/Blk/Net.purs`（＋`Net.js`） | ニューラルネット（入力67個（盤面の特徴17個＋次のブロックの種類25＋HOLD のブロックの種類25）→48→24→1（以前の形の重みは、足した入力は0・足した隠れのユニットは出力側を0にして読む。以前の13個・17個・67個入力の重みは、足した入力を0にして読む `upgrade`））と TD 学習。重みは1本の配列で、`current` が今使っているもの。重みのファイルの書き出し・読み込みもここ：JSON（形式 `blk-net`＝層ごとの行列。数の並びだけの JSON も読める）と safetensors（float32 で書き、float64・float16・bfloat16 も読める。テンソルは `fc1.weight`〜`fc3.bias`）と、safetensors を base64 の文字にしたもの（ファイル、またはコピー・貼り付け）。読み込みは中身で見分ける。メニューの「ファイル」（形式は JSON／safetensors／base64 を選ぶ。保存は `blk-learnfmt`）と各保存枠の「書き出し」が使う。`tools/netfile.mjs` が同じ形式を Node で読み書きする（層の大きさや昔の形は `output/` の `Blk.Net` の値を使う。`tools/train.mjs` の出力を `.net.json` なら JSON の層ごとの形式、`.safetensors` なら safetensors で書く）。`Net.js` は配列の読み書き・数の計算の素直なループ（価値の計算 `valueImpl`・学習1回・盤面の数え上げ）と、ファイルのバイト列の変換 |
 | `src/Blk/Train.purs` | 画面なしの自己対戦（1〜4人。`players`）と腕前の測定。学習ワーカー（`dist/trainworker.js`）の入口 `workerMain` もここ：画面側からの start／stop／setw／bench を受けて、60msずつ学習して知らせる（複数本を並べて学習する）。橋渡しの `Dom.js` は `tools/` の Node やワーカーからも読むので、`MessageChannel` や `document` は使うときだけ触る |
 | `src/Blk/Learn.purs` | 学習の画面（メニューの「ニューラルネットCPUの学習」から開く別画面。遊びながら学習のオン・オフ、画面なし学習の操作、重みの保存 `blk-net`。学習結果の保存先を選べる。保存枠を足す・消すときは `addSlot`・`dropSlot` を通す（ほかの枠の番号がずれるので、選んでいる番号も合わせる）。別のタブが変えた保存枠は `mergeSlots` で取り込む。今の重みや保存枠が消えるボタンは2回押しで確かめる（`action` の `askFirst` と、`askBtn`・`askLabel`。確認待ちは `ask`）。ワーカーは選んだ数（自動なら使える処理の数−1本、上限 `maxWorkers`=4。`Data/Ui`。保存は `blk-learnpar`）を並べ、1秒ごとの知らせがそろったら重みを平均して配り直す） |
@@ -65,7 +65,7 @@
 | `icons/` | アイコンの画像（タブ用の SVG と PNG、ホーム画面用の PNG）。`favicon.svg` を直したら PNG も作り直し、`index.html` と `manifest.webmanifest` の `?v=` の数を増やす |
 | `manifest.webmanifest` | ホーム画面に追加したときの名前（ビルドで `appName` から入る）・アイコン・色 |
 
-- 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。
+- 描画は、毎フレーム「前に描いたときから変わったところ」だけ描き直す（`Screen.purs` の `paint`、盤面の止まっている部分は `Render.purs` の `Layer` に作り置き）。色・見た目・配置など、ゲームの状態以外で絵が変わる設定を足したら、変えたあとに `draw`（全部描き直す）を呼ぶ。拡大表示の間は、後ろの盤面を描かない（閉じるときに `closeZoom` が追いつかせる）。
 - 調整できる値・表のデータ・絵や音の作り込みの値は `src/Blk/Data/` に置き、画面はその表から作る。ロジックのファイルに数を直に書かない。画面に出す文字は `Data/Text` に置き、ロジックのファイルに日本語の文字列を直に書かない（表の項目の名前はその表に、`index.html` の固定の文字は HTML に置く）。キャッシュや同時に出す数の上限、ワーカーの時間の区切りも `Data/` に置く。使うファイルに残すのは、選択の「今の重み」を表す -1 のような目印の値、保存の鍵、乱数の計算式や単位の換算だけ。複数のファイルで使う決まりの値（盤面の大きさの範囲と標準・人数の上限・行数など）は `Data/Game` に置き（`Engine` からも出る）、`index.html` や `tools/` には写さない（スライダーの範囲などはプログラムから付ける）。
 - 設定は `localStorage`（`blk-` で始まるキー）に保存する。項目を増やすときは、古い保存データでも動くように初期値を補う。
 - 外部ライブラリは使わない（文字は M PLUS Rounded 1c。よく使う文字は `fonts/`、ほかは Google Fonts）。PureScript の標準的なパッケージ（prelude、arrays など）と、ビルド用の purescript・spago・esbuild だけ使う（ニューラルネットも自前）。

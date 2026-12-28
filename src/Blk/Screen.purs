@@ -70,6 +70,7 @@ type App =
   , attack :: F.AttackFx -- おじゃまを送る演出
   , players :: Ref (Array Player) -- 今のゲームのプレイヤー（始める前は空。結果の画面では、終わったゲームのものが残っている）
   , views :: Ref (Array View) -- 盤面ごとのキャンバス（人数ぶん）
+  , laid :: Ref { w :: Number, h :: Number } -- 前に配置したときの、盤面を並べる枠の大きさ
   , zoomIdx :: Ref (Maybe Int) -- 拡大表示している盤面の番号（出していなければ Nothing）
   , zoomViews :: Ref (Array ZView) -- 拡大表示用のキャンバス
   , painted :: Ref (Array (Maybe Painted)) -- 盤面ごとに、前に描いたときの様子（paint が変化の有無を見る）
@@ -379,11 +380,14 @@ layout app = do
   hc <- holdCount app
   el "pads" >>= \pads -> D.toggleClass pads "withHold" (hc > 0)
   arena <- el "arena"
-  w <- (_ - arenaPad.w) <$> D.clientWidth arena -- 余白と枠線のぶんを引く
-  h <- (_ - arenaPad.h) <$> D.clientHeight arena
+  room <- arenaSize arena
+  Ref.write room app.laid
   sz <- Ref.read app.size
   side <- sideSize app
   let
+    -- 余白と枠線のぶんを引く
+    w = room.w - arenaPad.w
+    h = room.h - arenaPad.h
     cols = toNumber sz.cols
     rows = toNumber sz.rows
     -- 横に広く縦が短い画面（スマホの横向きなど）では、名前欄を盤面の左に置いて、縦を盤面に使う
@@ -427,21 +431,36 @@ layout app = do
   layoutZoom app
   draw app
 
+-- | 盤面を並べる枠の大きさ（余白を含む）
+arenaSize :: D.Element -> Effect { w :: Number, h :: Number }
+arenaSize arena = do
+  w <- D.clientWidth arena
+  h <- D.clientHeight arena
+  pure { w, h }
+
 -- | 枠や名前欄の大きさ（画面の向き、文字の読み込みや文字の大きさの設定）か、画素の倍率（拡大率の違う画面へ動かしたとき）が変わったら配置し直す
 watchLayout :: App -> Effect Unit
 watchLayout app = do
-  el "arena" >>= \arena -> D.onResizeObs arena (layout app)
+  -- 見張り始めにも必ず1回知らせが来るので、前に配置したときの大きさのままなら何もしない
+  el "arena" >>= \arena -> D.onResizeObs arena do
+    now <- arenaSize arena
+    before <- Ref.read app.laid
+    unless (now == before) (layout app)
   D.onPixelRatio (layout app)
   p1 <- el "p1"
   pane0 <- D.closest p1 ".pane"
-  for_ (toMaybe pane0) \pe -> D.queryIn pe ".tag" >>= \tn -> for_ (toMaybe tn) \tag ->
+  for_ (toMaybe pane0) \pe -> D.queryIn pe ".tag" >>= \tn -> for_ (toMaybe tn) \tag -> do
+    sizeKey tag >>= flip Ref.write app.lastTag
     D.onResizeObs tag do
-      w <- D.offsetWidth tag
-      h <- D.offsetHeight tag
-      let key = jsNum w <> "x" <> jsNum h
+      key <- sizeKey tag
       lastKey <- Ref.read app.lastTag
       unless (key == lastKey) (Ref.write key app.lastTag *> layout app)
   D.fontsReady (F.clearTextCache *> R.clearLabelCache *> layout app)
+  where
+  sizeKey tag = do
+    w <- D.offsetWidth tag
+    h <- D.offsetHeight tag
+    pure (jsNum w <> "x" <> jsNum h)
 
 -- | 要素の位置を画素に合わせる（ずれたまま重ねると、ブラウザが絵を半画素ずらして描き、文字や線がぼやける）
 snapToPixel :: Number -> D.Element -> Effect Unit
@@ -519,11 +538,12 @@ openZoom app i = do
 
 -- | 拡大表示を閉じる（拡大用のキャンバスも捨てる）
 closeZoom :: App -> Effect Unit
-closeZoom app = do
+closeZoom app = Ref.read app.zoomIdx >>= traverse_ \_ -> do
   Ref.write Nothing app.zoomIdx
   setHide "zoom" true
   Ref.write [] app.zoomViews
   putHtml "zpages" ""
+  paint app false -- 拡大している間は止めていた、後ろの盤面
 
 -- | 拡大表示の「n / 人数」と、前へ・次への矢印の有効・無効を更新する
 showZoomPos :: App -> Effect Unit
@@ -799,7 +819,8 @@ draw app = do
 
 -- | 毎フレーム：前に描いたときから変わったところだけ描き直す
 -- | （盤面：置かれたブロック・落ちているブロック・おじゃまの帯・演出、横の帯：HOLD と NEXT、名前欄：数字）
--- | skipMini：小さい盤面は、すでに描いてあれば今回は描かない
+-- | skipMini：小さい盤面は、すでに描いてあれば今回は描かない。
+-- | 拡大表示の間は、後ろの盤面はほとんど透けないので描かない（閉じたときに描く。closeZoom）
 -- | （手順）各盤面について、①前に描いたときの様子（painted）と今の状態を比べる ②盤面・横の帯・名前欄の
 -- | 変わった部分だけを描く ③今の様子を painted に残す。拡大表示は、見ている盤面と両隣だけ描く。
 -- | Perf.flag "nodraw"／"notag" は、遅さの原因を切り分けるためのスイッチ
@@ -808,6 +829,7 @@ paint app skipMini = do
   vs <- Ref.read app.views
   ps <- Ref.read app.players
   prev <- Ref.read app.painted
+  zi <- Ref.read app.zoomIdx
   -- ふつうの表示。前と比べるもの：盤面（g）、演出が動いているか（busy）、名前欄の中身（tag）
   now <- forWithIndex vs \i v -> for v.ctx \ctx -> do
     let p = A.index ps i
@@ -815,11 +837,10 @@ paint app skipMini = do
     busy <- maybe (pure false) (\q -> F.busy q.fx) p
     tag <- tagKey app i g
     let old = join (A.index prev i)
-    if skipMini && isMini (A.length ps) (p1Human ps) i && isJust old then pure (fromMaybe { g, busy, tag } old) else do
+    if (isJust zi || skipMini && isMini (A.length ps) (p1Human ps) i) && isJust old then pure (fromMaybe { g, busy, tag } old) else do
       redraw false i v ctx p old { g, busy, tag }
   Ref.write now app.painted
   -- 拡大表示は、見ている盤面と両隣だけ描く（描かなかった盤面は、次に見えたとき描き直す）
-  zi <- Ref.read app.zoomIdx
   zv <- Ref.read app.zoomViews
   zprev <- Ref.read app.zpainted
   znow <- forWithIndex zv \i v -> case A.index ps i of
@@ -897,10 +918,9 @@ setSize app c r = Ref.write (E.clampSize c r) app.size
 isMini :: Int -> Boolean -> Int -> Boolean
 isMini n human i = n > 1 && (if human then i > 0 else n >= watchMiniFrom)
 
--- | 対戦画面の操作説明（#helpBar）を出す・隠す。高さが変わるので、配置をやり直す
+-- | 対戦画面の操作説明（#helpBar）を出す・隠す。高さが変わるので、このあと配置（layout）をやり直すこと
 applyHelp :: App -> Effect Unit
 applyHelp app = do
   on <- _.help <$> Ref.read app.set
   bar <- el "helpBar"
   D.setHidden bar (not on)
-  layout app

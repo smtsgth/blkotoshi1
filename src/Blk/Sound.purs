@@ -20,6 +20,7 @@ module Blk.Sound
   , Kit
   , newSound
   , unlock
+  , warm
   , applyVolume
   , setDuck
   , suspend
@@ -339,37 +340,41 @@ newSound opts = do
 softOf :: Sound -> Effect Number
 softOf s = s.opts <#> \o -> max 0.0 (min 1.0 o.soft)
 
--- | 音を使えるようにする：初めてなら Web Audio の部品を作り、止まっていれば動かす。使えないブラウザなら false。
+-- | 音を使えるようにする：初めてなら Web Audio の部品を作り、動かす。使えないブラウザなら false。
 -- | ブラウザの決まりで、音はタップやキーなどの操作のあとでないと鳴らせないので、操作のときに呼ぶ
 unlock :: Sound -> Effect Boolean
-unlock s = do
-  g0 <- Ref.read s.graph
-  g <- case g0 of
-    Just g -> pure (Just g)
-    -- 初めて：音の通り道を作る。効果音・BGM → それぞれの音量 →（残響を足して）→ 大きすぎる音をおさえる部品 → スピーカー
-    Nothing -> do
-      mac <- toMaybe <$> newContext
-      case mac of
-        Nothing -> pure Nothing
-        Just ac -> do
-          out <- compressor ac
-          connect out (destination ac)
-          verb <- convolver ac =<< impulse ac reverb.sec reverb.falloff
-          connect verb out
-          sb <- bus ac out verb reverbSend.sfx
-          bb <- bus ac out verb reverbSend.bgm
-          noiseBuf <- newNoise ac
-          let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, noiseBuf }
-          Ref.write (Just g) s.graph
-          applyVolume s
-          pure (Just g)
-  case g of
-    Nothing -> pure false
-    Just g' -> do
-      st <- state g'.ac
-      -- 動き始めるのは少しあと（この時点では、まだ止まっていることがある）
-      when (st == "suspended") (resumeCtx g'.ac)
-      pure true
+unlock s = graphOf s >>= case _ of
+  Nothing -> pure false
+  -- 動き始めるのは少しあと（この時点では、まだ止まっていることがある）。もう動いていれば何も起きない
+  Just g -> resumeCtx g.ac $> true
+
+-- | 音の部品を先に作っておく（まだ鳴らさない）。残響を作るのは重く、「スタート」を押したときに作ると始まりが引っかかるため。
+-- | もう作ってあれば（先に操作があったら）何もしない
+warm :: Sound -> Effect Unit
+warm s = Ref.read s.graph >>= case _ of
+  Just _ -> pure unit
+  Nothing -> graphOf s >>= for_ <@> \g -> suspendCtx g.ac
+
+-- | 音の通り道。初めてなら作る：効果音・BGM → それぞれの音量 →（残響を足して）→ 大きすぎる音をおさえる部品 → スピーカー
+graphOf :: Sound -> Effect (Maybe Graph)
+graphOf s = Ref.read s.graph >>= case _ of
+  Just g -> pure (Just g)
+  Nothing -> do
+    mac <- toMaybe <$> newContext
+    case mac of
+      Nothing -> pure Nothing
+      Just ac -> do
+        out <- compressor ac
+        connect out (destination ac)
+        verb <- convolver ac =<< impulse ac reverb.sec reverb.falloff
+        connect verb out
+        sb <- bus ac out verb reverbSend.sfx
+        bb <- bus ac out verb reverbSend.bgm
+        noiseBuf <- newNoise ac
+        let g = { ac, out, verb, sfxBus: { node: sb.g, sfx: true }, sfxSend: sb.send, bgmBus: { node: bb.g, sfx: false }, noiseBuf }
+        Ref.write (Just g) s.graph
+        applyVolume s
+        pure (Just g)
 
 -- | 音の通り道を作る：本線（out）へはそのまま、残響（verb）へは amount の量で送る
 bus :: Ctx -> Node -> Node -> Number -> Effect { g :: Node, send :: Node }
