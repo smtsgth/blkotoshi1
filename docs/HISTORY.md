@@ -7,7 +7,7 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - やりとりは日本語。返事はスマホで読みやすく短めに。
 - 主に Android のスマホで、Claude アプリから使う。ゲームも Android（Claude アプリの中の表示と Chrome）で遊ぶ。
 - 細かく調整できる設定を好む（スライダー・選択肢を増やす方向の依頼が多い）。
-- 公開先は GitHub Pages（https://smtsgth.github.io/blkotoshi1/ ）。以前は Claude アプリのページ（アーティファクト）にも同じものを載せていたが、正本はこのリポジトリ。
+- 公開先は GitHub Pages（https://smtsgth.github.io/yokokeshi/ ）。以前は Claude アプリのページ（アーティファクト）にも同じものを載せていたが、正本はこのリポジトリ。
 
 ## 画面の配置（何度も直したところ）
 
@@ -750,3 +750,8 @@ claude.ai の会話（チャット）で開発してきた内容の引き継ぎ�
 - 橋渡し（`Dom`・`Sound`・`Net` の `foreign import` と `*.js`）：まとまりごとに、何をするか・単位・使えないときにどうなるか。
 - 長い関数（AI の評価と先読み、固定の処理、学習、配置、メニュー、音など）：段ごとに、何のためか・変数の意味。
 - 表と文字の型（`Data/Look`・`Data/Text`）：項目のまとまりごとに、どこに出るか。
+
+## リポジトリの名前を yokokeshi に変えた
+- 前の名前は `blkotoshi1`。公開先は https://smtsgth.github.io/yokokeshi/ に変わった（前の住所は 404 になり、自動では移らない）。
+- 設定・成績・学習した重みは `smtsgth.github.io` ごとに保存されるので、同じブラウザならそのまま使える。
+- GitHub への push は、前の名前のままでも新しいほうへ届く。クラウド環境の名前「blkotoshi1」は変えていない。

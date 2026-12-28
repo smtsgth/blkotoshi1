@@ -7,7 +7,7 @@
 ## 進め方
 
 - 変更はこのリポジトリで行い、確認してから `main` にコミットして push する（持ち主はスマホから使うので、ブランチやプルリクエストは頼まれたときだけ）。
-- `main` に push すると GitHub Pages（https://smtsgth.github.io/blkotoshi1/ ）が自動で更新される。
+- `main` に push すると GitHub Pages（https://smtsgth.github.io/yokokeshi/ ）が自動で更新される。
 - コミットメッセージは日本語で、何をなぜ変えたかを書く。
 - 説明や返事は日本語で、スマホで読みやすく短めに。
 
