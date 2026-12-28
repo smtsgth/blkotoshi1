@@ -330,10 +330,11 @@ bindSliderScroll = do
 
 -- | 設定を書き換えて保存し（key は保存のキー、v は保存する値）、メニューを描き直す
 keep :: forall a. App -> String -> (Settings -> Settings) -> a -> Effect Unit
-keep app key f v = do
-  Ref.modify_ f app.set
-  D.storeSet key v
-  renderMenu app
+keep app key f v = save app key f v *> renderMenu app
+
+-- | 設定を書き換えて保存するだけ（メニューを描き直す前に、することがあるとき）
+save :: forall a. App -> String -> (Settings -> Settings) -> a -> Effect Unit
+save app key f v = Ref.modify_ f app.set *> D.storeSet key v
 
 -- | ゲーム中でなければ、前のゲームの盤面を片づけて、今の設定の大きさと人数で配置し直す（選んだことをすぐ見た目に出す）
 restartIdle :: App -> Effect Unit
@@ -357,12 +358,9 @@ chooseTarget app v = do
 choosePentoColor :: App -> String -> Effect Unit
 choosePentoColor app v = do
   let on = v == "true"
-  Ref.modify_ (_ { pentoColor = on }) app.set
-  D.storeSet "pentoColor" on
+  save app "pentoColor" (_ { pentoColor = on }) on
   Look.setPentoColors on
-  applySkin5 app
-  renderMenu app
-  draw app
+  redrawPento app
 
 -- | 画面の背景の模様
 chooseBackground :: App -> String -> Effect Unit
@@ -374,11 +372,12 @@ chooseBackground app v = do
 -- | 5マスのブロックの見た目
 chooseSkin5 :: App -> String -> Effect Unit
 chooseSkin5 app v = do
-  Ref.modify_ (_ { skin5 = v }) app.set
-  D.storeSet "skin5" v
-  applySkin5 app
-  renderMenu app
-  draw app
+  save app "skin5" (_ { skin5 = v }) v
+  redrawPento app
+
+-- | 5マスのブロックの色か見た目を変えたあと：絵の作り方を直して、メニューの見本と盤面を描き直す
+redrawPento :: App -> Effect Unit
+redrawPento app = applySkin5 app *> renderMenu app *> draw app
 
 -- | おじゃまのときの揺れの強さ
 chooseShake :: App -> String -> Effect Unit
@@ -774,9 +773,8 @@ bindGarbage app = do
 -- | 盤面の大きさ：プレイ中は次のゲームから。ゲーム前ならすぐ見た目に反映
 changeSize :: App -> Int -> Int -> Effect Unit
 changeSize app cols rows = do
-  Ref.modify_ (_ { cols = cols, rows = rows }) app.set
-  D.storeSet "cols" cols
-  D.storeSet "rows" rows
+  save app "cols" (_ { cols = cols }) cols
+  save app "rows" (_ { rows = rows }) rows
   -- スライダーの横の数字
   putText "colsOut" (show cols)
   putText "rowsOut" (show rows)

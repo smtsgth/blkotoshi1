@@ -271,7 +271,7 @@ workerMain = do
   st <- Ref.new
     { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
-  D.onCommand \m -> case m.cmd of
+  D.onCommand \(m :: Cmd) -> case m.cmd of
     -- 始める：数を 0 に戻し、世代（gen）を進める（前の学習の続きが残っていても、世代が違うので止まる）。まず、始めの重みの腕前を測る
     "start" -> do
       t <- D.perfNow

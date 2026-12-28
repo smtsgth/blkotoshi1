@@ -1,7 +1,7 @@
 {
   "workspace": {
     "packages": {
-      "blkotoshi": {
+      "blk": {
         "path": "./",
         "core": {
           "dependencies": [

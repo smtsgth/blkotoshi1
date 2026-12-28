@@ -204,12 +204,16 @@ replayVersion = 1
 -- | おじゃまの項目。key：保存のキー、id：画面の部品の名前の頭、label：項目名、aria：スライダーの読み上げ名、
 -- | lo・hi・step：スライダーの範囲と刻み、fine：−／＋ボタン1回ぶん、fineName：そのボタンの読み上げ名の頭、
 -- | def：初期値（「初期値」ボタンで戻す値）、desc：項目名を押したり値を変えたりしたときに出す吹き出しの説明
-type GarbageRuleSpec =
-  { key :: String, id :: String, label :: String, aria :: String
+type GarbageRuleSpec = Record (GarbageRuleRow ())
+
+-- | 上の項目の並び（Blk.Settings の GarbageRule が、これに読み書きのしかたを足す）
+type GarbageRuleRow r =
+  ( key :: String, id :: String, label :: String, aria :: String
   , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String
   , def :: Number
   , desc :: String
-  }
+  | r
+  )
 
 -- | 遅れ
 delayRule :: GarbageRuleSpec

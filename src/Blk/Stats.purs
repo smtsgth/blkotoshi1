@@ -263,25 +263,19 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     key = soloKey mode target rule
     old = fromMaybe solo0 (O.lookup key d.solo)
     best = toMaybe old.best
-    -- r1：遊んだ回数だけ増やしたもの、r2：ベストなども直したもの、rec：最多の行数まで入れた、保存する記録
-    r1 = old { plays = old.plays + 1 }
-    -- タイムは消しきったときだけ。短いほど良い
-    sprintNew = done && maybe true (\b -> ms < b) best
-    -- 得点は、0 点でなければ高いほど良い
-    scoreNew = game.score > 0 && maybe true (\b -> toNumber game.score > b) best
-    { rec: r2, isNew } =
-      if mode == "sprint" then
-        if done then
-          let
-            r = r1 { done = r1.done + 1 }
-          in
-            if sprintNew then { rec: r { best = toNullable (Just (toNumber (round ms))), at = toNullable (Just now), replay = toNullable replay }, isNew: true } else { rec: r, isNew: false }
-        else { rec: r1, isNew: false }
-      else if scoreNew then { rec: r1 { best = toNullable (Just (toNumber game.score)), at = toNullable (Just now), replay = toNullable replay }, isNew: true }
-      else { rec: r1, isNew: false }
-    rec =
-      if mode == "endless" then r2 { lines = toNullable (Just (max (or 0 r2.lines) game.lines)) }
-      else r2
+    -- 比べる数。ライン消しはタイム(ms。短いほど良い。消しきったときだけ)、ほかは得点（高いほど良い。0 点は入れない）
+    isNew
+      | mode == "sprint" = done && maybe true (\b -> ms < b) best
+      | otherwise = game.score > 0 && maybe true (\b -> toNumber game.score > b) best
+    -- 遊んだ回数・消しきった回数・最多の行数（ベストでなくても直すもの）
+    played = old
+      { plays = old.plays + 1
+      , done = if mode == "sprint" && done then old.done + 1 else old.done
+      , lines = if mode == "endless" then toNullable (Just (max (or 0 old.lines) game.lines)) else old.lines
+      }
+    rec
+      | isNew = played { best = toNullable (Just (toNumber (if mode == "sprint" then round ms else game.score))), at = toNullable (Just now), replay = toNullable replay }
+      | otherwise = played
     -- 「最近の結果」に出す1行
     label = modeLabel mode target
     text = label <> Tx.common.space <> soloResult { mode, target, game, ms, done } <> (if isNew then Tx.stats.newRecord else "")

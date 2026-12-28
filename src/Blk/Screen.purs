@@ -235,6 +235,19 @@ fitSide e side u = do
   D.setHidden e (not side.has)
   if side.has then Just <$> D.sizeCanvas (D.toCanvas e) (R.sideWidth u) (side.units * u + sideExtra) else pure Nothing
 
+-- | 盤面1つぶんの HTML（ふつうの盤面と拡大表示で同じ作り）：名前欄（who 名前・lv レベルと落ちる速さ・sub 得点や行数）、
+-- | 盤面 cv と HOLD・NEXT の帯 side、消した行数と連続回数の枠 co。
+-- | cls：いちばん外の class、pre：id の頭（拡大表示は z）、i：番号、label：盤面の読み上げ、live：消した行数を読み上げるか
+paneHtml :: { cls :: String, pre :: String, i :: Int, label :: String, live :: Boolean } -> String
+paneHtml o =
+  "\n    <section class=\"" <> o.cls <> "\" data-i=\"" <> show o.i <> "\">\n"
+    <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\"" <> id "who" <> "></span><span class=\"lvb\"" <> id "lv" <> "></span></div><span class=\"sub\"" <> id "sub" <> "></span></div>\n"
+    <> "      <div class=\"brow\"><canvas" <> id "cv" <> " aria-label=\"" <> o.label <> "\"></canvas><canvas" <> id "side" <> " class=\"side\" hidden></canvas></div>\n"
+    <> "      <div class=\"callout\"" <> id "co" <> (if o.live then " aria-live=\"polite\"" else "") <> "></div>\n"
+    <> "    </section>"
+  where
+  id name = " id=\"" <> o.pre <> name <> show o.i <> "\""
+
 -- | 盤面の部品（名前欄・キャンバス・消去の枠）を、人数ぶんの数にそろえる。2人目以降は HTML を足して作る
 buildPanes :: App -> Int -> Effect Unit
 buildPanes app n = do
@@ -243,20 +256,8 @@ buildPanes app n = do
     -- 2人目以降をいったん全部消して、作り直す（1人目は index.html にある）
     D.queryAll ".pane.extra" >>= traverse_ D.remove
     arena <- el "arena"
-    D.appendHtml arena $ A.foldMap
-      -- k 番目（0 から）に足す盤面。id の番号は、1人目が 0 なので k + 1
-      ( \k ->
-          let
-            s = show (k + 1)
-          in
-            -- 名前欄（who 名前・lv レベル・sub 得点など）、盤面と HOLD・NEXT の帯、消した行数の枠
-            "\n    <section class=\"pane extra\" data-i=\"" <> s <> "\">\n"
-              <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"who" <> s <> "\"></span><span class=\"lvb\" id=\"lv" <> s <> "\"></span></div><span class=\"sub\" id=\"sub" <> s <> "\"></span></div>\n"
-              <> "      <div class=\"brow\"><canvas id=\"cv" <> s <> "\" aria-label=\"" <> Tx.board.label (Tx.common.player (k + 1)) <> "\"></canvas><canvas id=\"side" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
-              <> "      <div class=\"callout\" id=\"co" <> s <> "\" aria-live=\"polite\"></div>\n"
-              <> "    </section>"
-      )
-      (upTo 0 (n - 2))
+    -- 足す盤面の番号は 1 から（1人目が 0）
+    D.appendHtml arena (A.foldMap (\i -> paneHtml { cls: "pane extra", pre: "", i, label: Tx.board.label (Tx.common.player i), live: true }) (upTo 1 (n - 1)))
     -- 盤面ごとの描く先。大きさ（cell・u）とキャンバスの描く道具は、あとで配置のときに決める
     views <- for (upTo 0 (n - 1)) \i -> do
       cv <- el (if i > 0 then "cv" <> show i else "p1")
@@ -492,19 +493,7 @@ buildZoom :: App -> Effect Unit
 buildZoom app = do
   ps <- Ref.read app.players
   z <- el "zpages"
-  D.setHtml z $ A.foldMap
-    ( \p ->
-        let
-          s = show p.i
-        in
-          -- 名前欄、盤面と帯、消した行数の枠（ふつうの盤面と同じ作り。id の頭に z を付ける）
-          "\n    <section class=\"zpage\" data-i=\"" <> s <> "\">\n"
-            <> "      <div class=\"tag\"><div class=\"nm\"><span class=\"who\" id=\"zwho" <> s <> "\"></span><span class=\"lvb\" id=\"zlv" <> s <> "\"></span></div><span class=\"sub\" id=\"zsub" <> s <> "\"></span></div>\n"
-            <> "      <div class=\"brow\"><canvas id=\"zcv" <> s <> "\" aria-label=\"" <> Tx.board.zoomLabel (Tx.common.player p.i) <> "\"></canvas><canvas id=\"zside" <> s <> "\" class=\"side\" hidden></canvas></div>\n"
-            <> "      <div class=\"callout\" id=\"zco" <> s <> "\"></div>\n"
-            <> "    </section>"
-    )
-    ps
+  D.setHtml z (A.foldMap (\p -> paneHtml { cls: "zpage", pre: "z", i: p.i, label: Tx.board.zoomLabel (Tx.common.player p.i), live: false }) ps)
 
 -- | 拡大表示のキャンバスの大きさを決め、見ている盤面の位置まで横スクロールする（拡大表示を出していなければ何もしない）
 layoutZoom :: App -> Effect Unit

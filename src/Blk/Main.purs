@@ -358,8 +358,7 @@ rush app dt = do
     r0 <- Ref.read app.rushT
     -- いま始まった（または、いったん切ってまた始まった）：知らせを出して、段数を数え始める
     when (r0 == 0.0) do
-      for_ ps \p -> F.say p.fx Tx.board.rush true textScale.rush false
-      sfx app "rush"
+      showRush app
       Ref.write elapsed app.rushFrom
     Ref.modify_ (_ + dt) app.rushT
     r <- Ref.read app.rushT
@@ -371,6 +370,12 @@ rush app dt = do
       for_ ps \p -> do
         g <- Ref.read p.game
         unless g.over (void (doOp app p (Rp.Receive rows Nothing)))
+
+-- | 自動せり上がりが始まる知らせ：全員の盤面に「おじゃまタイム！」を出して、音を鳴らす（リプレイでも使う）
+showRush :: App -> Effect Unit
+showRush app = do
+  Ref.read app.players >>= traverse_ \p -> F.say p.fx Tx.board.rush true textScale.rush false
+  sfx app "rush"
 
 -- | 成績に記録する、1ゲームぶんの数字
 gameInfo :: Game -> S.GameInfo
@@ -787,8 +792,7 @@ replayOp app p op = do
       x <- Ref.read app.replay
       unless (maybe true _.rushed x) do -- 最初の自動せり上がりで「おじゃまタイム！」
         Ref.modify_ (map _ { rushed = true }) app.replay
-        Ref.read app.players >>= traverse_ \q -> F.say q.fx Tx.board.rush true textScale.rush false
-        sfx app "rush"
+        showRush app
     _ -> pure unit
 
 -- | 記録をすべて再生し終えたら、少し待って（演出が終わるまで）止める。そうでなければ true（次のフレームも動かす）

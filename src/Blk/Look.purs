@@ -42,7 +42,7 @@ import Foreign.Object as O
 import Blk.Dom as D
 import Blk.Data.Look (Background, backgrounds, unknownColor) as Exports
 import Blk.Data.Look
-  ( Background, SkinShape(..), SkinSpec, ThemeSpec, backgrounds, glossSpec, pentoShade, plainBg, skinSpecs, sodaSpec, themeSpecs, unknownColor )
+  ( Background, SkinShape(..), SkinSpec, ThemeRow, ThemeSpec, backgrounds, glossSpec, pentoShade, plainBg, skinSpecs, sodaSpec, themeSpecs, unknownColor )
 import Blk.Engine (colorKey, garbageMark, pento)
 
 -- | "#rrggbb" を数にする
@@ -99,23 +99,8 @@ hslToHex h s l =
   fmod x m = x - m * toNumber (floorInt (x / m))
   floorInt x = let r = round x in if toNumber r > x then r - 1 else r
 
--- | 色のテーマ：背景・パネル・盤面・文字・弱い文字・強調・ボタン・おじゃま、各ブロックの色
-type Theme =
-  -- ここから garbage までは、表（ThemeSpec）の値のまま
-  { id :: String
-  , name :: String
-  , bg :: String
-  , panel :: String
-  , board :: String
-  , ink :: String
-  , dim :: String
-  , acc :: String
-  , btn :: String
-  , garbage :: String
-  -- 4マスのブロックの色と、テーマの色相から計算した5マスの色（どちらも名前で引く）
-  , blocks :: O.Object String
-  , pento :: O.Object String
-  }
+-- | 色のテーマ：表の色（ThemeRow）と、テーマの色相から計算した5マスのブロックの色（名前で引く）
+type Theme = Record (ThemeRow (pento :: O.Object String))
 
 -- | ソーダ（初めの色。表に無い id が保存されていたときもこれ）
 sodaTheme :: Theme

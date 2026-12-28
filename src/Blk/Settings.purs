@@ -7,7 +7,7 @@ import Prelude
 
 import Blk.AIControl (AIParams)
 import Blk.AIControl as AC
-import Blk.Data.Game (GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule)
+import Blk.Data.Game (GarbageRuleRow, GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (Settings, defaults, miniFpsChoices)
 import Blk.Dom as D
@@ -30,13 +30,7 @@ import Effect.Ref as Ref
 
 -- | おじゃまのルールの調整。メニューのスライダーと −／＋ボタンはこの表から作る
 -- | （項目の値は Blk.Data.Game の GarbageRuleSpec。ここで、設定のどの項目を読み書きするかと、値の表し方を足す）
-type GarbageRule =
-  { key :: String, id :: String, label :: String, aria :: String
-  , lo :: Number, hi :: Number, step :: Number, fine :: Number, fineName :: String
-  , def :: Number
-  , desc :: String
-  , get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String
-  }
+type GarbageRule = Record (GarbageRuleRow (get :: Settings -> Number, set :: Number -> Settings -> Settings, fmt :: Number -> String))
 
 -- | おじゃまの調整の表（画面のスライダーと、保存のキーはこの表から。読み込みは loadSettings）
 garbageRules :: Array GarbageRule

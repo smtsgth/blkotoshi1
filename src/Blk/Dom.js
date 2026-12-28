@@ -244,16 +244,9 @@ export const fmtDate = t => {
 
 // ===== ワーカー（画面側）。作れない環境では null =====
 // ワーカーのファイルは、app.js と同じ場所の、同じ ?v= の印で読む（新しい画面と古いワーカーが混ざらないように）
-export const newAiWorker = () => {
+export const newWorker = file => () => {
   try {
-    return new Worker(new URL('./aiworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
-  } catch (e) {
-    return null;
-  }
-};
-export const newTrainWorker = () => {
-  try {
-    return new Worker(new URL('./trainworker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
+    return new Worker(new URL('./' + file + new URL(import.meta.url).search, import.meta.url), { type: 'module' });
   } catch (e) {
     return null;
   }

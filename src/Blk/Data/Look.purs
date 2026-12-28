@@ -16,11 +16,13 @@ fontFamily = "\"Blk Rounded\", \"M PLUS Rounded 1c\", system-ui, sans-serif"
 
 -- | 色のテーマの値：背景・パネル・盤面・文字・弱い文字・強調・ボタン・おじゃま、各ブロックの色。
 -- | pentoHue は、5マスの色の並びの始まり（色相、度）
-type ThemeSpec =
+type ThemeSpec = Record (ThemeRow (pentoHue :: Number))
+
+-- | 色のテーマの値のうち、描くときにもそのまま使うもの（Blk.Look の Theme が、これに5マスの色を足す）
+type ThemeRow r =
   -- 保存する値と、画面に出す名前
-  { id :: String
+  ( id :: String
   , name :: String
-  , pentoHue :: Number
   -- 画面の背景・パネル（カードや枠の地）・盤面の地
   , bg :: String
   , panel :: String
@@ -33,7 +35,8 @@ type ThemeSpec =
   -- おじゃまのマスの色と、4マスのブロック7種の色（名前で引く。5マスの色は pentoHue から計算する）
   , garbage :: String
   , blocks :: O.Object String
-  }
+  | r
+  )
 
 -- | ソーダ（初めの色。表に無い id が保存されていたときもこれ）
 sodaSpec :: ThemeSpec

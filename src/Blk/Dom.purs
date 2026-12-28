@@ -461,8 +461,15 @@ toBitmap = runEffectFn2 toBitmapImpl
 foreign import data Worker :: Type
 
 -- | AI・学習のワーカーを作る（使えない環境では null）
-foreign import newAiWorker :: Effect (Nullable Worker)
-foreign import newTrainWorker :: Effect (Nullable Worker)
+foreign import newWorker :: String -> Effect (Nullable Worker)
+
+-- | AI のワーカーと、学習のワーカー（ファイルは build.mjs が dist/ に作る）
+newAiWorker :: Effect (Nullable Worker)
+newAiWorker = newWorker "aiworker.js"
+
+newTrainWorker :: Effect (Nullable Worker)
+newTrainWorker = newWorker "trainworker.js"
+
 foreign import terminate :: Worker -> Effect Unit
 
 -- | AI のワーカーへの問い合わせ（番号と中身）と、返事の受け取り（失敗したら onErr）
