@@ -314,10 +314,10 @@ export const stringify = v => JSON.stringify(v);
 export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 // 同じ中身かを比べるための文字（名前の順をそろえる）
 export const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
-// ほかのタブが持っていなければ鍵を取って k を呼ぶ（持っていれば何もしない）。k に渡した関数を呼ぶと返す
-export const withLock = name => k => () => {
+// 鍵を取って k を呼ぶ。ほかが持っているとき、wait なら返るまで待ち、そうでなければ何もしない。k に渡した関数を呼ぶと返す
+export const withLock = name => wait => k => () => {
   if (!navigator.locks) return k(() => {})();
-  navigator.locks.request(name, { ifAvailable: true }, lock => lock && new Promise(done => k(() => done())()));
+  navigator.locks.request(name, { ifAvailable: !wait }, lock => lock && new Promise(done => k(() => done())()));
 };
 // ファイルの中身（バイト列）を、文字にする
 export const decodeText = bytes => new TextDecoder().decode(bytes);

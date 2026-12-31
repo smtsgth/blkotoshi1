@@ -94,14 +94,23 @@ find other k = do
         | A.length gists == U.gistPerPage && page < U.gistPages -> search (page + 1)
         | otherwise -> k Nothing
 
--- | Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）
+-- | Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）。
+-- | 自動共有と手動の送信（別のタブも）が同時に作ると Gist が2つでき、端末ごとに別のものを使いかねないので、
+-- | 作るときは鍵を取り、順番が来たらもう一度探す
 put :: Files -> Fail -> Effect Unit -> Effect Unit
 put files other k = find other case _ of
-  Just g -> api "PATCH" ("/" <> fromMaybe "" (D.field g "id" >>= D.asString)) (D.stringify { files }) other \_ -> k
-  Nothing ->
-    api "POST" "" (D.stringify { description: Tx.gist.description, public: false, files: O.insert U.gistMarker (notNull { content: Tx.gist.marker }) files }) other \j -> do
-      traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString)
-      k
+  Just g -> update g other k
+  Nothing -> D.withLock U.gistLock true \release -> do
+    let failed status = release *> other status
+    find failed case _ of
+      Just g -> update g failed (release *> k)
+      Nothing ->
+        api "POST" "" (D.stringify { description: Tx.gist.description, public: false, files: O.insert U.gistMarker (notNull { content: Tx.gist.marker }) files }) failed \j -> do
+          traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString)
+          release
+          k
+  where
+  update g no ok = api "PATCH" ("/" <> fromMaybe "" (D.field g "id" >>= D.asString)) (D.stringify { files }) no \_ -> ok
 
 -- | Gist g の name のファイルの中身を k に渡す（無ければ Nothing）。大きいファイルは返事で省かれるので、元の場所から読み直す
 content :: D.Json -> String -> Fail -> (Maybe String -> Effect Unit) -> Effect Unit

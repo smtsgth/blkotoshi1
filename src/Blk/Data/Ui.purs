@@ -272,6 +272,10 @@ deviceKeys = [ tokenKey, gistIdKey, autoSyncKey, syncBaseKey ]
 syncLock :: String
 syncLock = "blk-sync"
 
+-- | Gist を新しく作るのを、同時に1つだけにするための鍵の名前
+gistLock :: String
+gistLock = "blk-gist"
+
 -- | 自動共有で使う Gist のファイル名
 syncFile :: String
 syncFile = "blk-sync.json"

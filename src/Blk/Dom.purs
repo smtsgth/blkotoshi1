@@ -512,9 +512,9 @@ foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable Json
 -- | 同じ中身かを比べるための文字（名前の順をそろえた JSON）
 foreign import canon :: forall a. a -> String
--- | 同じ名前の鍵を、この端末のタブの間で1つだけ持つ。取れたら k を呼ぶ（k は終わったら、渡された「返す」を呼ぶ）。
--- | ほかのタブが持っていれば何もしない。鍵の仕組みが無いブラウザでは、そのまま呼ぶ
-foreign import withLock :: String -> (Effect Unit -> Effect Unit) -> Effect Unit
+-- | 同じ名前の鍵を、この端末のタブの間（同じタブの中も）で1つだけ持つ。取れたら k を呼ぶ（k は終わったら、渡された「返す」を呼ぶ）。
+-- | 持たれているとき、2つめの値が true なら返るまで待ち、false なら何もしない。鍵の仕組みが無いブラウザでは、そのまま呼ぶ
+foreign import withLock :: String -> Boolean -> (Effect Unit -> Effect Unit) -> Effect Unit
 -- | UTF-8 のバイト列を文字にする
 foreign import decodeText :: Bytes -> String
 -- | 通信して、返事の番号（つながらなければ 0）と文字を受け取る。body が空なら送らない

@@ -124,7 +124,7 @@ bindSync app = do
       t <- G.token
       bad <- Ref.read refused
       -- 2つのタブが同時にまとめると、同じ分を2回足すので、鍵を取れた1つだけが進む
-      unless (running || not on || t == bad) $ D.withLock U.syncLock \done -> do
+      unless (running || not on || t == bad) $ D.withLock U.syncLock false \done -> do
         Ref.write done release
         Ref.write true busy
         base <- readBase
