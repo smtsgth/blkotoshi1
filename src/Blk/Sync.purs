@@ -56,6 +56,7 @@ merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.mer
     in
       Tuple k <$> won
 
+-- | 2つの中身が同じか（書く必要があるかを見る）
 same :: Snap -> Snap -> Boolean
 same a b = D.canon a == D.canon b
 
@@ -83,6 +84,7 @@ readBase = (_ >>= base) <$> D.storeGet U.syncBaseKey
   where
   base j = D.asObject j $> { settings: shared (fromMaybe O.empty (D.field j "settings" >>= D.asObject)), stats: S.loadSaved <<< Just <$> D.field j "stats" }
 
+-- | 自動共有をするか（「する」になっていて、トークンがある）
 enabled :: Effect Boolean
 enabled = do
   on <- (_ >>= D.asBool) <$> D.storeGet U.autoSyncKey
@@ -92,6 +94,7 @@ enabled = do
 -- | 自動共有を始める。返すのは「今すぐそろえる」
 bindSync :: App -> Effect (Effect Unit)
 bindSync app = do
+  -- この画面で共有の途中か（鍵の仕組みが無いブラウザでは、これだけが二重に走るのを止める）
   busy <- Ref.new false
   -- トークンが使えないときは、入れ直すか読み込み直すまで、くり返さない
   refused <- Ref.new ""
@@ -100,11 +103,16 @@ bindSync app = do
   let
     say = putText "gistSync"
 
+    -- 1回の共有の流れ：run（3つの中身を読んでまとめる）→ send（Gist に書く）→ apply（端末に入れる）→ adopt（画面に出す）。
+    -- どこで終わっても finish を通して、鍵を返す
+
+    -- 共有を終える：知らせを出して、鍵を返す
     finish text = do
       Ref.write false busy
       say text
       join (Ref.read release)
 
+    -- 通信がうまくいかなかったとき
     failed status = do
       when (G.refusedToken status) (G.token >>= flip Ref.write refused)
       finish (G.failText Tx.gist.syncOffline status)

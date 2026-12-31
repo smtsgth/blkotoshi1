@@ -88,6 +88,7 @@ bindTransfer = do
   -- 読み込んで、復元するのを待っている中身
   pending <- Ref.new Nothing
   let
+    -- pending（読み込んだ中身）→ offer（何が入れ替わるかを出す）→「この端末に復元する」で replace、の順に進む。
     -- 待っている中身について、何が入れ替わるかを出して、復元のボタンを出し入れする
     offer = Ref.read pending >>= case _ of
       Nothing -> setHide "dataApply" true
@@ -95,6 +96,7 @@ bindTransfer = do
         found <- restorable entries
         say (if A.null found then Tx.transfer.nothing else Tx.transfer.ready (Str.joinWith Tx.common.dot (map Tx.transfer.kind found)))
         setHide "dataApply" (A.null found)
+    -- 貼り付けた文字かファイルの中身を受け取る（この時点では、まだ何も変えない）
     receive text = do
       let got = unpack text
       Ref.write got pending
@@ -107,6 +109,7 @@ bindTransfer = do
       entries <- chosenKinds "dataKinds" >>= readLocal
       now <- D.dateNow
       if A.null entries then say Tx.transfer.empty else go now (pack now entries)
+  -- 種類を選び直すと、待っている中身の知らせも変わる
   bindKindChips "dataKinds" offer
   onClick "dataSave" $ export \now text -> do
     D.downloadText revokeMs (dataFilePrefix <> D.fileStamp now <> dataExt) text

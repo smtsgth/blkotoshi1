@@ -21,8 +21,11 @@ import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, EffectFn5, 
 
 -- ===== ページ・イベント・タイマー・保存 =====
 
+-- | ページの部品
 foreign import data Element :: Type
+-- | 起きたこと（クリック・キーなど）
 foreign import data Event :: Type
+-- | タイマー（止めるときに使う）
 foreign import data Timer :: Type
 -- | 端末に保存してあった値（JSON）。読むときは asNumber などで型を確かめる
 type Json = Foreign
@@ -461,6 +464,7 @@ toBitmap = runEffectFn2 toBitmapImpl
 
 -- ===== ワーカー =====
 
+-- | 裏で動くワーカー
 foreign import data Worker :: Type
 
 -- | AI・学習のワーカーを作る（使えない環境では null）
@@ -470,9 +474,11 @@ foreign import newWorker :: String -> Effect (Nullable Worker)
 newAiWorker :: Effect (Nullable Worker)
 newAiWorker = newWorker "aiworker.js"
 
+-- | 学習のワーカーを作る
 newTrainWorker :: Effect (Nullable Worker)
 newTrainWorker = newWorker "trainworker.js"
 
+-- | ワーカーを止める
 foreign import terminate :: Worker -> Effect Unit
 
 -- | AI のワーカーへの問い合わせ（番号と中身）と、返事の受け取り（失敗したら onErr）
@@ -527,11 +533,13 @@ fileStamp t = rep "/" "" (rep ":" "" (rep " " "-" (fmtDate t)))
 esc :: String -> String
 esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;"
 
+-- | 文字 a をすべて b に置き換える
 rep :: String -> String -> String -> String
 rep a b = replaceAll (Pattern a) (Replacement b)
 
 -- | ファイル名と中身を渡して、ダウンロードさせる（最初の数は、後片付けまでの待ち時間 ms）
 foreign import downloadText :: Int -> String -> String -> Effect Unit
+-- | downloadText の、バイト列（safetensors）を書き出すもの
 foreign import downloadBytes :: Int -> String -> Bytes -> Effect Unit
 -- | クリップボードにコピーして、できたかを渡す（分かるのは、少しあとになることがある）
 foreign import copyText :: String -> (Boolean -> Effect Unit) -> Effect Unit

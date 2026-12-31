@@ -373,8 +373,10 @@ merge base l r =
   -- 写しとみなすか（初めてのときに、同じ時刻の行がある）
   copied = isNothing base && A.any (\t -> A.elem t (times r)) (times l)
   times d = map _.t (d.recent <> d.cpu)
+  -- 回数のまとめ方：base b0、この端末 x、相手 y から「y ＋（x − b0）」（0 より小さくはしない）。count は整数用
   countN b0 x y = if copied then max x y else max 0.0 (y + x - b0)
   count b0 x y = round (countN (toNumber b0) (toNumber x) (toNumber y))
+  -- 足せない値（ベストや最多）のまとめ方：片方が base のままならもう片方、両方変えていれば better が良いとするほう
   pick :: forall v. Eq v => (v -> v -> Boolean) -> v -> v -> v -> v
   pick better b0 x y
     | x == b0 = y
@@ -382,6 +384,7 @@ merge base l r =
     | otherwise = if better x y then x else y
   keysOf :: forall v. O.Object v -> O.Object v -> Array String
   keysOf x y = A.sort (A.nub (O.keys x <> O.keys y))
+  -- 一人用の、モードとルール k の記録。回数もベストも無くなったもの（消されたもの）は残さない
   solo k =
     let
       get d = fromMaybe solo0 (O.lookup k d.solo)
@@ -403,6 +406,7 @@ merge base l r =
         }
     in
       if out.plays == 0 && isNothing won.best then Nothing else Just (Tuple k out)
+  -- 対戦の、人数とルール k の記録。順位の回数は、順位ごとにまとめる。0回になったものは残さない
   vsOf k =
     let
       get d = fromMaybe vs0 (O.lookup k d.vs)
@@ -413,6 +417,7 @@ merge base l r =
       ranks = A.mapWithIndex (\i n -> count (fromMaybe 0 (A.index z.ranks i)) (fromMaybe 0 (A.index x.ranks i)) n) y.ranks
     in
       if games == 0 then Nothing else Just (Tuple k { games, win: count z.win x.win y.win, ranks })
+  -- 一覧（最近の結果・CPU だけのゲーム）：同じ時刻は1つにして、新しい順に recentMax 件まで
   list old x y =
     let
       has t = A.any (\row -> row.t == t)

@@ -44,6 +44,7 @@ say text = putText "gistMsg" text *> putText "netgMsg" text
 panes :: Array { pre :: String, fold :: String }
 panes = [ { pre: "gist", fold: "dataFold" }, { pre: "netg", fold: "netgFold" } ]
 
+-- | 保存してある GitHub のトークン（無ければ空）
 token :: Effect String
 token = fromMaybe "" <<< (_ >>= D.asString) <$> D.storeGet U.tokenKey
 
@@ -115,14 +116,60 @@ content g name other k = case D.field g "files" >>= \f -> D.field f name of
         _ -> k Nothing
     | otherwise -> k (D.field f "content" >>= D.asString)
 
+-- ===== 重みのファイル =====
+
+-- | 重みを置くファイルの名前。t は重みを保存した時刻で、同じ重みを送り直すと同じファイルになる
+weightFile :: Number -> String
+weightFile t = U.gistWeightPrefix <> D.stringify t <> U.gistWeightExt
+
+-- | ファイル名から、重みを保存した時刻を読む（重みのファイルでなければ Nothing）
+timeOf :: String -> Maybe Number
+timeOf n = Str.stripPrefix (Str.Pattern U.gistWeightPrefix) n >>= Str.stripSuffix (Str.Pattern U.gistWeightExt) >>= (D.parseJson >>> toMaybe) >>= D.asNumber
+
+-- | Gist g の重みのファイルを1つずつ順に読んで、新しい順の一覧を k に渡す（中身が読めないファイルは飛ばす）
+readWeights :: D.Json -> Fail -> (Array Remote -> Effect Unit) -> Effect Unit
+readWeights g other k = go [] (A.filter (isJust <<< timeOf) (maybe [] O.keys (D.field g "files" >>= D.asObject)))
+  where
+  go acc rest = case A.uncons rest of
+    Nothing -> k (A.sortWith (negate <<< _.t) acc)
+    Just { head, tail } -> content g head other \text -> do
+      let
+        one = do
+          w <- text >>= fromBase64Text
+          t <- timeOf head
+          pure { file: head, name: w.name, t, w: w.w }
+      go (acc <> A.fromFoldable one) tail
+
+-- ===== 画面の部品 =====
+
+-- | 選ぶボタン1つ。v は押したときに action へ渡る値（"local:…" はこの端末の重み、"remote:…" は Gist の重み）
+chip :: String -> Boolean -> String -> String
+chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
+
+-- | 「Gist の重み」の中身：まだ一覧を見ていなければ空、重みが無ければその知らせ、あれば選ぶボタンと「受け取る」「削除」
+remoteHtml :: St -> String
+remoteHtml s = case s.remote of
+  Nothing -> ""
+  Just [] -> "<p class=\"hint\">" <> Tx.gist.noWeights <> "</p>"
+  Just found ->
+    "<div class=\"chips\">" <> A.foldMap (\r -> chip ("remote:" <> r.file) (A.elem r.file s.get) r.name) found <> "</div>"
+      <> "<div class=\"chips\">" <> act "take" Tx.gist.take Tx.gist.take <> act "delete" Tx.gist.delete Tx.gist.reallyDelete <> "</div>"
+  where
+  -- 押すとすることのボタン。確認待ちの間は b の文にする
+  act v a b = button (attr "class" "chip all" <> attr "data-gist" v) (if s.ask == v then b else a)
+
+-- | 覚えていた Gist と、自動共有で前にそろえた内容を忘れる（トークンを入れ直す・消すときは、持ち主が変わるかもしれない）
+forgetGist :: Effect Unit
+forgetGist = D.storeRemove U.gistIdKey *> D.storeRemove U.syncBaseKey
+
+-- ===== ボタン =====
+
 -- | メニューの Gist の欄と、学習の画面の重みの欄のボタンを結びつける（学習の画面を開くボタンは bindLearn より後に結びつける）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
 bindGist :: Effect Unit -> Effect Unit
 bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)
   shown <- Ref.new "" -- いま出している「この端末の重み」の中身
   let
-    chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
-
     -- 「この端末の重み」を作り直す。中身が変わったときだけ書き換える（押そうとしているボタンが入れ替わらないように）
     drawLocal = do
       s <- Ref.read st
@@ -142,21 +189,6 @@ bindGist onAuto = do
     -- うまくいかなかったとき：返事の番号に合う文を出して終える
     failed = done <<< failText Tx.gist.offline
 
-    -- Gist の重みを順に読んで、一覧を k に渡す
-    weights g k = do
-      let
-        names = A.filter isWeight (maybe [] O.keys (D.field g "files" >>= D.asObject))
-        go acc rest = case A.uncons rest of
-          Nothing -> k (A.sortWith (negate <<< _.t) acc)
-          Just { head, tail } -> content g head failed \text -> do
-            let
-              one = do
-                r <- text >>= fromBase64Text
-                t <- timeOf head
-                pure { file: head, name: r.name, t, w: r.w }
-            go (acc <> A.fromFoldable one) tail
-      go [] names
-
     -- 一覧とトークンの様子を描き直す
     render = do
       s <- Ref.read st
@@ -169,17 +201,8 @@ bindGist onAuto = do
       putPressed "gistAutoOn" auto
       putPressed "gistAutoOff" (not auto)
       putText "gistState" (if t == "" then Tx.gist.noToken else Tx.gist.hasToken)
-      let
-        act v a b = button (attr "class" "chip all" <> attr "data-gist" v) (if s.ask == v then b else a)
       drawLocal
-      let
-        remoteHtml = case s.remote of
-          Nothing -> ""
-          Just [] -> "<p class=\"hint\">" <> Tx.gist.noWeights <> "</p>"
-          Just found ->
-            "<div class=\"chips\">" <> A.foldMap (\r -> chip ("remote:" <> r.file) (A.elem r.file s.get) r.name) found <> "</div>"
-              <> "<div class=\"chips\">" <> act "take" Tx.gist.take Tx.gist.take <> act "delete" Tx.gist.delete Tx.gist.reallyDelete <> "</div>"
-      for_ panes \pane -> putHtml (pane.pre <> "Remote") remoteHtml
+      for_ panes \pane -> putHtml (pane.pre <> "Remote") (remoteHtml s)
       el "gistReceive" >>= flip D.setText (if s.ask == "receive" then Tx.gist.reallyReceive else Tx.gist.receive)
 
     -- 確認待ちを取り消す
@@ -196,6 +219,7 @@ bindGist onAuto = do
         say Tx.gist.working
         go
 
+    -- 選んである設定・成績を、種類ごとの1つのファイルにして送る（同じ名前のファイルは置き換わる）
     sendData = start do
       chosen <- chosenKinds "gistKinds"
       now <- D.dateNow
@@ -205,6 +229,8 @@ bindGist onAuto = do
       if A.null files then done Tx.gist.nothing
       else put (O.fromFoldable files) failed (done Tx.gist.sent)
 
+    -- 選んである種類のファイルを順に読み、全部そろってから、この端末の内容と入れ替えて読み込み直す。
+    -- 途中で失敗したら何も変えない。acc は読めた（種類, 中身）、go の引数はこれから読む種類
     receiveData = start do
       chosen <- chosenKinds "gistKinds"
       find failed case _ of
@@ -226,6 +252,7 @@ bindGist onAuto = do
                   _ -> go acc tail
           go [] chosen
 
+    -- 選んである重みを、1つにつき1ファイルで送る。送ったら選択を外し、一覧は読み直すまで消す
     sendWeights = start do
       s <- Ref.read st
       local <- Learn.localWeights
@@ -243,17 +270,20 @@ bindGist onAuto = do
         Ref.modify_ (_ { send = [], remote = Nothing, get = [] }) st
         done (Tx.gist.sentWeights (A.length files))
 
+    -- Gist の重みの一覧を読んで出す
     list = start do
       find failed case _ of
         Nothing -> do
           Ref.modify_ (_ { remote = Just [], get = [] }) st
           done Tx.gist.noGist
-        Just g -> weights g \found -> do
+        Just g -> readWeights g failed \found -> do
           Ref.modify_ (_ { remote = Just found, get = [] }) st
           done (Tx.gist.listed (A.length found))
 
+    -- 一覧で選んである重み
     chosenRemote s = A.filter (\r -> A.elem r.file s.get) (fromMaybe [] s.remote)
 
+    -- 選んである Gist の重みを、この端末の保存枠に足す（通信はしない。今の重みは変えない）
     takeWeights = do
       s <- Ref.read st
       let picked = chosenRemote s
@@ -266,6 +296,7 @@ bindGist onAuto = do
           Nothing -> Tx.learn.noRoom
           Just { added, full } -> if full then Tx.gist.full added else Tx.gist.taken added
 
+    -- 選んである重みのファイルを Gist から消す（中身を null にして書き換えると消える）。2回押しで
     deleteWeights = do
       s <- Ref.read st
       let picked = chosenRemote s
@@ -278,7 +309,8 @@ bindGist onAuto = do
           Ref.modify_ (\x -> x { get = [], remote = map (A.filter (\r -> not (A.elem r.file s.get))) x.remote }) st
           done (Tx.gist.deleted (A.length picked))
 
-    -- 一覧の中のボタン（data-gist）
+    -- 一覧の中のボタン（data-gist の値が v）：重みは選ぶ・外す、ほかは「受け取る」「削除」。
+    -- 「削除」以外を押すと、削除の確認待ちは取り消す
     action v = do
       let
         toggle x xs = if A.elem x xs then A.delete x xs else A.snoc xs x
@@ -293,6 +325,7 @@ bindGist onAuto = do
           _ -> pure unit
       render
 
+  -- 重みの欄のボタンは、メニューと学習の画面の両方に同じものを結びつける（折りたたみの開け閉めで確認待ちは取り消す）
   for_ panes \pane -> do
     el pane.fold >>= \fold -> D.on fold "toggle" \_ -> disarm *> render
     onPick pane.fold "gist" action
@@ -302,32 +335,33 @@ bindGist onAuto = do
   Learn.onRender drawLocal
   -- 学習の画面を開いたときは、トークンの有無などもそろえる
   onClick "learnOpen" render
+  -- 手動で送る種類（設定・成績）
   bindKindChips "gistKinds" (disarm *> render)
+  -- トークン：保存する、消す（消すと自動共有も切る）
   onClick "gistKeep" do
     input <- el "gistToken"
     t <- Str.trim <$> D.getValue input
     unless (t == "") do
       D.storeSet U.tokenKey t
-      -- 別の持ち主のトークンかもしれないので、覚えていた Gist と、そろえた内容は忘れる
-      D.storeRemove U.gistIdKey
-      D.storeRemove U.syncBaseKey
+      forgetGist
       D.setValue input ""
       Ref.modify_ (_ { remote = Nothing, get = [] }) st
       say Tx.gist.keptToken
       render
   onClick "gistForget" do
     D.storeRemove U.tokenKey
-    D.storeRemove U.gistIdKey
     D.storeRemove U.autoSyncKey
-    D.storeRemove U.syncBaseKey
+    forgetGist
     Ref.modify_ (_ { remote = Nothing, get = [], ask = "" }) st
     say Tx.gist.forgot
     render
+  -- 自動共有の「する」「しない」。「する」にしたら、すぐそろえる
   for_ [ "gistAutoOn" /\ true, "gistAutoOff" /\ false ] \(id /\ on) -> onClick id do
     D.storeSet U.autoSyncKey on
     disarm
     render
     when on onAuto
+  -- 設定・成績の手動の送受信
   onClick "gistSend" (disarm *> sendData *> render)
   onClick "gistReceive" do
     s <- Ref.read st
@@ -335,8 +369,3 @@ bindGist onAuto = do
     if s.ask /= "receive" then Ref.modify_ (_ { ask = "receive" }) st *> render
     else disarm *> receiveData *> render
   render
-  where
-  weightFile t = U.gistWeightPrefix <> D.stringify t <> U.gistWeightExt
-  isWeight n = isJust (timeOf n)
-  -- ファイル名から、重みを保存した時刻を読む（重みのファイルでなければ Nothing）
-  timeOf n = Str.stripPrefix (Str.Pattern U.gistWeightPrefix) n >>= Str.stripSuffix (Str.Pattern U.gistWeightExt) >>= (D.parseJson >>> toMaybe) >>= D.asNumber

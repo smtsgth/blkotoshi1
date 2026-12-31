@@ -227,6 +227,7 @@ extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors
 statsKeys :: Array String
 statsKeys = [ "stats", "best", "win", "games" ]
 
+-- | 重み：今の重み、保存枠、学習したゲーム数
 weightKeys :: Array String
 weightKeys = [ "net", "netslots", "netgames" ]
 
@@ -234,12 +235,15 @@ weightKeys = [ "net", "netslots", "netgames" ]
 dataFormat :: String
 dataFormat = "blk-data"
 
+-- | 形式を変えて前の版が読めなくなったら上げる
 dataVersion :: Int
 dataVersion = 1
 
+-- | 保存するファイル名の頭（このあとに日時）
 dataFilePrefix :: String
 dataFilePrefix = "blk-data-"
 
+-- | 保存するファイルの拡張子
 dataExt :: String
 dataExt = ".json"
 
@@ -248,15 +252,19 @@ dataExt = ".json"
 tokenKey :: String
 tokenKey = "gisttoken"
 
+-- | 使っている Gist の id（毎回探さないように覚える）
 gistIdKey :: String
 gistIdKey = "gistid"
 
+-- | 自動共有を「する」か（真偽）
 autoSyncKey :: String
 autoSyncKey = "autosync"
 
+-- | 自動共有で前にそろえた内容（設定と成績）
 syncBaseKey :: String
 syncBaseKey = "syncbase"
 
+-- | この端末だけのもの。保存・復元・自動共有の中身に入れない
 deviceKeys :: Array String
 deviceKeys = [ tokenKey, gistIdKey, autoSyncKey, syncBaseKey ]
 
@@ -264,33 +272,39 @@ deviceKeys = [ tokenKey, gistIdKey, autoSyncKey, syncBaseKey ]
 syncLock :: String
 syncLock = "blk-sync"
 
--- | 自動共有のファイル名と形式、この端末で変わったものが無いかを見る間隔(ms)
+-- | 自動共有で使う Gist のファイル名
 syncFile :: String
 syncFile = "blk-sync.json"
 
+-- | 自動共有のファイルの中の、形式の名前
 syncFormat :: String
 syncFormat = "blk-sync"
 
+-- | 形式の版。違う版のファイルは、読まずに上書きもしない
 syncVersion :: Int
 syncVersion = 1
 
+-- | この端末で変わったものが無いかを見る間隔(ms)
 syncEvery :: Int
 syncEvery = 15000
 
--- | API の場所と、大きいファイルを読み直す場所（ここで始まる住所だけ使う）
+-- | GitHub の Gist の API の場所
 gistApi :: String
 gistApi = "https://api.github.com/gists"
 
+-- | 大きいファイルを読み直してよい場所（これで始まる住所だけ）
 gistRaw :: String
 gistRaw = "https://gist.githubusercontent.com/"
 
--- | 通信を打ち切るまで(ms)、Gist を探すときの1ページの数と、見るページの数
+-- | 通信を打ち切るまで(ms)
 gistTimeout :: Int
 gistTimeout = 30000
 
+-- | Gist を探すときの1ページの数
 gistPerPage :: Int
 gistPerPage = 100
 
+-- | Gist を探すときに見るページの数
 gistPages :: Int
 gistPages = 10
 
@@ -298,12 +312,15 @@ gistPages = 10
 gistMarker :: String
 gistMarker = "blk-readme.md"
 
+-- | 手動で送る設定・成績のファイル名
 gistDataFile :: String -> String
 gistDataFile kind = "blk-data-" <> kind <> ".json"
 
+-- | 重みのファイル名の頭（このあとに保存した時刻）
 gistWeightPrefix :: String
 gistWeightPrefix = "blk-weight-"
 
+-- | 重みのファイル名の終わり
 gistWeightExt :: String
 gistWeightExt = ".b64.txt"
 
