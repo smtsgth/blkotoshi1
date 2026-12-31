@@ -3,6 +3,7 @@
 -- | 値を変えるときはここを直す（考える中身は Blk.AI・Blk.AIControl・Blk.Net・Blk.Train にある）
 module Blk.Data.AI where
 
+import Data.Nullable (Nullable)
 import Prelude
 
 import Blk.Data.Game (defaultSize)
@@ -169,14 +170,14 @@ lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- ===== 学習の条件 =====
 
--- | 学習の対戦相手。cpu：強さのプリセットの id（"" なら重みで打つ）、w：固定の重み。どちらも空なら、学習中の重みで打つ
-type Foe = { cpu :: String, w :: Array Number }
+-- | 学習の対戦相手。cpu：CPU の設定（手で決めた式で打つ。学習しない）。null なら net 番の重みで打って、その重みを学習する（0 は P1 の重み）
+type Foe = { cpu :: Nullable AIParams, net :: Int }
 
 -- | 自己対戦の学習の条件
 -- | cols・rows：盤面の大きさ、pieces：出てくるブロック（tetro／mix／pento。any・any5 ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
 -- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数、comboRate：連続消去の倍率
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
--- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、foes：P2 から順の対戦相手（足りない分は、学習中の重みで打つ）
+-- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、foes：P2 から順の対戦相手（足りない分は、P1 の重みで打つ）
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number

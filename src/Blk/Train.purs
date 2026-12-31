@@ -1,12 +1,13 @@
 -- | ニューラルネットの学習用の自己対戦。画面には何も描かず、盤面をビットの並びで持って、
 -- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
--- | 1〜4人が順番に打ち（P1 が学習する重み。ほかの席は、同じ重みか、選んだ CPU・固定の重み）、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
+-- | 1〜4人が順番に打ち（P1 が学習する重み。ほかの席は、同じ重み・別の重み・CPU のどれか。重みで打つ席は、その重みを学習する）、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
 -- | 1人のときは、ただ積み上げる練習になる。重みは配列のままその場で書き換える
 -- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Dom.js）
 module Blk.Train
   ( module Blk.Data.AI -- 学習の条件（Config・defaultConfig）など
   , GameStat
   , playGame
+  , playWith
   , Bench
   , benchmark
   , survival
@@ -20,7 +21,7 @@ import Prelude
 import Data.Array as A
 import Data.Foldable (foldM, foldl, for_, sum)
 import Data.Int (round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Nullable (toMaybe, toNullable)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -29,7 +30,7 @@ import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.AI as AI
 import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
-import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, presets, progressEvery, sliceMs, soon, soonMargin)
+import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, sliceMs, soon, soonMargin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -147,9 +148,9 @@ cpuMove c plain p s0 = do
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
 -- | 置ける場所がないか、せり上がりで積み上がりきったら負け：最後に置いたあとの盤面の目標を deathValue にして学習する。
--- | learns が false（固定の重みの相手）なら、打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
-move :: Config -> Env -> Weights -> Boolean -> Side -> Effect { me :: Side, send :: Int }
-move c env w learns s0 = do
+-- | w はその席の重み。戻り値は自分の次の状態と、相手に送る段数
+move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
+move c env w s0 = do
   s <- fill c bagLookahead s0
   let
     -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
@@ -194,29 +195,33 @@ move c env w learns s0 = do
       pure { me, send: r.send }
   where
   -- 前の盤面の価値を target に近づける
-  learnPrev s target = when learns (for_ s.prev \pf -> void (N.learn w pf target c.lr))
+  learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
 type GameStat = { moves :: Int, lines :: Int, winner :: Int }
 
 -- | 1ゲーム遊んで学習する。winner：勝った人の番号（1〜）、0は引き分け（手数の上限）か1人用
--- | 順番に1手ずつ打つ（相手は c.foes。指定が無ければ、同じ重みで打って学ぶ）。おじゃまは生き残っている相手の1人にランダムに送る
+-- | 順番に1手ずつ打つ（全員が w で打って学ぶ）。おじゃまは生き残っている相手の1人にランダムに送る
 playGame :: Config -> Weights -> Effect GameStat
-playGame c0 w = do
+playGame c w = playWith c [ w ]
+
+-- | playGame の、席ごとに重みや CPU を分けられる形（相手は c.foes）。nets：重みの並び（0番が P1 のもの）
+playWith :: Config -> Array Weights -> Effect GameStat
+playWith c0 nets = do
   c <- resolve c0
   let
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players
     plain = mkEnv c.cols c.rows
-    -- i 番目の人が固定の相手（CPU か固定の重み）か
-    fixed i = i > 0 && maybe false (\f -> f.cpu /= "" || not (A.null f.w)) (A.index c.foes (i - 1))
+    foe i = if i > 0 then A.index c.foes (i - 1) else Nothing
+    netOf n = fromMaybe [] (A.index nets n)
+    -- i 番目の人が CPU（学習しない相手）か
+    isCpu i = isJust (foe i >>= (toMaybe <<< _.cpu))
     -- i 番目の人の1手
-    act i me
-      | not (fixed i) = move c env w true me
-      | otherwise = case A.index c.foes (i - 1) of
-          Just f | Just p <- A.find (\x -> x.id == f.cpu) presets -> cpuMove c plain p.cfg me
-          Just f -> move (c { eps = 0.0 }) env f.w false me
-          Nothing -> move c env w true me
+    act i me = case foe i of
+      Just f | Just p <- toMaybe f.cpu -> cpuMove c plain p me
+      Just f -> move c env (netOf f.net) me
+      Nothing -> move c env (netOf 0) me
     stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
@@ -247,8 +252,8 @@ playGame c0 w = do
                 if np == 1 then
                   if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
                 -- 残り1人になったら、その人の勝ち
-                -- 学習する人が残っていなければ（固定の相手どうしだけ）、そこで終わる
-                else if A.length alive <= 1 || A.all fixed (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
+                -- 学習する席が残っていなければ（CPU どうしだけ）、そこで終わる
+                else if A.length alive <= 1 || A.all isCpu (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
                   pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
   turn (A.replicate np (newSide env)) 0 0
@@ -294,16 +299,16 @@ survival c w games every lines = benchmark (c { selfGarbage = every, selfGarbage
 -- ニューラルネットの学習を、画面とは別の処理（ワーカー）で続ける。画面には何も描かない。
 -- 少しずつ（1回 sliceMs ほど）自己対戦を進めては、progressEvery ごとに進み具合と重みを画面側へ知らせる。
 
--- | 画面側からの命令。cmd：start（重み w と条件 cfg を受け取って始める）、setw（重みを w に置き換える）、
--- | stop（止めて重みを返す）、bench（渡された w と cfg で腕前だけ測る）。それぞれ、要る項目だけが入る。
+-- | 画面側からの命令。cmd：start（重みの並び nets と条件 cfg を受け取って始める）、setw（重みを nets に置き換える）、
+-- | stop（止めて重みを返す）、bench（渡された重みと cfg で腕前だけ測る）。それぞれ、要る項目だけが入る。
 -- | 並列で学習するときは、画面側が各ワーカーの重みを平均して setw で配り直す。
 -- | periodic：学習中に腕前を測るか（並列のうち1つだけ）、k：並列の数（ためしの割合を下げる速さをそろえる）
-type Cmd = { cmd :: String, w :: Weights, cfg :: Config, periodic :: Boolean, k :: Int }
+type Cmd = { cmd :: String, nets :: Array Weights, cfg :: Config, periodic :: Boolean, k :: Int }
 
 -- | 学習ワーカーの状態。avg○○・wins1：1ゲームごとの値をならした平均（emaRate）、lastPost・lastBench：前に知らせた・測った時刻、
 -- | gen：start のたびに増える番号（止めてすぐ始めたとき、前の続きを捨てるため）
 type St =
-  { running :: Boolean, w :: Weights, cfg :: Config, games :: Int, moves :: Int
+  { running :: Boolean, nets :: Array Weights, cfg :: Config, games :: Int, moves :: Int
   , avgMoves :: Number, avgLines :: Number, wins1 :: Number
   , lastPost :: Number, lastBench :: Number, gen :: Int, periodic :: Boolean, k :: Int }
 
@@ -320,32 +325,33 @@ workerMain :: Effect Unit
 workerMain = do
   -- 学習の状態（start で全部入れ直す）
   st <- Ref.new
-    { running: false, w: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
+    { running: false, nets: [], cfg: defaultConfig, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, wins1: evenRate defaultConfig.players
     , lastPost: 0.0, lastBench: 0.0, gen: 0, periodic: true, k: 1 }
   D.onCommand \(m :: Cmd) -> case m.cmd of
     -- 始める：数を 0 に戻し、世代（gen）を進める（前の学習の続きが残っていても、世代が違うので止まる）。まず、始めの重みの腕前を測る
     "start" -> do
       t <- D.perfNow
-      Ref.modify_ (\s -> s { running = true, w = m.w, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
+      Ref.modify_ (\s -> s { running = true, nets = m.nets, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
-      postBench s.cfg s.w
+      postBench s.cfg s.nets
       trainLoop st s.gen
     -- 止める：最後の重みと数を返す
     "stop" -> do
       Ref.modify_ (_ { running = false }) st
       s <- Ref.read st
-      D.postToPage { type: "stopped", w: s.w, games: s.games, moves: s.moves }
-    "setw" -> Ref.modify_ (_ { w = m.w }) st -- 平均した重みに置き換える
+      D.postToPage { type: "stopped", nets: s.nets, games: s.games, moves: s.moves }
+    "setw" -> Ref.modify_ (_ { nets = m.nets }) st -- 平均した重みに置き換える
     "bench" -> do
       -- 動いていないときに、渡された重みの腕前だけ測る
-      postBench m.cfg m.w
+      postBench m.cfg m.nets
     _ -> pure unit
 
 -- | 腕前（1人で積み上げて、平均のライン数・手数・最後まで生き残った割合）を測って知らせる
-postBench :: Config -> Weights -> Effect Unit
-postBench cfg w = do
+postBench :: Config -> Array Weights -> Effect Unit
+postBench cfg nets = do
+  let w = fromMaybe [] (A.head nets)
   b <- benchmark cfg w benchGames
-  D.postToPage { type: "bench", w, avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
+  D.postToPage { type: "bench", nets: [ w ], avgLines: b.avgLines, avgMoves: b.avgMoves, survived: b.survived, games: b.games }
 
 -- | 少し遊んで、知らせて、また続ける（止められたら終わり。世代 gen が変わったら古い続きは捨てる）
 trainLoop :: Ref.Ref St -> Int -> Effect Unit
@@ -359,19 +365,19 @@ trainLoop st gen = do
     -- progressEvery ごとに、重みと数字を画面側へ知らせる
     when (t - s.lastPost >= progressEvery) do
       Ref.modify_ (_ { lastPost = t }) st
-      D.postToPage { type: "progress", w: s.w, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
+      D.postToPage { type: "progress", nets: s.nets, games: s.games, moves: s.moves, avgMoves: s.avgMoves, avgLines: s.avgLines, win1: s.wins1 }
     t2 <- D.perfNow
     -- ときどき腕前を測る（測る間は学習が止まる）
     when (s.periodic && t2 - s.lastBench >= benchEvery) do
       Ref.modify_ (_ { lastBench = t2 }) st
-      postBench s.cfg s.w
+      postBench s.cfg s.nets
     -- いったん戻って、画面側からの頼み（止める・重みの配り直し）を受け取れるようにする
     D.later (trainLoop st gen)
   where
   -- sliceMs が過ぎるまで、1ゲームずつ学習する。eps は、わざと違う手を選ぶ割合（ゲーム数で減らす）
   go t0 = do
     s <- Ref.read st
-    r <- playGame (s.cfg { eps = epsFor s.cfg (s.games * s.k) }) s.w
+    r <- playWith (s.cfg { eps = epsFor s.cfg (s.games * s.k) }) s.nets
     -- ema：新しい値を少しずつ混ぜる平均
     let ema old x = old + (x - old) * emaRate
     Ref.modify_
