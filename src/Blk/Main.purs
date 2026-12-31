@@ -167,6 +167,7 @@ start app = do
   clearPlayers app -- 前のゲームのワーカーを止める
   Ref.write Nothing app.replay
   s <- Ref.read app.set
+  -- 盤面の大きさは、ここで今の設定にする（ゲーム中に変えても、次のゲームから）
   let rule = ruleNow s
   setSize app rule.cols rule.rows
   sz <- Ref.read app.size
@@ -249,6 +250,7 @@ loop app gen now = do
   cur <- Ref.read app.loopGen
   -- 一時停止したか、run が動かし直していたら、この続きはここで終わる
   when (live && gen == cur) do
+    -- dt：前の回からの時間(ms)。止まっていたあとに一気に進まないよう、maxFrameMs まで
     t0f <- D.perfNow
     last <- Ref.read app.last
     let dt = min maxFrameMs (now - last)
@@ -264,6 +266,7 @@ loop app gen now = do
         Ref.modify_ (_ + dt) app.playTime
         stepPlayers app dt ps
         when (A.length ps > 1) (rush app dt)
+    -- 詰まった盤面に順位を付けてから、描く
     rankOut app ps
     p0 <- D.perfNow
     -- 小さい盤面は、設定の速さが画面の描き換えより遅いぶん、描くのを飛ばす（30fps なら2フレームに1回。見た目はほとんど変わらず、描く量が減る）
@@ -273,6 +276,7 @@ loop app gen now = do
     p1 <- D.perfNow
     -- 計測表示の数字
     Perf.frame (now - last) (p1 - t0f) (p1 - p0)
+    -- 終わっていなければ、次の回を予約する
     again <- if isJust pb then replayNext app dt ps else nextFrame app ps
     when again (D.raf (loop app gen))
 
@@ -356,6 +360,7 @@ nextFrame app ps = do
 rush :: App -> Number -> Effect Unit
 rush app dt = do
   set <- Ref.read app.set
+  -- rushStart：終盤の攻めを始める時間、rushEvery：送る間隔（どちらも ms。0 なら無し）
   let rushStart = set.rushStart
       rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed
@@ -372,6 +377,7 @@ rush app dt = do
     r <- Ref.read app.rushT
     -- 間隔が来た：段数を決めて、生き残っている全員に送る
     when (r >= rushEvery) do
+      -- 段数は、始まってから rushRampMs ごとに1段ずつ増える
       Ref.write rushRestart app.rushT
       from <- Ref.read app.rushFrom
       let rows = 1 + floor ((elapsed - from) / rushRampMs)
@@ -417,6 +423,7 @@ finishVs app ps me = do
   ranks <- for ps \p -> Ref.read p.rank
   -- 最後の2人が同時に詰まったときは引き分け（1位が2人以上）
   let tie = A.length (A.filter (_ == Just 1) ranks) > 1
+  -- 題名は、人が遊んだか、CPU だけかで決め方が違う
   title <- if me.human then byHuman tie else byCpu tie (A.findIndex (_ == Just 1) ranks)
   showOverlay app "result" title ""
   showRanking app
@@ -534,6 +541,7 @@ saveReplay app ps = do
   m <- Ref.read app.match
   pt <- Ref.read app.playTime
   now <- D.dateNow
+  -- ルールの設定は全員同じなので、1人目のものを残す
   cfg <- for (A.head ps) \me -> _.cfg <$> Ref.read me.game
   -- 盤面ごとに、乱数の種・操作の記録・終わった所。CPU は強さの名前も残す（再生のときに出す）
   boards <- for ps \p -> do
@@ -603,6 +611,7 @@ showRanking app = do
     -- k：並べる順（順位。まだ決まっていない人は 0 で先頭）、html：その人の1行
     pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe Tx.result.alive Tx.common.rank r <> "</b><span>" <> nm <> (if p.human then "" else Tx.result.strength lb) <> "</span><span class=\"num\">" <> Tx.common.lineCount (show g.lines) <> "</span></li>" }
   e <- el "ranking"
+  -- 順位の順に並べる
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))
   D.setHidden e false
 
@@ -615,6 +624,7 @@ pause app = do
     Ref.read app.replay >>= case _ of
       -- リプレイ：いまの場面を描き直して、操作の欄（再生・停止の印）を直す
       Just _ -> draw app *> updateReplayBar app
+      -- 対戦：中断の記録を残してから（そのまま閉じても残るように）、一時停止の画面を出す
       Nothing -> do
         recordStopped app
         sfx app "pause"
@@ -628,6 +638,7 @@ resume app = do
   paused <- Ref.read app.paused
   when (running && paused) do
     Ref.read app.replay >>= case _ of
+      -- 最後まで見たリプレイは、始めから再生し直す
       Just x | x.ended -> startReplay app x.tape x.speed
       x -> do
         Ref.write false app.paused
@@ -1040,6 +1051,7 @@ bindControls c = bindButtons c *> bindSurface c *> bindKeyboard c
 -- | ボタン：押しっぱなしで連続入力
 bindButtons :: Controls -> Effect Unit
 bindButtons c = do
+  -- ボタンごとに、data-act の操作をする。repeats にある操作は、押している間くり返す
   for_ c.buttons \b -> do
     a <- fromMaybe "" <<< toMaybe <$> D.getData b "act"
     again <- newRepeater holdRepeat
@@ -1178,6 +1190,7 @@ bindKeyboard c = do
 showFirst :: App -> Effect Unit
 showFirst app = do
   s <- Ref.read app.set
+  -- 見た目の設定を先に反映してから、最初の画面を出して盤面を並べる
   Look.setPentoColors s.pentoColor
   applySkin5 app
   setSize app s.cols s.rows
@@ -1189,4 +1202,5 @@ showFirst app = do
   showOverlay app "menu" Tx.appName ""
   layout app
   watchLayout app
+  -- 音の準備は、画面が出てから（起動を遅くしないため）
   void (D.setTimeout_ warmMs (Snd.warm app.sound))

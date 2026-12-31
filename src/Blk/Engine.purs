@@ -291,6 +291,7 @@ manySets need xs = go []
 refill :: Game -> Game
 refill g =
   let
+    -- ブロックは、ひと組を並べ替えた順に出す（同じ種類が長く来ないことがない）
     set = case g.cfg.pieces of
       "pento" -> shuffle pento g.seed
       "mix" ->
@@ -339,6 +340,7 @@ spawn fromHold g0 =
     -- 新しいブロックには新しい番号（pieceId）を付け、落下と固定の時計を 0 から始める
     g3 = g2 { piece = piece, pieceId = g2.pieceId + 1, gravityT = 0.0, lockT = 0.0, resets = 0 }
   in
+    -- 出た所で重なれば、詰まり（負け）
     if collides (size g3) g3.board cells x y then g3 { over = true } else g3
 
 -- | 新しいゲーム。seed は乱数の種（0 以外）

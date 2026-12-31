@@ -194,6 +194,7 @@ const half = h => {
 export const readTensor = bytes => base => dtype => start => end => {
   const sz = dtypeSize(dtype);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // p：読む位置。1つ sz バイトずつ進む
   const out = [];
   for (let p = base + start; p + sz <= base + end; p += sz) {
     out.push(dtype === 'F64' ? dv.getFloat64(p, true)

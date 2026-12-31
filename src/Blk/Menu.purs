@@ -73,6 +73,7 @@ yesNo key on = segBtn key "1" on Tx.common.yes <> segBtn key "0" (not on) Tx.com
 -- | 音とおじゃまの欄は、起動のときと値が変わったときに、別に直す（renderSound・renderGarbage）
 renderMenu :: App -> Effect Unit
 renderMenu app = do
+  -- 欄ごとに作り直す
   renderRules app
   renderPlayers app
   renderLooks app
@@ -133,6 +134,7 @@ renderRules app = do
 renderPlayers :: App -> Effect Unit
 renderPlayers app = do
   s <- Ref.read app.set
+  -- プレイヤー1人につき1行を作る
   rows <- for (upTo 0 (s.count - 1)) \i -> do
     lb <- aiLabel app i
     let
@@ -186,6 +188,7 @@ renderHero :: App -> Effect Unit
 renderHero app = do
   view <- el "menuView"
   hero <- D.hasClass view "hero"
+  -- 飾りは最初の画面だけ（一時停止や結果の画面には出さない）
   when hero do
     th <- Ref.read app.theme
     sk <- skinNow app
@@ -309,6 +312,7 @@ bindMenu app = do
   D.on menuView "click" \e -> do
     mb <- closestN (D.target e) "button"
     for_ mb \b ->
+      -- data-○○ の名前と、することの表（choices）を上から順に当てはめる
       let
         -- choices の i 番目から順に見る。当てはまる data-○○ が無いボタン（スタートなど）は、何もしない
         from i = for_ (A.index choices i) \c -> dataOf b c.key >>= case _ of
@@ -449,6 +453,7 @@ renderAI app = do
   renderPresets app
   let
     -- 項目を順に HTML にしてつなぐ。前と見出し（group）が違えば、その前に小見出しを入れる
+    -- acc.group：直前の項目の見出し、acc.html：ここまでの HTML
     step acc p =
       let
         head = if p.group /= "" && p.group /= acc.group then "<h3>" <> p.group <> "</h3>" else ""
@@ -788,6 +793,7 @@ changeSize app cols rows = do
   -- スライダーの横の数字
   putText "colsOut" (show cols)
   putText "rowsOut" (show rows)
+  -- ゲーム中でなければ、見えている盤面もすぐ作り直す
   game <- inGame app
   unless game do
     setSize app cols rows

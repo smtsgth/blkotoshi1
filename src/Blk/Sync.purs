@@ -44,6 +44,7 @@ baseOf s = { settings: s.settings, stats: Just s.stats }
 merge :: Maybe Base -> Snap -> Snap -> Snap
 merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.merge (base >>= _.stats) l.stats r.stats }
   where
+  -- names：どちらかにある設定の名前
   names = A.sort (A.nub (O.keys l.settings <> O.keys r.settings))
   -- 設定は項目ごと：この端末で変えていればこの端末のもの、そうでなければ相手のもの。初めてのときは相手のもの
   one k =

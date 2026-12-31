@@ -88,6 +88,7 @@ setShown :: Boolean -> Effect Unit
 setShown on = do
   Ref.write on shownRef
   cur <- Ref.read hud
+  -- 表示の枠は、初めて出すときに作る。数え直しもそのときから
   case cur, on of
     Just e, _ -> D.setHidden e (not on) *> unless on (D.setText e "") -- 次に出すときに、古い数字を見せない
     Nothing, true -> do

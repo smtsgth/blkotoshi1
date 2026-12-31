@@ -52,6 +52,7 @@ cellImage skin s color = do
   d <- D.pixelRatio
   let key = skin.id <> "|" <> color <> "|" <> show s <> "|" <> show d
   cache <- Ref.read sprites
+  -- 1マスの絵は、見た目・色・大きさ・画素の倍率ごとに1回だけ描いて使い回す
   case O.lookup key cache of
     Just img -> pure img
     Nothing -> do
@@ -199,6 +200,7 @@ drawPiece ctx theme skin cell ghost g = do
   let
     -- 4〜5マスを、いちばん上の行が y になるように置く（盤面より上のマスは描かない）
     put y = for_ p.cells \c -> when (y + c.y >= 0) $ D.drawImage ctx img (toNumber (p.x + c.x) * cell) (toNumber (y + c.y) * cell) cell cell
+  -- 落ちる先（ゴースト）を薄く描いてから、本体を描く
   when ghost do
     D.alpha ctx ghostAlpha
     put (ghostY g)
@@ -401,6 +403,7 @@ labelFits = unsafePerformEffect (Ref.new O.empty)
 -- | 決めるのに何回も測るので、作り置きして使い回す（labelFits）
 labelFit :: D.Ctx -> Number -> Number -> Effect { fs :: Number, m :: Number }
 labelFit ctx u w = do
+  -- 文字の幅を測るのは重いので、1マスの大きさ u ごとに覚える
   cache <- Ref.read labelFits
   case O.lookup (show u) cache of
     Just x -> pure x

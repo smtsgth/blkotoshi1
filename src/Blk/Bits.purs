@@ -158,6 +158,8 @@ topRow env b = topFrom env.rows b 0
 -- | 動かせるなら、そこでの段（落とし始める y）を返す。順番はエンジンの rotate・move と、AIControl の操作と同じ
 reach :: Env -> Array Int -> Array Form -> Pt -> Int -> Int -> Maybe Int
 reach env b turns p r x =
+  -- まず出てきた位置に置けるかを見て、回してから横へ動かす（実際の操作と同じ順）。
+  -- 戻り値は動かし終えた高さ（届かなければ Nothing）
   if fits 0 p.x p.y then turn 0 p.x p.y r else Nothing
   where
   n = A.length turns

@@ -246,6 +246,7 @@ applyBackground id el scale = do
     sc = R.replace' (R.unsafeRegex "([\\d.]+)px" R.global) \_ groups -> case groups of
       [ g ] -> show' (fromMaybe 0.0 (N.fromString (fromMaybe "0" g)) * scale) <> "px"
       _ -> ""
+  -- 模様の大きさと位置は、scale 倍にする（メニューの見本は小さくする）
   D.setStyle el "backgroundImage" b.image
   D.setStyle el "backgroundSize" (sc b.size)
   D.setStyle el "backgroundPosition" (sc b.position)

@@ -252,6 +252,7 @@ noise kit b o = do
     k = softIn kit b
     ac = kit.g.ac
     sh = shortIn b
+  -- 雑音の元 → 周波数を選ぶフィルタ → 音量（だんだん消す）→ 出口、とつなぐ
   src <- source ac kit.g.noiseBuf
   f <- filter ac o.typ (o.freq * (1.0 - softness.noiseDull * k)) noiseQ -- 雑音を弱く、こもった音に
   g <- gain ac

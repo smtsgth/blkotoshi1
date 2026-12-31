@@ -249,6 +249,7 @@ say fx text acc size pop = Ref.read fx.opts >>= \o -> when o.text do
           -- いちばん古い文字の場所と、出ている文字の数
           texts = A.findIndex isText lifted
           count = A.length (A.filter isText lifted)
+          -- textStack.max 個を超えるときは、いちばん古い文字を消す
           trimmed = if count >= textStack.max then fromMaybe lifted (texts >>= \i -> A.deleteAt i lifted) else lifted
         in
           -- 新しい文字は、いちばん後ろ（手前）に足す
@@ -313,6 +314,7 @@ type Board = { c :: D.Ctx, cell :: Number, theme :: Theme, cols :: Number, rows 
 draw :: Fx -> D.Ctx -> Number -> Theme -> Int -> Int -> Effect Unit
 draw fx c cell theme colsI rowsI = do
   s <- Ref.read fx.st
+  -- 古いものから順に描く（後のものが手前になる）
   for_ s.items \it -> drawItem it (it.t / it.life)
   where
   -- 描く関数に渡す、盤面のようす
@@ -469,6 +471,7 @@ textSprite text px color = do
     Just s -> pure s
     Nothing -> do
       -- 文字の幅を測るためのキャンバス（1つを使い回す）
+      -- 絵の大きさを決めるため、先に文字の幅を測る
       m <- Ref.read measurer >>= case _ of
         Just ctx -> pure ctx
         Nothing -> do
@@ -551,6 +554,7 @@ newParts layer style size = do
     sized r e = D.setStyle e "width" (px (2.0 * r)) *> D.setStyle e "height" (px (2.0 * r)) *> pure e
   -- 先に作ったものが下になるので、尾 → 玉 の順に作る
   trail <- if style == "comet" then for (A.range 1 trailLook.len) \_ -> mk "dot" >>= sized size else pure []
+  -- style：beam は光の線2本（外と内）、ほかは玉と輪。comet は尾も付ける
   head <- if style == "beam" then pure [] else A.singleton <$> (mk "orb" >>= sized (size * headScale))
   ring <- if style == "beam" then pure [] else A.singleton <$> mk "ring"
   beam <- if style == "beam" then for [ "beam out", "beam in" ] mk else pure []
@@ -624,6 +628,7 @@ showBeam s = do
     fade = if s.t > s.life then 0.0 else 1.0 - max 0.0 ((s.t - beamMs.reach) / (s.life - beamMs.reach))
     x = s.a.x + (s.b.x - s.a.x) * grow
     y = s.a.y + (s.b.y - s.a.y) * grow
+  -- 0番は外側の太い光、1番は内側の細い芯
   forWithIndex_ s.parts.beam \i e ->
     if i == 0 then beamLine e s.a x y (size * beamLines.outer.width) (beamLines.outer.alpha * fade)
     else beamLine e s.a x y (size * beamLines.inner.width) (beamLines.inner.alpha * fade)
@@ -636,6 +641,7 @@ showBurst s = do
     q = (s.t - s.life) / burstMs
     bw = burstRing.width * (1.0 - q) + burstRing.minWidth
     r = shotSize s.n * (1.0 + q * burstRing.grow) + bw / 2.0
+  -- 玉と尾は消して、輪だけを見せる
   traverse_ hidePart (s.parts.head <> s.parts.trail)
   for_ s.parts.ring \e -> do
     D.setStyle e "width" (px (2.0 * r))

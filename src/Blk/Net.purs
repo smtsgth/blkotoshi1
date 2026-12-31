@@ -184,6 +184,7 @@ fresh :: Effect Weights
 fresh = do
   let
     w = newN nW
+    -- o から n 個を乱数にする。fanIn（そのユニットの入力の数）が多いほど小さい値にする（He の初期値）
     fill o n fanIn = A.foldl (\acc i -> acc *> one o fanIn i) (pure unit) (A.range 0 (n - 1))
     one o fanIn i = do
       u <- random
@@ -191,6 +192,7 @@ fresh = do
       -- 一様乱数2つから、ほぼ正規分布の数を作る
       let g = (u + v - 1.0) * sqrt 6.0 * sqrt (2.0 / toNumber fanIn)
       runEffectFn3 setN w (o + i) g
+  -- 偏りは 0 のまま、重みだけを乱数にする
   fill 0 (nH1 * nIn) nIn
   fill oW2 (nH2 * nH1) nH1
   fill oW3 nH2 nH2

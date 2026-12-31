@@ -197,6 +197,7 @@ choose :: Env -> AICfg -> String -> String -> Best -> Effect (Maybe Plan)
 choose env c nextK hold r = do
   -- 置き方ごとの点数を順に見て、ぶれを足した点数がいちばん高いものを残す
   picked <- foldM
+    -- i：置き方の番号、s：読んだ先の点数。noise の幅の乱数を足す（弱い CPU ほど大きく、選び間違える）
     (\best (Tuple i s) -> do
         u <- random
         let s' = s + (u - 0.5) * c.noise

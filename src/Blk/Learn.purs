@@ -151,6 +151,7 @@ takeSlots new = do
   s <- Ref.read st
   now <- D.dateNow
   let
+    -- 重みが同じかは、Gist に送る形（float32）にして比べる（送ると桁が丸まるため）
     sent w = toBase64 (toSafetensors "" w)
     step acc sl
       | A.any (\x -> sent x.w == sent sl.w) acc.s.slots = acc
@@ -159,6 +160,7 @@ takeSlots new = do
           -- 同じ時刻の別の重みがあれば、時刻をずらす（枠は時刻で見分ける）
           let t = if A.any (\x -> x.t == sl.t) acc.s.slots then now + toNumber acc.added else sl.t
           in acc { s = addSlot (sl { t = t }) acc.s, added = acc.added + 1 }
+    -- new は新しい順なので、古いほうから足す
     out = A.foldl step { s, added: 0, full: false } (A.reverse new)
   ok <- saveSlots out.s.slots
   if ok then do
@@ -534,6 +536,7 @@ poolOf = do
   s <- Ref.read st
   found <- D.cores
   let
+    -- 処理の数が分からないブラウザでは fallbackCores。画面を動かすぶんを1つ残す
     c = if found > 0 then found else fallbackCores
     n = if s.par > 0 then s.par else max 1 (min maxWorkers (c - 1))
   if A.length s.workers == n then pure s.workers
@@ -596,6 +599,7 @@ gather i m = do
     n = A.length s0.workers
     padded = if A.length s0.reports == n then s0.reports else A.replicate n Nothing
     reports = fromMaybe padded (A.updateAt i (Just m) padded)
+  -- 全部のワーカーから届くまでは、ためておくだけ
   if A.all isJust reports then do
     let ms = A.catMaybes reports
         avg = averageW ms
@@ -729,6 +733,7 @@ saveCurrent s = do
   now <- D.dateNow
   cur <- N.current
   let
+    -- 腕前は、測った重みが今の重みと同じときだけ、名前に入れる
     lines = case s.bench of
       Just b | b.w == cur -> Tx.learn.autoLines (S.num1 b.avgLines)
       _ -> ""

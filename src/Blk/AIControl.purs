@@ -186,9 +186,11 @@ request net g c =
 -- | 判断の結果を受け取る。考えている間にブロックが変わっていたら捨てる
 receive :: Ctl -> Int -> AI.Result -> Effect Unit
 receive ctl id res = do
+  -- 返事までの時間を計測に記録して、返事待ちを解く
   D.perfNow >>= \now -> Ref.read ctl.st >>= \s -> Perf.aiAnswer (now - s.askedAt)
   Ref.modify_ (\s -> if s.asked == id then s { asked = -1 } else s) ctl.st
   g <- ctl.h.game
+  -- 待っている間にブロックが変わっていたら、この返事は使わない
   unless (g.over || id /= g.pieceId) do
     if res.hold && g.canHold then void ctl.h.hold -- HOLDして、次のブロックで考え直す
     else do
@@ -198,6 +200,7 @@ receive ctl id res = do
       askedAt <- _.askedAt <$> Ref.read ctl.st
       let
         plan = (\p -> { r: p.r, x: p.x }) <$> toMaybe res.plan
+        -- t：操作に使える時間のたまり。pace：間に合わないときに操作を速くする倍率
         t = c.step - c.think + (now - askedAt) -- 考えるのにかかった時間は「考える時間」に含める
         pace = maybe 1.0 (paceFor c.step t g) plan
       Ref.modify_ (_ { forId = id, plan = plan, steps = 0, t = t, pace = pace }) ctl.st
@@ -231,45 +234,49 @@ died ctl = do
     Ref.modify_ (_ + 1) N.updates
   Ref.modify_ (_ { prev = Nothing }) ctl.st
 
+-- | 今のブロックの置き方を用意する。戻り値は、操作を進めてよいか（ワーカーの返事待ちや、順番待ちの間は false）。
+-- | canThink：このフレームに画面側で考えてよいか。dt はこのフレームの時間で、ここで考え終えたときは数えない
+prepare :: Ctl -> Game -> AIParams -> Number -> Boolean -> Effect Boolean
+prepare ctl g c dt canThink = do
+  s <- Ref.read ctl.st
+  if s.forId /= g.pieceId then
+    if s.asked == g.pieceId then pure false -- ワーカーの返事待ち
+    else do
+      let id = g.pieceId
+      now <- D.perfNow
+      Ref.modify_ (_ { askedAt = now }) ctl.st
+      net <- if c.useNet then Just <$> N.current else pure Nothing
+      w <- Ref.read ctl.worker
+      case w of
+        -- ワーカーに聞く。返事は receive が受け取り、次からのフレームで操作を始める
+        Just wk -> do
+          Ref.modify_ (_ { asked = id }) ctl.st
+          D.postAsk wk id (request net g c)
+          pure false
+        Nothing
+          -- ほかの AI が考えたフレーム。待ち始めた時刻を覚えて、次は優先してもらう
+          | not canThink -> do
+              when (s.waitSince == 0.0) (Ref.modify_ (_ { waitSince = now }) ctl.st)
+              pure false
+          -- 画面側で、その場で考える
+          | otherwise -> do
+              Ref.modify_ (_ { waitSince = 0.0 }) ctl.st
+              AI.decide (request net g c) >>= receive ctl id
+              g' <- ctl.h.game
+              s' <- Ref.read ctl.st
+              -- HOLD をしたときなど、もう次のブロックに変わっていれば、また考え直す
+              if s'.forId /= g'.pieceId then pure false
+              -- dt は手が決まる前の時間なので数えない（すぐ下で足すぶんを、先に引いておく）
+              else Ref.modify_ (\x -> x { t = x.t - dt * x.pace }) ctl.st *> pure true
+  else pure true
+
 -- | 時間を進める。canThink=false（画面側で考える場合の順番待ち）のときは、次のフレームに回す
 update :: Ctl -> Number -> Boolean -> Effect Unit
 update ctl dt canThink = do
   g <- ctl.h.game
   c <- ctl.cfg
-  s <- Ref.read ctl.st
   unless g.over do
-    -- go：今のブロックの置き方が決まっていて、操作を進めてよいか
-    go <-
-      if s.forId /= g.pieceId then
-        if s.asked == g.pieceId then pure false -- ワーカーの返事待ち
-        else do
-          let id = g.pieceId
-          now <- D.perfNow
-          Ref.modify_ (_ { askedAt = now }) ctl.st
-          net <- if c.useNet then Just <$> N.current else pure Nothing
-          w <- Ref.read ctl.worker
-          case w of
-            -- ワーカーに聞く。返事は receive が受け取り、次からのフレームで操作を始める
-            Just wk -> do
-              Ref.modify_ (_ { asked = id }) ctl.st
-              D.postAsk wk id (request net g c)
-              pure false
-            Nothing
-              -- ほかの AI が考えたフレーム。待ち始めた時刻を覚えて、次は優先してもらう
-              | not canThink -> do
-                  when (s.waitSince == 0.0) (Ref.modify_ (_ { waitSince = now }) ctl.st)
-                  pure false
-              -- 画面側で、その場で考える
-              | otherwise -> do
-                  Ref.modify_ (_ { waitSince = 0.0 }) ctl.st
-                  AI.decide (request net g c) >>= receive ctl id
-                  g' <- ctl.h.game
-                  s' <- Ref.read ctl.st
-                  -- HOLD をしたときなど、もう次のブロックに変わっていれば、また考え直す
-                  if s'.forId /= g'.pieceId then pure false
-                  -- dt は手が決まる前の時間なので数えない（すぐ下で足すぶんを、先に引いておく）
-                  else Ref.modify_ (\x -> x { t = x.t - dt * x.pace }) ctl.st *> pure true
-      else pure true
+    go <- prepare ctl g c dt canThink
     when go do
       Ref.modify_ (\x -> x { t = x.t + dt * x.pace }) ctl.st
       if c.step <= 0.0 then do
@@ -363,6 +370,7 @@ step ctl = do
   case s.plan of
     -- 次の操作は、今の向き・列と置き方の差から決まる（nextOp）
     Just plan | s.steps <= maxSteps -> case nextOp g plan of
+      -- 回せない・動けないとき（壁やブロックに当たる）は、今の向き・列であきらめて、次の操作へ進む
       Turn -> do
         ok <- ctl.h.rotate
         unless ok (setPlan plan { r = p.rot })

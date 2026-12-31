@@ -341,6 +341,7 @@ tagSize wide pane = do
 -- | 決めた並べ方どおりに、盤面の部品を格子（arena の grid）に置く
 placePanes :: D.Element -> Plan -> Array (Maybe D.Element) -> Effect Unit
 placePanes arena plan panes = for_ (join (A.head panes)) \mainEl -> do
+  -- mainEl：1人目の枠、others：ほかの人の枠
   let others = A.mapMaybe identity (A.drop 1 panes)
   case plan.kind of
     -- 自分の盤面を左に大きく、ほかの人を右に縦に並べる
@@ -793,6 +794,7 @@ callout i cleared combo = do
   let
     html = "<div class=\"lbl\">" <> Tx.board.cleared <> "</div><div class=\"box" <> (if cleared >= E.tetrisLines then " hot" else "") <> "\"><b>" <> Tx.board.clearedCount cleared <> "</b></div>"
       <> (if combo >= E.comboFrom then "<div class=\"lbl\">" <> Tx.board.combo <> "</div><div class=\"box hot\"><b>" <> show combo <> "</b></div>" else "")
+  -- ふつうの盤面と拡大表示の、両方の枠を書き換える
   els <- A.mapMaybe toMaybe <$> traverse D.byIdN [ "co" <> show i, "zco" <> show i ]
   for_ els \e -> do
     hidden <- D.getHidden e
@@ -815,6 +817,7 @@ placeCallout app me cell u hasSide = for_ me \e -> do
   for_ row \r -> when hasSide do
     sz <- Ref.read app.size
     D.setVar e "--u" (px u)
+    -- 位置は、盤面の行（.brow）の位置から計算する。幅は calloutMin より狭くしない
     ol <- D.offsetLeft r
     ot <- D.offsetTop r
     ph <- D.clientHeight par

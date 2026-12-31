@@ -61,6 +61,7 @@ shuffle xs = do
 newBag :: Config -> Effect (Array String)
 newBag c = case c.pieces of
   "pento" -> shuffle pento
+  -- 混ぜ：5マスを n5 個、残りを4マスから取って並べ替える（Engine の refill と同じ割合）
   "mix" -> do
     let
       n5 = round (toNumber mixBagSize * c.pentoRatio)
@@ -207,6 +208,7 @@ playGame c0 w = do
 resolve :: Config -> Effect Config
 resolve c
   | c.pieces == "any" = do
+      -- any：対戦ごとに、ブロックの種類と5マスの割合を変える
       kind <- randomOf [ "tetro", "mix", "pento" ]
       r <- randomInt anyRatio.lo anyRatio.hi
       pure c { pieces = fromMaybe "tetro" kind, pentoRatio = toNumber r / 10.0 }

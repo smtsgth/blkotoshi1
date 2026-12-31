@@ -90,6 +90,7 @@ code = case _ of
 -- | code の逆（知らない文字なら Nothing）
 opOf :: String -> Maybe Op
 opOf = case _ of
+  -- l・r：左右、u・z：右回り・左回り、d：1段下げる、h：一気に落とす
   "l" -> Just (Move (-1))
   "r" -> Just (Move 1)
   "u" -> Just Rotate

@@ -286,6 +286,7 @@ advance panes dt st = do
     -- 台本の次へ進む。more：次の前に差し込むもの、sim：進んだあとの盤面
     next more sim = Ref.write (s { cues = more <> A.drop 1 s.cues, t = 0.0, sim = sim }) st
   case A.head s.cues of
+    -- 台本を使い切った：次の項目へ。最後の項目なら止まる
     Nothing ->
       if s.item + 1 < A.length items then Ref.write (s { item = s.item + 1, cues = cuesOf (s.item + 1), t = 0.0 }) st
       else Ref.write (s { playing = false, ended = true }) st
@@ -303,9 +304,11 @@ advance panes dt st = do
     Just (Shot side n) -> when (s.t >= pace.shot) do
       F.hit (fxOf (other side)) n
       next [] (onSide (other side) (receive n) s.sim)
+    -- 見せる・待つ：決まった時間がたったら次へ
     Just (Look _ ms) -> when (s.t >= ms) (next [] s.sim)
     Just (Wait ms) -> when (s.t >= ms) (next [] s.sim)
     -- 時間のかからないもの
+    -- Ready：次のブロックを出せる状態にする。Rush：両方の盤面におじゃまを送る
     Just (Ready side) -> next [] (onSide side ready s.sim)
     Just (Rush n) -> next [] (rushAll n s.sim)
 
