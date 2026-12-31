@@ -26,6 +26,7 @@ module Blk.Stats
   , recordVs
   , recordCpu
   , recordStopped
+  , merge
   , dropAt
   , soloResult
   , replays
@@ -44,12 +45,13 @@ import Blk.Engine (maxPlayers, pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap)
 import Data.Int (floor, round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
 import Data.Number ((%))
 import Data.Number.Format (fixed, toStringWith)
 import Data.String as S
 import Data.String.CodeUnits as CU
+import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 
 -- | id の一人用モード（知らない id ならエンドレス）
@@ -337,6 +339,82 @@ recordVs now { n, rank, tie, game, ms, rule, replay } d =
 -- | 成績から使っているリプレイの名前（これ以外は消してよい）
 replays :: Data -> Array String
 replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (toMaybe <<< _.replay) (d.recent <> d.cpu)
+
+-- ===== 端末の間でまとめる =====
+
+-- | 2台の成績をまとめる。base：前に2台をそろえたときの成績（初めてなら Nothing）、l：この端末、r：相手。
+-- | 回数は「相手 ＋ この端末で base から増えた分」（「すべて消す」は減った分として伝わる）。ベストと最多の値は、片方だけが
+-- | 変えていればそちら、両方が変えていれば良いほう。一覧は合わせて、片方で消えた行は消す。
+-- | 初めてのときは足し合わせる。ただし同じ行があれば、引き継ぎなどで写したものとみなして、回数は多いほうにする
+merge :: Maybe Data -> Data -> Data -> Data
+merge base l r =
+  { solo: O.fromFoldable (A.mapMaybe solo (keysOf l.solo r.solo))
+  , vs: O.fromFoldable (A.mapMaybe vsOf (keysOf l.vs r.vs))
+  , total:
+      { games: count b.total.games l.total.games r.total.games
+      , time: countN b.total.time l.total.time r.total.time
+      , lines: count b.total.lines l.total.lines r.total.lines
+      , placed: count b.total.placed l.total.placed r.total.placed
+      , quads: count b.total.quads l.total.quads r.total.quads
+      , pentas: count b.total.pentas l.total.pentas r.total.pentas
+      , maxCombo: pick (>) b.total.maxCombo l.total.maxCombo r.total.maxCombo
+      }
+  , recent: list b.recent l.recent r.recent
+  , legacy: { win: count b.legacy.win l.legacy.win r.legacy.win, games: count b.legacy.games l.legacy.games r.legacy.games }
+  , cpu: list b.cpu l.cpu r.cpu
+  }
+  where
+  b = fromMaybe empty base
+  -- 写しとみなすか（初めてのときに、同じ時刻の行がある）
+  copied = isNothing base && A.any (\t -> A.elem t (times r)) (times l)
+  times d = map _.t (d.recent <> d.cpu)
+  countN b0 x y = if copied then max x y else max 0.0 (y + x - b0)
+  count b0 x y = round (countN (toNumber b0) (toNumber x) (toNumber y))
+  pick :: forall v. Eq v => (v -> v -> Boolean) -> v -> v -> v -> v
+  pick better b0 x y
+    | x == b0 = y
+    | y == b0 = x
+    | otherwise = if better x y then x else y
+  keysOf :: forall v. O.Object v -> O.Object v -> Array String
+  keysOf x y = A.sort (A.nub (O.keys x <> O.keys y))
+  solo k =
+    let
+      get d = fromMaybe solo0 (O.lookup k d.solo)
+      x = get l
+      y = get r
+      z = get b
+      -- ベスト・その日時・リプレイは、組で選ぶ
+      top s = { best: toMaybe s.best, at: toMaybe s.at, replay: toMaybe s.replay }
+      -- ライン消しはタイムなので、短いほうが良い
+      beats p q = case p.best, q.best of
+        Just v, Just w -> if S.take 6 k == "sprint" then v < w else v > w
+        v, _ -> isJust v
+      won = pick beats (top z) (top x) (top y)
+      out =
+        { best: toNullable won.best, at: toNullable won.at, replay: toNullable won.replay
+        , plays: count z.plays x.plays y.plays
+        , done: count z.done x.done y.done
+        , lines: toNullable (pick (>) (toMaybe z.lines) (toMaybe x.lines) (toMaybe y.lines))
+        }
+    in
+      if out.plays == 0 && isNothing won.best then Nothing else Just (Tuple k out)
+  vsOf k =
+    let
+      get d = fromMaybe vs0 (O.lookup k d.vs)
+      x = get l
+      y = get r
+      z = get b
+      games = count z.games x.games y.games
+      ranks = A.mapWithIndex (\i n -> count (fromMaybe 0 (A.index z.ranks i)) (fromMaybe 0 (A.index x.ranks i)) n) y.ranks
+    in
+      if games == 0 then Nothing else Just (Tuple k { games, win: count z.win x.win y.win, ranks })
+  list old x y =
+    let
+      has t = A.any (\row -> row.t == t)
+      -- base にあった行は、両方に残っているときだけ残す
+      kept = A.filter (\row -> not (has row.t old) || (has row.t x && has row.t y)) (A.nubByEq (\p q -> p.t == q.t) (x <> y))
+    in
+      A.take recentMax (A.sortWith (negate <<< _.t) kept)
 
 -- ===== 表示 =====
 

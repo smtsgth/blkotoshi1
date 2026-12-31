@@ -1,12 +1,12 @@
 -- | データの引き継ぎ（メニューの「データの引き継ぎ」）：設定・成績・重みをファイルか文字にして、別の端末で読み込む。
 -- | サーバーは使わないので、自動では同期しない（Gist を置き場にするのは Blk.Gist で、ここの詰め方と入れ替え方を使う）。読み込むと、選んだ種類は足し合わせずに入れ替わる。
--- | 中身は localStorage の blk- で始まるもの（Gist のトークンなど Data/Ui の secretKeys は除く）で、{"format": dataFormat, "v": 1, "data": {名前（blk- を除く）: 値}} の JSON。
+-- | 中身は localStorage の blk- で始まるもの（Gist のトークンなど Data/Ui の deviceKeys は除く）で、{"format": dataFormat, "v": 1, "data": {名前（blk- を除く）: 値}} の JSON。
 module Blk.Transfer (bindTransfer, kindOf, readLocal, pack, unpack, replace) where
 
 import Prelude
 
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (dataExt, dataFilePrefix, dataFormat, dataVersion, revokeMs, secretKeys, statsKeys, weightKeys)
+import Blk.Data.Ui (dataExt, dataFilePrefix, dataFormat, dataVersion, revokeMs, deviceKeys, statsKeys, syncBaseKey, weightKeys)
 import Blk.Dom as D
 import Blk.Learn as Learn
 import Blk.Replay as Rp
@@ -36,7 +36,7 @@ kindOf k
 -- | 今この端末に保存してあるもののうち、kinds の種類のもの
 readLocal :: Array String -> Effect (Array Entry)
 readLocal kinds = do
-  keys <- A.filter (\k -> A.elem (kindOf k) kinds && not (A.elem k secretKeys)) <$> D.storeKeys ""
+  keys <- A.filter (\k -> A.elem (kindOf k) kinds && not (A.elem k deviceKeys)) <$> D.storeKeys ""
   A.catMaybes <$> for keys \k -> map (Tuple k) <$> D.storeGet k
 
 -- | 書き出す文字
@@ -51,13 +51,15 @@ unpack text = do
   v <- D.field j "v" >>= D.asNumber
   o <- D.field j "data" >>= D.asObject
   -- トークンなどは、外から入れさせない
-  let entries = A.filter (\e -> not (A.elem (fst e) secretKeys)) (O.toUnfoldable o)
+  let entries = A.filter (\e -> not (A.elem (fst e) deviceKeys)) (O.toUnfoldable o)
   if format == dataFormat && v == toNumber dataVersion && not (A.null entries) then Just entries else Nothing
 
 -- | この端末の kinds の種類を entries に入れ替えて、できたかを返す（空きが足りないときは、元に戻す）
 replace :: Array String -> Array Entry -> Effect Boolean
 replace kinds entries = do
   old <- readLocal kinds
+  -- 入れ替えた内容は、自動共有で「この端末で増えた分」にはしない（次は初めてのときと同じようにまとめる）
+  D.storeRemove syncBaseKey
   for_ old (D.storeRemove <<< fst)
   done <- for entries \(Tuple k v) -> D.storeTry k v
   let ok = all identity done

@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=myay8zey">
+<link rel="stylesheet" href="css/style.css?v=myayjpb8">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -148,7 +148,9 @@
       <div class="chips"><button type="button" class="chip all" id="gistKeep">トークンを保存</button><button type="button" class="chip all" id="gistForget" hidden>トークンを消す</button></div>
       <p class="hint" id="gistState"></p>
       <div id="gistBody" hidden>
-        <div class="field"><span class="label">設定・成績</span><div class="chips" id="gistKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button></div></div>
+        <div class="field"><span class="label">設定・成績の自動共有</span><div class="chips"><button type="button" class="chip" id="gistAutoOn" aria-pressed="false">する</button><button type="button" class="chip" id="gistAutoOff" aria-pressed="true">しない</button></div>
+          <p class="hint">開いたときや、ゲームのあとに、ほかの端末の分とまとめます（重みは含みません）。</p><p class="hint" id="gistSync" aria-live="polite"></p></div>
+        <div class="field"><span class="label">設定・成績を手動で送受信</span><div class="chips" id="gistKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button></div></div>
         <div class="chips"><button type="button" class="chip all" id="gistSend">Gist へ送る</button><button type="button" class="chip all" id="gistReceive">Gist から受け取る</button></div>
         <div class="field"><span class="label">この端末の重み</span><div class="chips" id="gistLocal"></div></div>
         <div class="chips"><button type="button" class="chip all" id="gistUpload">選んだ重みを送る</button></div>
@@ -213,6 +215,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=myay8zey"></script>
+<script type="module" src="dist/app.js?v=myayjpb8"></script>
 </body>
 </html>

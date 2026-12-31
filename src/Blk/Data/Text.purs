@@ -348,6 +348,7 @@ type Gist =
   , take :: String, taken :: Int -> String, full :: Int -> String
   , delete :: String, reallyDelete :: String, deleted :: Int -> String
   , receive :: String, reallyReceive :: String
+  , synced :: String -> String, syncedLater :: String -> String, syncOffline :: String, syncBad :: String
   }
 
 -- | Gist での送受信の文字
@@ -380,6 +381,10 @@ gist =
   , deleted: \n -> "Gist から " <> show n <> " 個削除しました。"
   , receive: "Gist から受け取る"
   , reallyReceive: "もう一度押すと入れ替え"
+  , synced: \time -> "自動共有しました（" <> time <> "）"
+  , syncedLater: \time -> "自動共有しました（" <> time <> "）。設定は、次に開いたときに反映します。"
+  , syncOffline: "自動共有：GitHub につながりません。あとでやり直します。"
+  , syncBad: "自動共有：Gist の中身が読めないため、共有していません。アプリを読み込み直してください。"
   }
 
 -- | 計測表示の文字の型

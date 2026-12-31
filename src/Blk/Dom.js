@@ -311,6 +311,8 @@ export const setWake = on => () => {
 export const cores = () => navigator.hardwareConcurrency || 0;
 // JSON の文字との変換（読めなければ null）
 export const stringify = v => JSON.stringify(v);
+// 同じ中身かを比べるための文字（名前の順をそろえる）
+export const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
 export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 // ファイルの中身（バイト列）を、文字にする
 export const decodeText = bytes => new TextDecoder().decode(bytes);

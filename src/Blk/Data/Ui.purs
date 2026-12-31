@@ -243,15 +243,35 @@ dataFilePrefix = "blk-data-"
 dataExt :: String
 dataExt = ".json"
 
--- | Gist での送受信。トークンと、使っている Gist の id の保存の名前（この2つは引き継ぎの中身に入れない）
+-- | Gist での送受信。この端末だけで持つ保存の名前：トークン、使っている Gist の id、自動共有の入・切、
+-- | 前に自動共有でそろえた内容（deviceKeys。引き継ぎや自動共有の中身に入れない）
 tokenKey :: String
 tokenKey = "gisttoken"
 
 gistIdKey :: String
 gistIdKey = "gistid"
 
-secretKeys :: Array String
-secretKeys = [ tokenKey, gistIdKey ]
+autoSyncKey :: String
+autoSyncKey = "autosync"
+
+syncBaseKey :: String
+syncBaseKey = "syncbase"
+
+deviceKeys :: Array String
+deviceKeys = [ tokenKey, gistIdKey, autoSyncKey, syncBaseKey ]
+
+-- | 自動共有のファイル名と形式、この端末で変わったものが無いかを見る間隔(ms)
+syncFile :: String
+syncFile = "blk-sync.json"
+
+syncFormat :: String
+syncFormat = "blk-sync"
+
+syncVersion :: Int
+syncVersion = 1
+
+syncEvery :: Int
+syncEvery = 15000
 
 -- | API の場所と、大きいファイルを読み直す場所（ここで始まる住所だけ使う）
 gistApi :: String

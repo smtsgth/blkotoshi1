@@ -505,6 +505,8 @@ foreign import cores :: Effect Int
 -- | 値を JSON の文字にする・JSON の文字を読む（読めなければ null）
 foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable Json
+-- | 同じ中身かを比べるための文字（名前の順をそろえた JSON）
+foreign import canon :: forall a. a -> String
 -- | UTF-8 のバイト列を文字にする
 foreign import decodeText :: Bytes -> String
 -- | 通信して、返事の番号（つながらなければ 0）と文字を受け取る。body が空なら送らない

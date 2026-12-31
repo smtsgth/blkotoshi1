@@ -1,9 +1,9 @@
 -- | Gist での送受信（メニューの「Gist で送受信」）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
 -- | ファイルは、目印（marker）、設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
--- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。
+-- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。設定・成績の自動共有は Blk.Sync（通信はここのものを使う）。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
--- | （引き継ぎの中身にも入れない：Data/Ui の secretKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
-module Blk.Gist (bindGist) where
+-- | （引き継ぎの中身にも入れない：Data/Ui の deviceKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
+module Blk.Gist (bindGist, Files, Fail, token, find, put, content) where
 
 import Prelude
 
@@ -15,12 +15,13 @@ import Blk.Net (fromBase64Text, toBase64, toSafetensors)
 import Blk.Settings (attr, button, el, onClick, onPick, pressed, putHtml, putText, setHide)
 import Blk.Transfer as T
 import Data.Array as A
-import Data.Foldable (traverse_)
+import Data.Foldable (for_, traverse_)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Nullable (Nullable, notNull, null, toMaybe)
 import Data.String as Str
 import Data.Traversable (for)
 import Data.Tuple (Tuple(..), fst)
+import Data.Tuple.Nested ((/\))
 import Effect (Effect)
 import Effect.Ref as Ref
 import Foreign.Object as O
@@ -41,8 +42,65 @@ say = putText "gistMsg"
 token :: Effect String
 token = fromMaybe "" <<< (_ >>= D.asString) <$> D.storeGet U.tokenKey
 
-bindGist :: Effect Unit
-bindGist = do
+-- | 通信がうまくいかなかったときの続き（返事の番号。つながらなければ 0）
+type Fail = Int -> Effect Unit
+
+-- | GitHub の API を呼んで、JSON の返事を k に渡す
+api :: String -> String -> String -> Fail -> (D.Json -> Effect Unit) -> Effect Unit
+api method path body other k = do
+  t <- token
+  D.request
+    { method, url: U.gistApi <> path, body, ms: U.gistTimeout
+    , headers: O.fromFoldable [ Tuple "Authorization" ("Bearer " <> t), Tuple "Accept" "application/vnd.github+json" ]
+    }
+    \status text -> case toMaybe (D.parseJson text) of
+      Just j | status >= 200 && status < 300 -> k j
+      _ -> other status
+
+-- | 使う Gist を探して k に渡す（無ければ Nothing）。前に使ったものを覚えていて、消えていたら、目印のファイルで探し直す
+find :: Fail -> (Maybe D.Json -> Effect Unit) -> Effect Unit
+find other k = do
+  saved <- (_ >>= D.asString) <$> D.storeGet U.gistIdKey
+  case saved of
+    Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then D.storeRemove U.gistIdKey *> search 1 else other status) (k <<< Just)
+    Nothing -> search 1
+  where
+  search page = api "GET" ("?per_page=" <> show U.gistPerPage <> "&page=" <> show page) "" other \j -> do
+    let
+      gists = fromMaybe [] (D.asArray j)
+      mine g = isJust (D.field g "files" >>= \f -> D.field f U.gistMarker)
+    case A.find mine gists >>= \g -> D.field g "id" >>= D.asString of
+      Just id -> do
+        D.storeSet U.gistIdKey id
+        api "GET" ("/" <> id) "" other (k <<< Just)
+      Nothing
+        | A.length gists == U.gistPerPage && page < U.gistPages -> search (page + 1)
+        | otherwise -> k Nothing
+
+-- | Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）
+put :: Files -> Fail -> Effect Unit -> Effect Unit
+put files other k = find other case _ of
+  Just g -> api "PATCH" ("/" <> fromMaybe "" (D.field g "id" >>= D.asString)) (D.stringify { files }) other \_ -> k
+  Nothing ->
+    api "POST" "" (D.stringify { description: Tx.gist.description, public: false, files: O.insert U.gistMarker (notNull { content: Tx.gist.marker }) files }) other \j -> do
+      traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString)
+      k
+
+-- | Gist g の name のファイルの中身を k に渡す（無ければ Nothing）。大きいファイルは返事で省かれるので、元の場所から読み直す
+content :: D.Json -> String -> Fail -> (Maybe String -> Effect Unit) -> Effect Unit
+content g name other k = case D.field g "files" >>= \f -> D.field f name of
+  Nothing -> k Nothing
+  Just f
+    | (D.field f "truncated" >>= D.asBool) == Just true -> case D.field f "raw_url" >>= D.asString of
+        -- トークンは付けない。行き先は GitHub の生のファイルの場所だけ
+        Just url | Str.take (Str.length U.gistRaw) url == U.gistRaw ->
+          D.request { method: "GET", url, body: "", ms: U.gistTimeout, headers: O.empty } \status text ->
+            if status == 200 then k (Just text) else other status
+        _ -> k Nothing
+    | otherwise -> k (D.field f "content" >>= D.asString)
+
+bindGist :: Effect Unit -> Effect Unit
+bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)
   let
     -- 通信を終える（文を出して、次のボタンを受け付ける）
@@ -57,63 +115,13 @@ bindGist = do
       | status == 0 = done Tx.gist.offline
       | otherwise = done (Tx.gist.httpError status)
 
-    -- GitHub の API を呼んで、JSON の返事を k に渡す（other：うまくいかなかったとき）
-    api method path body other k = do
-      t <- token
-      D.request
-        { method, url: U.gistApi <> path, body, ms: U.gistTimeout
-        , headers: O.fromFoldable [ Tuple "Authorization" ("Bearer " <> t), Tuple "Accept" "application/vnd.github+json" ]
-        }
-        \status text -> case toMaybe (D.parseJson text) of
-          Just j | status >= 200 && status < 300 -> k j
-          _ -> other status
-
-    -- 使う Gist を探して k に渡す（無ければ Nothing）。前に使ったものを覚えていて、消えていたら、目印のファイルで探し直す
-    find k = do
-      saved <- (_ >>= D.asString) <$> D.storeGet U.gistIdKey
-      let
-        search page = api "GET" ("?per_page=" <> show U.gistPerPage <> "&page=" <> show page) "" failed \j -> do
-          let
-            gists = fromMaybe [] (D.asArray j)
-            mine g = isJust (D.field g "files" >>= \f -> D.field f U.gistMarker)
-          case A.find mine gists >>= \g -> D.field g "id" >>= D.asString of
-            Just id -> do
-              D.storeSet U.gistIdKey id
-              api "GET" ("/" <> id) "" failed (k <<< Just)
-            Nothing
-              | A.length gists == U.gistPerPage && page < U.gistPages -> search (page + 1)
-              | otherwise -> k Nothing
-      case saved of
-        Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then D.storeRemove U.gistIdKey *> search 1 else failed status) (k <<< Just)
-        Nothing -> search 1
-
-    -- Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）
-    put files k = find case _ of
-      Just g -> api "PATCH" ("/" <> fromMaybe "" (D.field g "id" >>= D.asString)) (D.stringify { files }) failed \_ -> k
-      Nothing ->
-        api "POST" "" (D.stringify { description: Tx.gist.description, public: false, files: O.insert U.gistMarker (notNull { content: Tx.gist.marker }) files }) failed \j -> do
-          traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString)
-          k
-
-    -- Gist g の name のファイルの中身を k に渡す（無ければ Nothing）。大きいファイルは返事で省かれるので、元の場所から読み直す
-    content g name k = case D.field g "files" >>= \f -> D.field f name of
-      Nothing -> k Nothing
-      Just f
-        | (D.field f "truncated" >>= D.asBool) == Just true -> case D.field f "raw_url" >>= D.asString of
-            -- トークンは付けない。行き先は GitHub の生のファイルの場所だけ
-            Just url | Str.take (Str.length U.gistRaw) url == U.gistRaw ->
-              D.request { method: "GET", url, body: "", ms: U.gistTimeout, headers: O.empty } \status text ->
-                if status == 200 then k (Just text) else failed status
-            _ -> k Nothing
-        | otherwise -> k (D.field f "content" >>= D.asString)
-
     -- Gist の重みを順に読んで、一覧を k に渡す
     weights g k = do
       let
         names = A.filter isWeight (maybe [] O.keys (D.field g "files" >>= D.asObject))
         go acc rest = case A.uncons rest of
           Nothing -> k (A.sortWith (negate <<< _.t) acc)
-          Just { head, tail } -> content g head \text -> do
+          Just { head, tail } -> content g head failed \text -> do
             let
               one = do
                 r <- text >>= fromBase64Text
@@ -134,6 +142,9 @@ bindGist = do
       local <- Learn.localWeights
       setHide "gistBody" (t == "")
       setHide "gistForget" (t == "")
+      auto <- (_ == Just true) <<< (_ >>= D.asBool) <$> D.storeGet U.autoSyncKey
+      el "gistAutoOn" >>= \b -> D.setAttr b "aria-pressed" (if auto then "true" else "false")
+      el "gistAutoOff" >>= \b -> D.setAttr b "aria-pressed" (if auto then "false" else "true")
       putText "gistState" (if t == "" then Tx.gist.noToken else Tx.gist.hasToken)
       let
         chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
@@ -168,11 +179,11 @@ bindGist = do
         entries <- T.readLocal [ kind ]
         pure if A.null entries then Nothing else Just (Tuple (U.gistDataFile kind) (notNull { content: T.pack now entries }))
       if A.null files then done Tx.gist.nothing
-      else put (O.fromFoldable files) (done Tx.gist.sent)
+      else put (O.fromFoldable files) failed (done Tx.gist.sent)
 
     receiveData = start do
       chosen <- kinds
-      find case _ of
+      find failed case _ of
         Nothing -> done Tx.gist.noGist
         Just g -> do
           let
@@ -185,7 +196,7 @@ bindGist = do
                     else do
                       ok <- T.replace (map fst acc) (A.concatMap (\(Tuple _ e) -> e) acc)
                       if ok then D.reload else done Tx.transfer.noRoom
-              Just { head, tail } -> content g (U.gistDataFile head) \text ->
+              Just { head, tail } -> content g (U.gistDataFile head) failed \text ->
                 case text >>= T.unpack <#> A.filter (\e -> T.kindOf (fst e) == head) of
                   Just entries | not (A.null entries) -> go (A.snoc acc (Tuple head entries)) tail
                   _ -> go acc tail
@@ -204,12 +215,12 @@ bindGist = do
           in
             Tuple (weightFile t) (notNull { content: toBase64 (toSafetensors name x.w) })
       if A.null files then done Tx.gist.pick
-      else put (O.fromFoldable files) do
+      else put (O.fromFoldable files) failed do
         Ref.modify_ (_ { send = [], remote = Nothing, get = [] }) st
         done (Tx.gist.sentWeights (A.length files))
 
     list = start do
-      find case _ of
+      find failed case _ of
         Nothing -> do
           Ref.modify_ (_ { remote = Just [], get = [] }) st
           done Tx.gist.noGist
@@ -238,7 +249,7 @@ bindGist = do
       else if s.ask /= "delete" then Ref.modify_ (_ { ask = "delete" }) st
       else start do
         disarm
-        put (O.fromFoldable (picked <#> \r -> Tuple r.file (null :: Nullable { content :: String }))) do
+        put (O.fromFoldable (picked <#> \r -> Tuple r.file (null :: Nullable { content :: String }))) failed do
           Ref.modify_ (\x -> x { get = [], remote = map (A.filter (\r -> not (A.elem r.file s.get))) x.remote }) st
           done (Tx.gist.deleted (A.length picked))
 
@@ -270,8 +281,9 @@ bindGist = do
     t <- Str.trim <$> D.getValue input
     unless (t == "") do
       D.storeSet U.tokenKey t
-      -- 別の持ち主のトークンかもしれないので、覚えていた Gist は忘れる
+      -- 別の持ち主のトークンかもしれないので、覚えていた Gist と、そろえた内容は忘れる
       D.storeRemove U.gistIdKey
+      D.storeRemove U.syncBaseKey
       D.setValue input ""
       Ref.modify_ (_ { remote = Nothing, get = [] }) st
       say Tx.gist.keptToken
@@ -279,9 +291,16 @@ bindGist = do
   onClick "gistForget" do
     D.storeRemove U.tokenKey
     D.storeRemove U.gistIdKey
+    D.storeRemove U.autoSyncKey
+    D.storeRemove U.syncBaseKey
     Ref.modify_ (_ { remote = Nothing, get = [], ask = "" }) st
     say Tx.gist.forgot
     render
+  for_ [ "gistAutoOn" /\ true, "gistAutoOff" /\ false ] \(id /\ on) -> onClick id do
+    D.storeSet U.autoSyncKey on
+    disarm
+    render
+    when on onAuto
   onClick "gistSend" (disarm *> sendData *> render)
   onClick "gistReceive" do
     s <- Ref.read st
