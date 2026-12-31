@@ -224,7 +224,7 @@ type Learn =
   , winRate :: String -> String, stopped :: String, bench :: String -> String -> String -> String, noBench :: String
   -- ボタンと項目
   , start :: String, stop :: String, players :: String, par :: String, auto :: String
-  , foes :: String, foeSame :: String, foeRandom :: String, pool :: Int -> Int -> String, custom :: Int -> String
+  , foes :: String, foeSame :: String, foeRandom :: String, pool :: Int -> Int -> String, learns :: String, custom :: Int -> String
   , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
   , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, reallyInitial :: String, reallyUse :: String, total :: Int -> String
   -- 重みの保存とファイル
@@ -256,7 +256,7 @@ learn =
   -- 操作と選ぶ項目の名前
   , start: "学習を始める", stop: "学習を止める"
   , players: "自己対戦の人数", par: "並列の数", auto: "自動"
-  , foes: "対戦相手", foeSame: "自分と同じ", foeRandom: "無作為", pool: \n m -> "割り当て候補（" <> show n <> "／" <> show m <> "）", custom: \n -> "カスタム（P" <> show n <> "）"
+  , foes: "対戦相手", foeSame: "自分と同じ", foeRandom: "無作為", learns: "学習させる重み", pool: \n m -> "割り当て候補（" <> show n <> "／" <> show m <> "）", custom: \n -> "カスタム（P" <> show n <> "）"
   , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
   , dest: "結果の保存先", same: "同じ", newSlot: "新しく保存"
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
@@ -313,7 +313,7 @@ learnTips =
       [ "P2 から順に、固定したい相手を選ぶ"
       , "無作為：ゲームごとに、割り当て候補から1つ引く"
       , "自分と同じ：P1 の重みで打ち、一緒に学ぶ"
-      , "重み：その重みで打ち、学習して元に書き戻す"
+      , "重み：その重みで打つ（学習させるかは下の欄）"
       , "最初の重みは、新しい枠を作って学習する"
       , "CPU は打つだけで学ばない"
       , "カスタム：CPU の調整画面でその番号に作った設定"
@@ -323,7 +323,13 @@ learnTips =
   , Tuple "pool"
       [ "無作為の席に割り当てる相手（押して入れ外し）"
       , "最大" <> show foePoolMax <> "個。全部外すと「自分と同じ」"
-      , "重みは、割り当てたゲームで学習する"
+      , "重みを学習させるかは、下の欄で選ぶ"
+      ]
+  , Tuple "learns"
+      [ "押してある重みは、学習して元に書き戻す"
+      , "外した重みは打つだけで、変わらない"
+      , "P1 の重みは、いつも学習する"
+      , "学習中は変えられない"
       ]
   , Tuple "par"
       [ "同時に学習する数。多いほど速いが、熱くなり電池も減る"

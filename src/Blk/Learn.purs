@@ -130,17 +130,49 @@ candidates s =
   let ids = A.take foePoolMax (A.filter (\id -> A.any (\c -> c.id == id) (foeChoices s)) s.pool)
   in if A.null ids then [ foeSame ] else ids
 
--- | 選んだ相手が打ち方に使うもの。CPU：手で決めた式の設定、Weights：重み（Nothing：今の重み、Just i：保存した i 番目）、Same：P1 と同じ重み
-data Seat = Same | Cpu AIParams | Weights (Maybe Int)
+-- | 選んだ相手が打ち方に使うもの。CPU：手で決めた式の設定、Weights：重み（weightNow・weightInitial か、保存枠の番号）、Same：P1 と同じ重み
+data Seat = Same | Cpu AIParams | Weights Int
 
--- | 選んだ相手の中身。「最初の重み」は、始める前に保存枠にしてから調べる。「ニューラルネット」のカスタムは、今の重み
+-- | Weights の番号のうち、保存枠でないもの：今の重み・最初の重み
+weightNow :: Int
+weightNow = -1
+
+weightInitial :: Int
+weightInitial = -2
+
+-- | 選んだ相手の中身。「ニューラルネット」のカスタムは、今の重み
 seatOf :: St -> String -> Seat
 seatOf s id
-  | id == foeCurrent = Weights Nothing
-  | Just i <- A.findIndex (\x -> slotFoe x == id) s.slots = Weights (Just i)
+  | id == foeCurrent = Weights weightNow
+  | id == foeInitial = Weights weightInitial
+  | Just i <- A.findIndex (\x -> slotFoe x == id) s.slots = Weights i
   | Just p <- A.find (\x -> x.id == id) presets = Cpu p.cfg
-  | Just p <- Str.stripPrefix (Str.Pattern "custom:") id >>= fromString >>= A.index s.ais = if p.useNet then Weights Nothing else Cpu p
+  | Just p <- Str.stripPrefix (Str.Pattern "custom:") id >>= fromString >>= A.index s.ais = if p.useNet then Weights weightNow else Cpu p
   | otherwise = Same
+
+-- | 重みの番号を、選び方の文字にする
+weightId :: St -> Int -> String
+weightId s i
+  | i == weightNow = foeCurrent
+  | i == weightInitial = foeInitial
+  | otherwise = maybe "" slotFoe (A.index s.slots i)
+
+-- | 固定の席と、無作為の席があるときの候補を合わせた、使う相手
+assigned :: St -> Array String
+assigned s =
+  let chosen = if s.players < 2 then [] else map (foeAt s) (A.range 0 (s.players - 2))
+  in A.filter (_ /= foeRandom) chosen <> (if A.elem foeRandom chosen then candidates s else [])
+
+-- | 使う相手のうち、重みのもの（同じ重みは1つにまとめる）
+assignedWeights :: St -> Array String
+assignedWeights s = A.nub
+  ( A.mapMaybe
+      ( \id -> case seatOf s id of
+          Weights i -> Just (weightId s i)
+          _ -> Nothing
+      )
+      (assigned s)
+  )
 
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
@@ -173,8 +205,9 @@ type St =
   , saveTo :: Int -- 「今の重みを保存」の保存先（saveToNew：新しい枠、i：保存した i 番目を上書き）
   , dest :: Int -- 学習結果の保存先（destSame：学習する重みと同じ、destCurrent：今の重み、destNew：新しく保存、i：保存した i 番目）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み、Just i：保存した i 番目）
-  , extras :: Array (Maybe Int) -- 学習中の、相手の席の重みの書き戻し先（ワーカーの重みの1番から順。書き方は outTo と同じ）
+  , extras :: Array (Maybe (Maybe Int)) -- 学習中の、相手の重みの書き戻し先（ワーカーの重みの1番から順。書き方は outTo と同じで、学習させない重みは Nothing）
   , pool :: Array String -- 無作為に割り当てる候補（書き方は foes と同じ。最大 foePoolMax 個。保存は blk-learnpool）
+  , frozen :: Array String -- 割り当てても学習させない重み（foeCurrent・foeInitial・「slot:時刻」。保存は blk-learnfrozen）
   , ais :: Array AIParams -- CPU の調整画面の設定（P1 から順。対戦相手の「カスタム」に使う）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   , foes :: Array String -- P2 からの対戦相手（foeRandom なら候補から無作為。固定するときは foeSame・プリセットの id・「custom:番号」・foeCurrent・foeInitial・「slot:時刻」。保存は blk-learnfoes）
@@ -185,7 +218,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
-    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, extras: [], ais: [], pool: [], par: 0, foes: [], slots: [], ask: "", target: Nothing }
+    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, extras: [], ais: [], pool: [], frozen: [], par: 0, foes: [], slots: [], ask: "", target: Nothing }
 
 -- | 画面なしの学習をしている最中か
 busy :: Effect Boolean
@@ -247,6 +280,8 @@ init = do
   foes <- D.storeGet "learnfoes" <#> \v -> map (fromMaybe foeRandom <<< D.asString) (fromMaybe [] (v >>= D.asArray))
   pool <- D.storeGet "learnpool" <#> \v -> A.mapMaybe D.asString (fromMaybe [] (v >>= D.asArray))
   slots <- readSlots
+  frozen <- D.storeGet "learnfrozen" <#> \v -> A.mapMaybe D.asString (fromMaybe [] (v >>= D.asArray))
+  Ref.modify_ (_ { frozen = frozen }) st
   Ref.modify_ (_ { total = total, fmt = fmt, players = players, awake = awake, par = par, foes = foes, pool = pool, slots = slots }) st
 
 -- | 今の重みを、最初から入れてある重みにする（形が合わなければ乱数）
@@ -301,7 +336,7 @@ save = do
   D.storeSet "net" w
   s <- Ref.read st
   D.storeSet "netgames" s.total
-  when (isJust s.target || isJust s.outTo || A.any isJust s.extras) (void (saveSlots s.slots))
+  when (isJust s.target || isJust s.outTo || A.any (isJust <<< join) s.extras) (void (saveSlots s.slots))
 
 -- | 学習の元にする重み（「今の重み」か、選んだ保存枠の重み）
 targetWeights :: St -> Effect (Array Number)
@@ -309,11 +344,11 @@ targetWeights s = case s.target >>= A.index s.slots of
   Just sl -> pure sl.w
   Nothing -> N.current
 
--- | 学習した重みの並びを、それぞれの書き戻し先（0番は outTo、あとは extras。保存枠の番号か、Nothing なら今の重み）に入れる
+-- | 学習した重みの並びを、それぞれの書き戻し先（0番は outTo、あとは extras。学習させない重みは書かない。保存枠の番号か、Nothing なら今の重み）に入れる
 putWeights :: Array (Array Number) -> Effect Unit
 putWeights nets = do
   s <- Ref.read st
-  for_ (A.zip (A.cons s.outTo s.extras) nets) \(Tuple out w) -> case out of
+  for_ (A.zip (A.cons (Just s.outTo) s.extras) nets) \(Tuple back w) -> for_ back case _ of
     Just i -> Ref.modify_ (\x -> x { slots = fromMaybe x.slots (A.modifyAt i (_ { w = w }) x.slots) }) st
     Nothing -> void (N.replace w)
 
@@ -414,7 +449,11 @@ foesHtml s
       field "pool" (Tx.learn.pool (A.length picked) foePoolMax) "chips"
         ( A.foldMap (\c -> let on = A.elem c.id picked in learnBtn ("pool:" <> c.id) (attr "class" "chip" <> pressed on <> disabledIf (s.running || (not on && A.length picked >= foePoolMax))) (D.esc c.name)) (foeChoices s) )
         <> field "foes" Tx.learn.foes "foes" (A.foldMap row (A.range 0 (s.players - 2)))
+        <> (if A.null weights then "" else field "learns" Tx.learn.learns "chips" (A.foldMap learnsChip weights))
       where
+      weights = assignedWeights s
+      -- 押してある重みは学習させる
+      learnsChip id = slotChip s ("freeze:" <> id) (not (A.elem id s.frozen)) (maybe "" _.name (A.find (\c -> c.id == id) (foeChoices s)))
       picked = candidates s
       choices = [ { id: foeRandom, name: Tx.learn.foeRandom } ] <> foeChoices s
       row i =
@@ -543,7 +582,7 @@ dropSlot i s = renumber gone s { slots = fromMaybe s.slots (A.deleteAt i s.slots
 -- | f：前の番号から新しい番号（消えた枠は Nothing。選んでいたら、初めの選び方に戻す）。番号の付いた確認待ち（ask）も、別の枠を指してしまうので取り消す
 renumber :: (Int -> Maybe Int) -> St -> St
 renumber f s = s
-  { target = s.target >>= f, outTo = s.outTo >>= f, extras = map (_ >>= f) s.extras, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, ask = "" }
+  { target = s.target >>= f, outTo = s.outTo >>= f, extras = map (map (_ >>= f)) s.extras, dest = move destSame s.dest, saveTo = move saveToNew s.saveTo, ask = "" }
   where
   -- 負の数は、枠ではない選び方（destNew など）
   move other k = if k < 0 then k else fromMaybe other (f k)
@@ -554,7 +593,7 @@ isFull s = A.length s.slots >= slotMax
 
 -- | i 番目の枠に、いま学習の結果を書き込んでいるか
 writing :: St -> Int -> Boolean
-writing s i = s.running && (s.outTo == Just i || A.elem (Just i) s.extras)
+writing s i = s.running && (s.outTo == Just i || A.elem (Just (Just i)) s.extras)
 
 -- | 「今の重みを保存」で選んだ、上書きする枠（「新しい枠」のときと、学習中は Nothing）
 overwriting :: St -> Maybe Slot
@@ -805,6 +844,11 @@ action a ts = do
         pool = if A.elem v now then A.delete v now else A.take foePoolMax (A.snoc now v)
       Ref.modify_ (_ { pool = pool }) st
       D.storeSet "learnpool" pool
+    -- 学習させる・させないの切り替え
+    _ | Just v <- after "freeze:" -> idle do
+      let frozen = if A.elem v s.frozen then A.delete v s.frozen else A.snoc s.frozen v
+      Ref.modify_ (_ { frozen = frozen }) st
+      D.storeSet "learnfrozen" frozen
     _ | Just n <- idxOf "players:" -> idle do
       Ref.modify_ (_ { players = playersOr n }) st
       D.storeSet "learnplayers" (playersOr n)
@@ -915,7 +959,7 @@ startTraining s ts = do
     -- 無作為の席があれば、候補の重みも使う
     drawn = if A.elem foeRandom chosen then candidates s else []
     -- 「最初の重み」は書き換えられないので、新しい枠にして学習する
-    first = A.elem foeInitial (chosen <> drawn)
+    first = A.elem foeInitial (chosen <> drawn) && not (A.elem foeInitial s.frozen)
     adds = (if fresh then 1 else 0) + (if first then 1 else 0)
   -- ワーカーを作れないか、新しい枠を足せないときは、始めずに知らせる
   if A.null ws then tell Tx.learn.noWorker
@@ -944,28 +988,38 @@ startTraining s ts = do
     curNet <- N.current
     let
       out = outOf s1
-      weightsAt = case _ of
-        Just i -> maybe [] _.w (A.index s1.slots i)
-        Nothing -> N.copyOf curNet
-      -- 相手1つを学習の条件の形にして list に足し、使う重みを extras に集める。P1 の書き戻し先と同じ重みは、P1 と一緒に学習する（0番）
-      step { extras, list } id
-        | id == foeRandom = { extras, list: A.snoc list { cpu: null, net: -1 } }
+      weightsAt (Tuple i _)
+        | i == weightNow = N.copyOf curNet
+        | i == weightInitial = initial
+        | otherwise = maybe [] _.w (A.index s1.slots i)
+      -- 相手1つを学習の条件の形にして list に足し、使う重み（番号と、学習させるか）を used に集める。
+      -- 学習させる重みが P1 の書き戻し先と同じなら、P1 と一緒に学習する（0番）。学習させない重みは、始めた時の写しで打つ
+      step { used, list } id
+        | id == foeRandom = { used, list: A.snoc list { cpu: null, net: -1, learns: true } }
         | otherwise = case seatOf s1 id of
-            Same -> { extras, list: A.snoc list { cpu: null, net: 0 } }
-            Cpu p -> { extras, list: A.snoc list { cpu: notNull p, net: 0 } }
-            Weights src
-              | src == out -> { extras, list: A.snoc list { cpu: null, net: 0 } }
-              | Just k <- A.elemIndex src extras -> { extras, list: A.snoc list { cpu: null, net: k + 1 } }
-              | otherwise -> { extras: A.snoc extras src, list: A.snoc list { cpu: null, net: A.length extras + 1 } }
-      -- 固定の席と、候補（無作為の席があるときだけ）。「最初の重み」は上で枠に変えたので、選び直した内容を読む
-      fixed = A.foldl step { extras: [], list: [] } (map (foeAt s1) seats)
-      drawn' = A.foldl step { extras: fixed.extras, list: [] } (if A.null drawn then [] else candidates s1)
-      nets = A.cons (N.copyOf cur) (map weightsAt drawn'.extras)
+            Same -> { used, list: A.snoc list { cpu: null, net: 0, learns: true } }
+            Cpu p -> { used, list: A.snoc list { cpu: notNull p, net: 0, learns: false } }
+            Weights i ->
+              let
+                learns = not (A.elem (weightId s1 i) s1.frozen)
+                entry = Tuple i learns
+                add net more = { used: more, list: A.snoc list { cpu: null, net, learns } }
+              in
+                if learns && i == fromMaybe weightNow out then add 0 used
+                else case A.elemIndex entry used of
+                  Just k -> add (k + 1) used
+                  Nothing -> add (A.length used + 1) (A.snoc used entry)
+      -- 固定の席と、候補（無作為の席があるときだけ）。「最初の重み」を学習するときは上で枠に変えたので、選び直した内容を読む
+      fixed = A.foldl step { used: [], list: [] } (map (foeAt s1) seats)
+      pooled = A.foldl step { used: fixed.used, list: [] } (if A.null drawn then [] else candidates s1)
+      nets = A.cons (N.copyOf cur) (map weightsAt pooled.used)
+      -- 書き戻し先（学習させない重みは、書かない）
+      extras = map (\(Tuple i learns) -> if learns then Just (if i == weightNow then Nothing else Just i) else Nothing) pooled.used
     -- 学習中は、遊びながらの学習を止める（元の設定は wasOnline に覚えておき、終わったら戻す）
     Ref.write false N.learnOn
     Ref.modify_
       ( \x -> x
-          { outTo = out, extras = drawn'.extras, running = true, stopping = false, wasOnline = on, msg = ""
+          { outTo = out, extras = extras, running = true, stopping = false, wasOnline = on, msg = ""
           , games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, win1 = T.evenRate x.players
           , reports = A.replicate (A.length ws) Nothing, stops = []
           }
@@ -974,7 +1028,7 @@ startTraining s ts = do
     D.setWake s.awake
     -- 全部のワーカーに、同じ重みと条件を渡して始める（腕前をときどき測るのは、最初の1つだけ）
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { foes = fixed.list, pool = drawn'.list }, periodic: i == 0, k: A.length ws }
+      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { foes = fixed.list, pool = pooled.list }, periodic: i == 0, k: A.length ws }
 
 -- | 学習の結果を書き戻す枠（Nothing：今の重み）。「結果の保存先」の選び方で決まる
 outOf :: St -> Maybe Int

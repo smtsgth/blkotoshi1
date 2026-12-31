@@ -170,8 +170,8 @@ lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- ===== 学習の条件 =====
 
--- | 学習の対戦相手。cpu：CPU の設定（手で決めた式で打つ。学習しない）。null なら net 番の重みで打って、その重みを学習する（0 は P1 の重み）。net が負なら、ゲームごとに pool から無作為に選ぶ
-type Foe = { cpu :: Nullable AIParams, net :: Int }
+-- | 学習の対戦相手。cpu：CPU の設定（手で決めた式で打つ。学習しない）。null なら net 番の重みで打つ（0 は P1 の重み）。learns が true なら、その重みを学習する。net が負なら、ゲームごとに pool から無作為に選ぶ
+type Foe = { cpu :: Nullable AIParams, net :: Int, learns :: Boolean }
 
 -- | 自己対戦の学習の条件
 -- | cols・rows：盤面の大きさ、pieces：出てくるブロック（tetro／mix／pento。any・any5 ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）

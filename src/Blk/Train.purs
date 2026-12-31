@@ -1,6 +1,6 @@
 -- | ニューラルネットの学習用の自己対戦。画面には何も描かず、盤面をビットの並びで持って、
 -- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
--- | 1〜4人が順番に打ち（P1 が学習する重み。ほかの席は、同じ重み・別の重み・CPU のどれか。重みで打つ席は、その重みを学習する）、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
+-- | 1〜4人が順番に打ち（P1 が学習する重み。ほかの席は、同じ重み・別の重み・CPU のどれか。重みで打つ席は、学習させる指定ならその重みを学習する）、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
 -- | 1人のときは、ただ積み上げる練習になる。重みは配列のままその場で書き換える
 -- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Dom.js）
 module Blk.Train
@@ -148,9 +148,9 @@ cpuMove c plain p s0 = do
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
 -- | 置ける場所がないか、せり上がりで積み上がりきったら負け：最後に置いたあとの盤面の目標を deathValue にして学習する。
--- | w はその席の重み。戻り値は自分の次の状態と、相手に送る段数
-move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
-move c env w s0 = do
+-- | w はその席の重み。learns が false なら打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
+move :: Config -> Env -> Weights -> Boolean -> Side -> Effect { me :: Side, send :: Int }
+move c env w learns s0 = do
   s <- fill c bagLookahead s0
   let
     -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
@@ -195,7 +195,7 @@ move c env w s0 = do
       pure { me, send: r.send }
   where
   -- 前の盤面の価値を target に近づける
-  learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
+  learnPrev s target = when learns (for_ s.prev \pf -> void (N.learn w pf target c.lr))
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
 type GameStat = { moves :: Int, lines :: Int, winner :: Int }
@@ -210,7 +210,7 @@ playWith :: Config -> Array Weights -> Effect GameStat
 playWith c0 nets = do
   c1 <- resolve c0
   -- 無作為の席（net が負）には、ゲームごとに候補から1つ引く（候補が無ければ P1 の重み）
-  foes <- foldM (\acc f -> A.snoc acc <$> if f.net >= 0 then pure f else fromMaybe { cpu: toNullable Nothing, net: 0 } <$> randomOf c1.pool) [] c1.foes
+  foes <- foldM (\acc f -> A.snoc acc <$> if f.net >= 0 then pure f else fromMaybe { cpu: toNullable Nothing, net: 0, learns: true } <$> randomOf c1.pool) [] c1.foes
   let c = c1 { foes = foes }
   let
     env = mkEnvDedup c.cols c.rows
@@ -218,13 +218,13 @@ playWith c0 nets = do
     plain = mkEnv c.cols c.rows
     foe i = if i > 0 then A.index c.foes (i - 1) else Nothing
     netOf n = fromMaybe [] (A.index nets n)
-    -- i 番目の人が CPU（学習しない相手）か
-    isCpu i = isJust (foe i >>= (toMaybe <<< _.cpu))
+    -- i 番目の人が、学習しない相手（CPU か、固定の重み）か
+    idle i = maybe false (\f -> isJust (toMaybe f.cpu) || not f.learns) (foe i)
     -- i 番目の人の1手
     act i me = case foe i of
       Just f | Just p <- toMaybe f.cpu -> cpuMove c plain p me
-      Just f -> move c env (netOf f.net) me
-      Nothing -> move c env (netOf 0) me
+      Just f -> move c env (netOf f.net) f.learns me
+      Nothing -> move c env (netOf 0) true me
     stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
@@ -255,8 +255,8 @@ playWith c0 nets = do
                 if np == 1 then
                   if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
                 -- 残り1人になったら、その人の勝ち
-                -- 学習する席が残っていなければ（CPU どうしだけ）、そこで終わる
-                else if A.length alive <= 1 || A.all isCpu (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
+                -- 学習する席が残っていなければ（CPU や固定の重みどうしだけ）、そこで終わる
+                else if A.length alive <= 1 || A.all idle (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
                   pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
   turn (A.replicate np (newSide env)) 0 0
