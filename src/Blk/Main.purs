@@ -1049,7 +1049,8 @@ bindButtons c = do
 -- | x0・y0・t0・piece：触れた所・時刻と、そのとき落ちていたブロック。moved：1歩でも動いたか、held：HOLD したか
 type Drag = { id :: Int, sx :: Maybe Number, sy :: Number, x0 :: Number, y0 :: Number, t0 :: Number, piece :: Int, moved :: Boolean, held :: Boolean }
 
--- | 指が動いた：前の1歩から1マス分以上動いていれば、下げる・HOLD・横へ動かすのどれかをする。sx は測り始める所の横
+-- | 指が動いた：前の1歩から決まった距離（向きごとに違う）以上動いていれば、下げる・HOLD・横へ動かすのどれかをする。
+-- | e：今の指の位置、s：追っている指の様子、sx：次の1歩を測り始める所の横（s.sx の中身）
 dragMove :: Controls -> Ref.Ref Drag -> D.Event -> Drag -> Number -> Effect Unit
 dragMove c st e s sx = do
   cell <- c.cellSize
