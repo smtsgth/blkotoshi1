@@ -92,6 +92,7 @@ renderRules app = do
   s <- Ref.read app.set
   game <- inGame app
   sz <- Ref.read app.size
+  -- 人数（ボタンは毎回作り直し、選んでいるものに印を付ける。以下の欄も同じ）
   putHtml "countSeg" (seg (A.range 1 E.maxPlayers) \n ->
     segBtn "count" (show n) (n == s.count) (Tx.common.people n))
 
@@ -152,11 +153,13 @@ renderLooks :: App -> Effect Unit
 renderLooks app = do
   s <- Ref.read app.set
   th <- Ref.read app.theme
+  -- 色のテーマ：そのテーマの色で塗った丸（swatchPieces の分）と名前
   putHtml "themeSeg" (seg Look.themes \t ->
     "\n    " <> button (attr "class" "swatch" <> attr "data-theme-id" t.id <> pressed (t.id == s.theme) <> attr "style" ("--sw-bg:" <> t.bg <> ";--sw-acc:" <> t.acc))
       ( "\n      <span class=\"dots\">" <> seg swatchPieces (\k -> "<i style=\"background:" <> fromMaybe "" (O.lookup k t.blocks) <> "\"></i>") <> "</span>\n"
           <> "      <span>" <> t.name <> "</span>\n    " ))
 
+  -- 背景：ボタンを作ってから、中の見本に模様を付ける（色は今のテーマのもの）
   putHtml "bgSeg" (seg Look.backgrounds \k ->
     "\n    " <> button (attr "class" "swatch bgsw" <> attr "data-bg" k.id <> pressed (k.id == s.bg) <> attr "style" ("--sw-acc:" <> th.acc))
       ("\n      <span class=\"bgprev\" data-bgprev=\"" <> k.id <> "\"></span><span>" <> k.name <> "</span>\n    "))
@@ -166,6 +169,7 @@ renderLooks app = do
 
   -- ブロックの見た目：ボタンを作ってから、中の canvas（data-<key>）に見本を描く
   let
+    -- samples：data-<key> の canvas すべてに、書かれた名前の見た目を draw1 で描く
     samples key draw1 = D.queryAll ("[data-" <> key <> "]") >>= traverse_ \cv -> do
       id <- fromMaybe "" <<< toMaybe <$> D.getData cv key
       draw1 (D.toCanvas cv) (Look.skinById id) th
@@ -491,6 +495,7 @@ modifyAI app i f = Ref.modify_ (\a -> fromMaybe a (A.modifyAt i f a)) app.ais
 -- | プリセットのボタンは、決まった設定を一度に入れる。「全AIにこの設定を使う」は、今の設定を全員に写す
 bindAI :: App -> Effect Unit
 bindAI app = do
+  -- スライダーとスイッチは作り直すので、まとめて入れ物で受けて、data-key でどの項目かを見る
   paramList <- el "paramList"
   D.on paramList "input" \e -> do
     let t = D.target e
@@ -507,11 +512,13 @@ bindAI app = do
       saveAIs app
       -- プリセットと同じ値になったか、外れたか（カスタム）を出し直す
       renderPresets app
+  -- プリセット：その CPU の設定をまるごと入れ替えて、画面も出し直す
   onPick "presetSeg" "preset" \id -> do
     i <- Ref.read app.editing
     modifyAI app i (const (AC.makeConfig id))
     saveAIs app
     renderAI app
+  -- 全員に写す：ボタンの文字を少しの間だけ知らせに変える
   copyAll <- el "copyAll"
   copyLabel <- D.getText copyAll -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on copyAll "click" \_ -> do
@@ -584,11 +591,13 @@ saveStats app = Ref.read app.stats >>= D.storeTry "stats"
 -- | 成績：開いたときに中身を作る。「すべて消す」は押し間違えないよう2回押しで
 bindStats :: App -> Effect Unit
 bindStats app = do
+  -- 開いたときに作る（閉じている間に増えた分も出るように）
   statsBox <- el "statsBox"
   D.on statsBox "toggle" \_ -> renderRecord app
   statsClear <- el "statsClear"
   clearLabel <- D.getText statsClear -- ボタンの文字は index.html のもの（知らせのあと、これに戻す）
   D.on statsClear "click" \_ -> do
+    -- armed：1回目を押した時刻。confirmMs 以内にもう一度押されたら消す
     now <- D.dateNow
     armed <- Ref.read app.clearArmed
     if now - armed > toNumber confirmMs then do
@@ -597,6 +606,7 @@ bindStats app = do
       void $ D.setTimeout_ (confirmMs + confirmSlack) do -- 時間が過ぎても2回目が押されていなければ戻す（2回目で消したか、時間が過ぎてから押し直していたら、いまの表示のまま）
         a <- Ref.read app.clearArmed
         when (a == now) (D.setText statsClear clearLabel)
+    -- 2回目：成績と、成績から見ていたリプレイを消す
     else do
       Ref.write 0.0 app.clearArmed
       Ref.write S.empty app.stats
@@ -791,12 +801,14 @@ changeSize app cols rows = do
 -- | 盤面の大きさのスライダーと、5マスの割合のスライダー。スライダーの範囲・刻みと「標準に戻す」の文字は、Engine の値から付ける
 bindSizes :: App -> Effect Unit
 bindSizes app = do
+  -- スライダーの範囲は、index.html に書かずにここで付ける
   for_ [ "cols" /\ E.sizeLimits.cols, "rows" /\ E.sizeLimits.rows ] \(k /\ lim) -> do
     input <- el (k <> "In")
     D.setAttr input "min" (show lim.min)
     D.setAttr input "max" (show lim.max)
   el "ratioIn" >>= \input -> D.setAttr input "step" (show (100 / E.mixBagSize)) -- 1セット（mixBagSize 個）でぴったりの割合になる刻み
   putText "sizeReset" (Tx.menu.sizeReset E.defaultSize.cols E.defaultSize.rows)
+  -- 横と縦：動かした向きだけ変えて、もう一方は今の設定のまま
   el "colsIn" >>= \input -> D.on input "input" \_ -> do
     v <- intOf <$> D.getValue input
     s <- Ref.read app.set

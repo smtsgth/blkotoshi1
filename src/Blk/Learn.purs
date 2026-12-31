@@ -169,6 +169,7 @@ takeSlots new = do
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
 init = do
+  -- 重み：数の並びとして読めて、数が合うものだけを使う
   saved <- D.storeGet "net"
   let
     arr = saved >>= D.asArray <#> A.mapMaybe D.asNumber
@@ -178,6 +179,7 @@ init = do
   unless ok useInitial
   -- ここから下は、設定と数字（保存していない・範囲の外なら初めの値）
   getB "learn" false >>= flip Ref.write N.learnOn
+  -- 学習したゲーム数と、書き出す形式
   total <- getI "netgames" 0
   fmt <- fmtOr <$> getS "learnfmt" defaultFmt
   -- 人数。無ければ、古い保存（learnmode：true＝対戦、false＝ひとり）から決める

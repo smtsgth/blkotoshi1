@@ -196,6 +196,7 @@ remember snap = do
 -- | 成績を保存できたあと：画面の成績・リプレイ・設定を final にする
 adopt :: Ctx -> Boolean -> Snap -> O.Object D.Json -> Effect Unit
 adopt c reload final replays = do
+  -- 成績を差し替えて、使わなくなったリプレイを消し、この端末に無いものは Gist の分を入れる
   Ref.write final.stats c.app.stats
   Rp.prune (S.replays final.stats)
   for_ (S.replays final.stats) \name -> do
@@ -208,6 +209,7 @@ adopt c reload final replays = do
     else do
       D.storeSet k v
       pure (Just k)
+  -- 画面の記録を出し直して、そろえた時刻を知らせる
   Menu.renderRecord c.app
   time <- D.fmtDate <$> D.dateNow
   finish c (Tx.gist.synced time)

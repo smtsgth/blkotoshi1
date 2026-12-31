@@ -400,38 +400,19 @@ layout app = do
     wide = w > h * wideRatio
   D.toggleClass bodyEl "wide" wide
 
-  -- どの盤面を小さな名前欄にするか決めてから、名前欄の実際の大きさを測る（文字の大きさの設定で変わるため）
   views0 <- Ref.read app.views
   panes <- for views0 \v -> D.closest v.cv ".pane" <#> toMaybe
-  let mini = isMini n human
-  forWithIndex_ panes \i p -> for_ p \pe -> D.toggleClass pe "mini" (mini i)
-  -- 中身を入れてから測る。文字はいちばん大きいままで測る（今の幅に合わせて縮めた大きさで測ると、
-  -- 前の配置しだいで結果が変わり、盤面の幅が揺れるため）
-  Ref.write true app.measuring
-  forWithIndex_ views0 \i _ -> setTagFor app i false
-  Ref.write false app.measuring
+  fillTags app panes (isMini n human)
   -- ②1人目と2人目の名前欄で代表させる（2人目以降はどれも同じ大きさ） ③並べ方を選ぶ
   big <- tagSize wide (join (A.index panes 0))
   small <- if n > 1 then tagSize wide (join (A.index panes 1)) else pure big
   let res = choosePlan { n, human, w, h, cols, rows, f: side.f, sg: side.gap, big, small }
   placePanes arena res.plan panes
 
-  -- ④選んだ大きさで、盤面ごとにキャンバスを作る。u：HOLD・NEXT の1マス
+  -- ④選んだ大きさで、盤面ごとにキャンバスを作る
   dpr <- D.pixelRatio
-  views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) -> do
-    let
-      -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
-      cell = max minCell (N.floor (fromMaybe minCell (A.index res.cells i) * dpr) / dpr)
-      u = cell * side.f / R.boxW
-    ctx <- D.sizeOpaque (D.toCanvas v.cv) (cols * cell) (rows * cell)
-    sctx <- fitSide v.side side u
-    -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
-    for_ (join (A.index panes i)) \p ->
-      D.setStyle p "width" (if wide then "" else px (cols * cell + side.gap + R.sideWidth u))
-    -- 消した行数と連続回数の枠を、盤面の大きさに合わせる
-    co <- D.byIdN ("co" <> show i)
-    placeCallout app (toMaybe co) cell u side.has
-    pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
+  views <- for (A.mapWithIndex (\i v -> i /\ v) views0) \(i /\ v) ->
+    makeView app { cells: res.cells, side, cols, rows, wide, dpr } (join (A.index panes i)) i v
   Ref.write views app.views
   -- キャンバスの位置が画素の途中（1.25倍で 784.32 など）にならないよう、ずれを打ち消す
   for_ views \v -> snapToPixel dpr v.cv *> when (isJust v.sctx) (snapToPixel dpr v.side)
@@ -439,6 +420,38 @@ layout app = do
   D.queryAll "[data-fit]" >>= traverse_ \e -> D.setText e "" *> D.clearCache e *> D.setData e "shape" ""
   layoutZoom app
   draw app
+
+-- | 名前欄に中身を入れて、大きさを測れるようにする。mini：小さな名前欄にする盤面。
+-- | 文字はいちばん大きいままにする（今の幅に合わせて縮めた大きさで測ると、前の配置しだいで結果が変わり、盤面の幅が揺れるため）
+fillTags :: App -> Array (Maybe D.Element) -> (Int -> Boolean) -> Effect Unit
+fillTags app panes mini = do
+  forWithIndex_ panes \i p -> for_ p \pe -> D.toggleClass pe "mini" (mini i)
+  Ref.write true app.measuring
+  forWithIndex_ panes \i _ -> setTagFor app i false
+  Ref.write false app.measuring
+
+-- | i 番目の盤面のキャンバスを、選んだ並べ方の大きさで作る。g：並べ方で決まった1マスの大きさ（cells）と寸法、pane：その盤面の枠。u：HOLD・NEXT の1マス
+makeView
+  :: App
+  -> { cells :: Array Number, side :: SideSize, cols :: Number, rows :: Number, wide :: Boolean, dpr :: Number }
+  -> Maybe D.Element
+  -> Int
+  -> View
+  -> Effect View
+makeView app g pane i v = do
+  let
+    -- 画面に入る大きさを優先。1マスは画素の整数倍にする（1.25倍などで、マスの境目が画素の途中にならないように）
+    cell = max minCell (N.floor (fromMaybe minCell (A.index g.cells i) * g.dpr) / g.dpr)
+    u = cell * g.side.f / R.boxW
+  ctx <- D.sizeOpaque (D.toCanvas v.cv) (g.cols * cell) (g.rows * cell)
+  sctx <- fitSide v.side g.side u
+  -- 列の幅は「盤面＋HOLD・NEXT」に固定する（名前欄が長くても列が広がって画面からはみ出さないように）
+  for_ pane \p ->
+    D.setStyle p "width" (if g.wide then "" else px (g.cols * cell + g.side.gap + R.sideWidth u))
+  -- 消した行数と連続回数の枠を、盤面の大きさに合わせる
+  co <- D.byIdN ("co" <> show i)
+  placeCallout app (toMaybe co) cell u g.side.has
+  pure v { ctx = Just ctx, sctx = sctx, cell = cell, u = u }
 
 -- | 盤面を並べる枠の大きさ（余白を含む）
 arenaSize :: D.Element -> Effect { w :: Number, h :: Number }
@@ -500,6 +513,7 @@ layoutZoom :: App -> Effect Unit
 layoutZoom app = Ref.read app.zoomIdx >>= case _ of
   Nothing -> pure unit
   Just zi -> do
+    -- 対戦画面と同じように、盤面の大きさと HOLD・NEXT の帯の幅から決める（w・h は余白を引いた大きさ）
     z <- el "zpages"
     sz <- Ref.read app.size
     side <- sideSize app
@@ -515,6 +529,7 @@ layoutZoom app = Ref.read app.zoomIdx >>= case _ of
     zv <- for ps \p -> do
       let u = cell * side.f / R.boxW
       cv <- el ("zcv" <> show p.i)
+      -- 盤面・HOLD と NEXT のキャンバスと、消した行数などの枠
       ctx <- D.sizeOpaque (D.toCanvas cv) (cols * cell) (rows * cell)
       sctx <- el ("zside" <> show p.i) >>= \e -> fitSide e side u
       co <- D.byIdN ("zco" <> show p.i)

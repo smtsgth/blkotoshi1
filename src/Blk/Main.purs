@@ -204,6 +204,7 @@ newPlayer app cfg i seed human = do
 -- | プレイヤーがそろったら（遊ぶときもリプレイも）、盤面を出して動かし始める
 begin :: App -> Array Player -> Effect Unit
 begin app ps = do
+  -- 状態と時計を、始めの値にする
   Ref.write true app.running
   Ref.write false app.paused
   Ref.write 0.0 app.elapsed
@@ -211,10 +212,12 @@ begin app ps = do
   Ref.write 0.0 app.playTime
   Ref.write Nothing app.stopped
   Ref.write (stepMs / 2.0) app.acc -- 画面の描き換えの間隔が揺れても、1フレームに1回ずつ進むように
+  -- 前のゲームの残り（拡大表示・飛んでいるおじゃま・連続の表示）を片付ける
   closeZoom app
   F.clearShots app.attack
   resetCallouts
   Snd.unlock app.sound >>= flip when (Snd.play app.sound "start" true 0) -- 最初のタップで始めたときも鳴るように、force で予約する（sfx だと、音が動き始める前なので鳴らない）
+  -- 画面を対戦にする：操作ボタンは P1 が人のときだけ、リプレイなら下のボタンを出して、盤面を並べ直して動かし始める
   hideOverlay app
   pads <- el "pads"
   D.toggleClass pads "off" (not (p1Human ps))
@@ -325,6 +328,7 @@ rankOut app ps = do
 nextFrame :: App -> Array Player -> Effect Boolean
 nextFrame app ps = do
   let n = A.length ps
+  -- left：まだ順位が付いていない盤面、me：1人目とその状態と順位
   left <- unranked ps
   m <- Ref.read app.match
   pt <- Ref.read app.playTime
@@ -342,6 +346,7 @@ nextFrame app ps = do
   case solo of
     Just fix -> fix *> finish app true $> false
     Nothing ->
+      -- 1人なら詰まったら、対戦なら残り1人以下か、人の順位が付いたら（脱落）終わり
       if (n == 1 && meOver) || (n > 1 && A.length left <= 1) || (n > 1 && maybe false (\q -> q.p.human && isJust q.r) me) then finish app false $> false
       else pure true
 
@@ -680,6 +685,7 @@ bindReplay app = do
   -- ▶：対戦中でなければ、記録を読んで再生する（消えている・版が違うなら、その旨を出す）
   body <- el "statsBody"
   D.on body "click" \e -> do
+    -- ▶ は作り直すので、入れ物で受ける
     button <- closestN (D.target e) "[data-replay]"
     for_ button \b -> do
       name <- dataOf b "replay"
@@ -689,6 +695,7 @@ bindReplay app = do
           Just tape -> startReplay app tape (fromMaybe 1 (A.head replaySpeeds))
           Nothing -> putText "replayMsg" Tx.stats.replayGone
   -- 下のボタン：再生／一時停止、速さ（押すたびに次へ）、始めから、閉じる
+  -- 再生中の一時停止は、ふだんの一時停止と同じ仕組み
   onClick "repPlay" do
     paused <- Ref.read app.paused
     if paused then resume app else pause app
@@ -809,6 +816,7 @@ replayNext app dt ps = Ref.read app.replay >>= case _ of
       r <- Ref.read p.rec
       pure (g.over || maybe true (\b -> r.tick >= b.end) (A.index x.tape.boards p.i)
         && fromMaybe 0 (A.index x.next p.i) >= maybe 0 A.length (A.index x.entries p.i))
+    -- tail：全部の盤面が終わってからの時間。replayTailMs までは動かし続ける（演出を見せる）
     if not (A.all identity done) then pure true
     else if x.tail < replayTailMs then Ref.write (Just x { tail = x.tail + dt }) app.replay $> true
     -- 終わり：最後の1人を1位にして、止まった状態にする（▶ でまた始めから見られる）

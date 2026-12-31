@@ -347,84 +347,99 @@ replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (t
 
 -- ===== 端末の間でまとめる =====
 
+-- | 回数のまとめ方：base b0、この端末 x、相手 y から「y ＋（x − b0）」（0 より小さくはしない）。
+-- | copied（復元などで写したものとみなすとき）は、多いほう
+countN :: Boolean -> Number -> Number -> Number -> Number
+countN copied b0 x y = if copied then max x y else max 0.0 (y + x - b0)
+
+-- | countN の整数用
+addCount :: Boolean -> Int -> Int -> Int -> Int
+addCount copied b0 x y = round (countN copied (toNumber b0) (toNumber x) (toNumber y))
+
+-- | 足せない値（ベストや最多）のまとめ方：片方が base のままならもう片方、両方変えていれば better が良いとするほう
+pick :: forall v. Eq v => (v -> v -> Boolean) -> v -> v -> v -> v
+pick better b0 x y
+  | x == b0 = y
+  | y == b0 = x
+  | otherwise = if better x y then x else y
+
+-- | 2つの表のどちらかにある名前（並べて、重なりは1つ）
+keysOf :: forall v. O.Object v -> O.Object v -> Array String
+keysOf x y = A.sort (A.nub (O.keys x <> O.keys y))
+
+-- | 一人用の、モードとルール k の記録をまとめる。回数もベストも無くなったもの（消されたもの）は残さない
+mergeSolo :: Boolean -> Data -> Data -> Data -> String -> Maybe (Tuple String Solo)
+mergeSolo copied b l r k =
+  let
+    get d = fromMaybe solo0 (O.lookup k d.solo)
+    x = get l
+    y = get r
+    z = get b
+    -- ベスト・その日時・リプレイは、組で選ぶ
+    top s = { best: toMaybe s.best, at: toMaybe s.at, replay: toMaybe s.replay }
+    -- ライン消しはタイムなので、短いほうが良い
+    beats p q = case p.best, q.best of
+      Just v, Just w -> if S.take 6 k == "sprint" then v < w else v > w
+      v, _ -> isJust v
+    won = pick beats (top z) (top x) (top y)
+    out =
+      { best: toNullable won.best, at: toNullable won.at, replay: toNullable won.replay
+      , plays: addCount copied z.plays x.plays y.plays
+      , done: addCount copied z.done x.done y.done
+      , lines: toNullable (pick (>) (toMaybe z.lines) (toMaybe x.lines) (toMaybe y.lines))
+      }
+  in
+    if out.plays == 0 && isNothing won.best then Nothing else Just (Tuple k out)
+
+-- | 対戦の、人数とルール k の記録をまとめる。順位の回数は、順位ごとにまとめる。0回になったものは残さない
+mergeVs :: Boolean -> Data -> Data -> Data -> String -> Maybe (Tuple String Vs)
+mergeVs copied b l r k =
+  let
+    get d = fromMaybe vs0 (O.lookup k d.vs)
+    x = get l
+    y = get r
+    z = get b
+    games = addCount copied z.games x.games y.games
+    ranks = A.mapWithIndex (\i n -> addCount copied (fromMaybe 0 (A.index z.ranks i)) (fromMaybe 0 (A.index x.ranks i)) n) y.ranks
+  in
+    if games == 0 then Nothing else Just (Tuple k { games, win: addCount copied z.win x.win y.win, ranks })
+
+-- | 一覧（最近の結果・CPU だけのゲーム）をまとめる：同じ時刻は1つにして、新しい順に recentMax 件まで
+mergeList :: Array Recent -> Array Recent -> Array Recent -> Array Recent
+mergeList old x y =
+  let
+    has t = A.any (\row -> row.t == t)
+    -- base にあった行は、両方に残っているときだけ残す
+    kept = A.filter (\row -> not (has row.t old) || (has row.t x && has row.t y)) (A.nubByEq (\p q -> p.t == q.t) (x <> y))
+  in
+    A.take recentMax (A.sortWith (negate <<< _.t) kept)
+
 -- | 2台の成績をまとめる。base：前に2台をそろえたときの成績（初めてか、この端末の成績を入れ替えたあとなら Nothing）、l：この端末、r：相手。
 -- | 回数は「相手 ＋ この端末で base から増えた分」（「すべて消す」は減った分として伝わる）。ベストと最多の値は、片方だけが
 -- | 変えていればそちら、両方が変えていれば良いほう。一覧は合わせて、片方で消えた行は消す。
 -- | 初めてのときは足し合わせる。ただし同じ行があれば、復元などで写したものとみなして、回数は多いほうにする
 merge :: Maybe Data -> Data -> Data -> Data
 merge base l r =
-  { solo: O.fromFoldable (A.mapMaybe solo (keysOf l.solo r.solo))
-  , vs: O.fromFoldable (A.mapMaybe vsOf (keysOf l.vs r.vs))
+  { solo: O.fromFoldable (A.mapMaybe (mergeSolo copied b l r) (keysOf l.solo r.solo))
+  , vs: O.fromFoldable (A.mapMaybe (mergeVs copied b l r) (keysOf l.vs r.vs))
   , total:
-      { games: count b.total.games l.total.games r.total.games
-      , time: countN b.total.time l.total.time r.total.time
-      , lines: count b.total.lines l.total.lines r.total.lines
-      , placed: count b.total.placed l.total.placed r.total.placed
-      , quads: count b.total.quads l.total.quads r.total.quads
-      , pentas: count b.total.pentas l.total.pentas r.total.pentas
+      { games: addCount copied b.total.games l.total.games r.total.games
+      , time: countN copied b.total.time l.total.time r.total.time
+      , lines: addCount copied b.total.lines l.total.lines r.total.lines
+      , placed: addCount copied b.total.placed l.total.placed r.total.placed
+      , quads: addCount copied b.total.quads l.total.quads r.total.quads
+      , pentas: addCount copied b.total.pentas l.total.pentas r.total.pentas
       , maxCombo: pick (>) b.total.maxCombo l.total.maxCombo r.total.maxCombo
       }
-  , recent: list b.recent l.recent r.recent
-  , legacy: { win: count b.legacy.win l.legacy.win r.legacy.win, games: count b.legacy.games l.legacy.games r.legacy.games }
-  , cpu: list b.cpu l.cpu r.cpu
+  , recent: mergeList b.recent l.recent r.recent
+  , legacy: { win: addCount copied b.legacy.win l.legacy.win r.legacy.win, games: addCount copied b.legacy.games l.legacy.games r.legacy.games }
+  , cpu: mergeList b.cpu l.cpu r.cpu
   }
   where
   b = fromMaybe empty base
   -- 写しとみなすか（初めてのときに、同じ時刻の行がある）
   copied = isNothing base && A.any (\t -> A.elem t (times r)) (times l)
   times d = map _.t (d.recent <> d.cpu)
-  -- 回数のまとめ方：base b0、この端末 x、相手 y から「y ＋（x − b0）」（0 より小さくはしない）。count は整数用
-  countN b0 x y = if copied then max x y else max 0.0 (y + x - b0)
-  count b0 x y = round (countN (toNumber b0) (toNumber x) (toNumber y))
-  -- 足せない値（ベストや最多）のまとめ方：片方が base のままならもう片方、両方変えていれば better が良いとするほう
-  pick :: forall v. Eq v => (v -> v -> Boolean) -> v -> v -> v -> v
-  pick better b0 x y
-    | x == b0 = y
-    | y == b0 = x
-    | otherwise = if better x y then x else y
-  keysOf :: forall v. O.Object v -> O.Object v -> Array String
-  keysOf x y = A.sort (A.nub (O.keys x <> O.keys y))
-  -- 一人用の、モードとルール k の記録。回数もベストも無くなったもの（消されたもの）は残さない
-  solo k =
-    let
-      get d = fromMaybe solo0 (O.lookup k d.solo)
-      x = get l
-      y = get r
-      z = get b
-      -- ベスト・その日時・リプレイは、組で選ぶ
-      top s = { best: toMaybe s.best, at: toMaybe s.at, replay: toMaybe s.replay }
-      -- ライン消しはタイムなので、短いほうが良い
-      beats p q = case p.best, q.best of
-        Just v, Just w -> if S.take 6 k == "sprint" then v < w else v > w
-        v, _ -> isJust v
-      won = pick beats (top z) (top x) (top y)
-      out =
-        { best: toNullable won.best, at: toNullable won.at, replay: toNullable won.replay
-        , plays: count z.plays x.plays y.plays
-        , done: count z.done x.done y.done
-        , lines: toNullable (pick (>) (toMaybe z.lines) (toMaybe x.lines) (toMaybe y.lines))
-        }
-    in
-      if out.plays == 0 && isNothing won.best then Nothing else Just (Tuple k out)
-  -- 対戦の、人数とルール k の記録。順位の回数は、順位ごとにまとめる。0回になったものは残さない
-  vsOf k =
-    let
-      get d = fromMaybe vs0 (O.lookup k d.vs)
-      x = get l
-      y = get r
-      z = get b
-      games = count z.games x.games y.games
-      ranks = A.mapWithIndex (\i n -> count (fromMaybe 0 (A.index z.ranks i)) (fromMaybe 0 (A.index x.ranks i)) n) y.ranks
-    in
-      if games == 0 then Nothing else Just (Tuple k { games, win: count z.win x.win y.win, ranks })
-  -- 一覧（最近の結果・CPU だけのゲーム）：同じ時刻は1つにして、新しい順に recentMax 件まで
-  list old x y =
-    let
-      has t = A.any (\row -> row.t == t)
-      -- base にあった行は、両方に残っているときだけ残す
-      kept = A.filter (\row -> not (has row.t old) || (has row.t x && has row.t y)) (A.nubByEq (\p q -> p.t == q.t) (x <> y))
-    in
-      A.take recentMax (A.sortWith (negate <<< _.t) kept)
 
 -- ===== 表示 =====
 
@@ -448,79 +463,91 @@ summary d { count, mode, target, rule }
 statRow :: Boolean -> String -> String -> String -> String
 statRow hot name v extra = "<div class=\"srow" <> (if hot then " hot" else "") <> "\"><span>" <> name <> "</span><b>" <> v <> "</b>" <> extra <> "</div>"
 
--- | 「成績」の中身（数字と決まった文字だけ。入力された文字は入らない）。
--- | canReplay：リプレイを見られるとき（対戦中でない）。▶ のボタンの data-replay を Blk.Main が読む
-html :: Data -> Rule -> Boolean -> String
-html d rule canReplay =
-  "<p class=\"hint\" id=\"replayMsg\">" <> (if canReplay then Tx.stats.replayHint else Tx.stats.replayBusy) <> "</p>"
-    -- 一人用（いまのルールでのベスト）
-    <> h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
-    <> foldMap soloRows modes
-    -- 対戦
-    <> h3 Tx.stats.vs
-    <> vsPart
-    -- 通算
-    <> h3 Tx.stats.total
-    <> row Tx.stats.playCount (Tx.common.times (num t.games))
-    <> row Tx.stats.playTime (fmtLong t.time)
-    <> row Tx.stats.clearedLines (num t.lines)
-    <> row Tx.common.placed (num t.placed)
-    <> row Tx.common.quads (Tx.common.times (num t.quads))
-    <> row Tx.common.pentas (Tx.common.times (num t.pentas))
-    <> row Tx.common.maxCombo (Tx.common.chain t.maxCombo)
-    -- 最近の結果と、CPU だけのゲーム
-    <> h3 Tx.stats.recent
-    <> recentList d.recent
-    <> h3 Tx.stats.cpu
-    <> recentList d.cpu
+-- | 見出し
+h3 :: String -> String
+h3 text = "<h3>" <> text <> "</h3>"
+
+-- | 数字の表のふつうの1行（左に名前・右に値）
+line :: String -> String -> String
+line a b = statRow false a b ""
+
+-- | 値に小さく添える文字
+small :: String -> String
+small s = "<small>" <> s <> "</small>"
+
+-- | ▶ のボタン（リプレイがある行だけ。canReplay でなければ押せない）
+replayButton :: Boolean -> Nullable String -> String
+replayButton canReplay name = case toMaybe name of
+  Just n -> "<button type=\"button\" class=\"replayBtn\" data-replay=\"" <> n <> "\" aria-label=\"" <> Tx.stats.replayLabel <> "\""
+    <> (if canReplay then "" else " disabled") <> ">" <> Tx.stats.replayMark <> "</button>"
+  Nothing -> ""
+
+-- | 一人用の、1モード・1目標（target。目標の無いモードは 0）の行：ベストと、遊んだ回数など
+soloRow :: Data -> Rule -> Boolean -> String -> Int -> String
+soloRow d rule canReplay mode target =
+  statRow false (modeLabel mode target) v (maybe "" (\r -> replayButton canReplay r.replay) rec)
   where
-  t = d.total
-  -- 見出し、1行（左に名前・右に値。rowWith は、右端にボタンも付ける）
-  h3 text = "<h3>" <> text <> "</h3>"
-  row a b = rowWith "" a b
-  rowWith button a b = statRow false a b button
-  -- ▶ のボタン（リプレイがある行だけ）
-  replayButton name = case toMaybe name of
-    Just n -> "<button type=\"button\" class=\"replayBtn\" data-replay=\"" <> n <> "\" aria-label=\"" <> Tx.stats.replayLabel <> "\""
-      <> (if canReplay then "" else " disabled") <> ">" <> Tx.stats.replayMark <> "</button>"
-    Nothing -> ""
-  small s = "<small>" <> s <> "</small>"
-  -- 一人用の1モードぶんの行（目標ごとに1行。目標の無いモードは 0 として1行）
-  soloRows m = foldMap (soloRow m.id) (if A.null m.targets then [ 0 ] else m.targets)
-  soloRow mode target =
-    let
-      rec = soloBest d mode target rule
-      v = case rec of
-        -- ベストがある：値と、遊んだ回数などを小さく添える
-        Just r | Just b <- toMaybe r.best ->
-          ( if mode == "sprint" then fmtTime b 2 <> small (Tx.stats.clearsOf r.done r.plays)
-            else Tx.common.points (numN b) <> small (Tx.stats.playsOf r.plays)
-          ) <> case toMaybe r.lines of
-            Just l | mode == "endless" && l /= 0 -> small (Tx.stats.mostLines (num l))
-            _ -> ""
-        -- 遊んだが、ベストはまだ無い（ライン消しを最後までできていないときなど）
-        Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)
-        _ -> Tx.common.dash
-    in
-      rowWith (maybe "" (\r -> replayButton r.replay) rec) (modeLabel mode target) v
-  vsRows = A.mapMaybe vsRow (A.range 2 maxPlayers)
-  -- n 人対戦の1行と、順位ごとの回数（遊んだことのある人数だけ）
+  rec = soloBest d mode target rule
+  v = case rec of
+    -- ベストがある：値と、遊んだ回数などを小さく添える
+    Just r | Just b <- toMaybe r.best ->
+      ( if mode == "sprint" then fmtTime b 2 <> small (Tx.stats.clearsOf r.done r.plays)
+        else Tx.common.points (numN b) <> small (Tx.stats.playsOf r.plays)
+      ) <> case toMaybe r.lines of
+        Just l | mode == "endless" && l /= 0 -> small (Tx.stats.mostLines (num l))
+        _ -> ""
+    -- 遊んだが、ベストはまだ無い（ライン消しを最後までできていないときなど）
+    Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)
+    _ -> Tx.common.dash
+
+-- | 対戦の中身：n 人対戦の行と順位ごとの回数（遊んだことのある人数だけ）と、人数ごとに分けて記録する前の勝敗
+vsHtml :: Data -> String
+vsHtml d = if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
+  where
+  parts = A.mapMaybe vsRow (A.range 2 maxPlayers) <> legacyRow
   vsRow n = O.lookup (show n) d.vs <#> \v ->
     let
       -- rate：勝率(%)、ranks：「1位 3・2位 5」のような、順位ごとの回数
       rate = if v.games > 0 then round (toNumber v.win / toNumber v.games * 100.0) else 0
       ranks = S.joinWith Tx.common.dot (A.mapWithIndex (\k c -> Tx.common.rank (k + 1) <> " " <> show c) (A.take n v.ranks))
     in
-      row (Tx.common.people n) (Tx.stats.vsRecord v.win v.games <> small (Tx.stats.winRate rate)) <> "<p class=\"hint sr\">" <> ranks <> "</p>"
-  -- 人数ごとに分けて記録する前の勝敗
-  legacyRow = if d.legacy.games /= 0 then [ row Tx.stats.beforeByCount (Tx.stats.vsRecord d.legacy.win d.legacy.games) ] else []
-  vsPart =
-    let
-      parts = vsRows <> legacyRow
-    in
-      if A.null parts then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>" else S.joinWith "" parts
-  -- 「最近の結果」「CPUのゲーム」の一覧
-  recentList items =
-    if A.null items then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
-    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> esc r.text <> small (esc r.rule) <> "</span>" <> replayButton r.replay <> "</li>") items <> "</ol>"
+      line (Tx.common.people n) (Tx.stats.vsRecord v.win v.games <> small (Tx.stats.winRate rate)) <> "<p class=\"hint sr\">" <> ranks <> "</p>"
+  legacyRow = if d.legacy.games /= 0 then [ line Tx.stats.beforeByCount (Tx.stats.vsRecord d.legacy.win d.legacy.games) ] else []
 
+-- | 通算の中身
+totalHtml :: Total -> String
+totalHtml t =
+  line Tx.stats.playCount (Tx.common.times (num t.games))
+    <> line Tx.stats.playTime (fmtLong t.time)
+    <> line Tx.stats.clearedLines (num t.lines)
+    <> line Tx.common.placed (num t.placed)
+    <> line Tx.common.quads (Tx.common.times (num t.quads))
+    <> line Tx.common.pentas (Tx.common.times (num t.pentas))
+    <> line Tx.common.maxCombo (Tx.common.chain t.maxCombo)
+
+-- | 「最近の結果」「CPUのゲーム」の一覧
+recentList :: Boolean -> Array Recent -> String
+recentList canReplay items
+  | A.null items = "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
+  | otherwise =
+      "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> esc r.text <> small (esc r.rule) <> "</span>" <> replayButton canReplay r.replay <> "</li>") items <> "</ol>"
+
+-- | 「成績」の中身（数字と決まった文字だけ。外から読み込んだ成績の文字は esc を通す）。
+-- | canReplay：リプレイを見られるとき（対戦中でない）。▶ のボタンの data-replay を Blk.Main が読む
+html :: Data -> Rule -> Boolean -> String
+html d rule canReplay =
+  "<p class=\"hint\" id=\"replayMsg\">" <> (if canReplay then Tx.stats.replayHint else Tx.stats.replayBusy) <> "</p>"
+    -- 一人用（いまのルールでのベスト。モードと目標ごとに1行）
+    <> h3 Tx.stats.solo <> "<p class=\"hint\">" <> Tx.stats.ofRule (ruleName rule) <> "</p>"
+    <> foldMap (\m -> foldMap (soloRow d rule canReplay m.id) (if A.null m.targets then [ 0 ] else m.targets)) modes
+    -- 対戦
+    <> h3 Tx.stats.vs
+    <> vsHtml d
+    -- 通算
+    <> h3 Tx.stats.total
+    <> totalHtml d.total
+    -- 最近の結果と、CPU だけのゲーム
+    <> h3 Tx.stats.recent
+    <> recentList canReplay d.recent
+    <> h3 Tx.stats.cpu
+    <> recentList canReplay d.cpu

@@ -198,12 +198,14 @@ scatter fx info tier width top bottom = do
   for_ (upTo 1 tier.stars) \_ -> do
     a <- random
     b <- random
+    -- a：横の位置、b：消えた行の中の高さ、c：のぼる速さ、d：大きさ、e：寿命
     c <- random
     d <- random
     e <- random
     push fx (item (debrisMs.star + e * debrisMs.starVar) (Star { x: a * width, y: top + b * (bottom - top), vy: -starMove.rise - c * starMove.riseVar, size: starMove.size + d * starMove.sizeVar }))
   -- 紙ふぶき：盤面の上から舞い落ちる
   for_ (upTo 1 tier.confetti) \_ -> do
+    -- a：横の位置、b：出始めの高さ、c：横の速さ、d：落ちる速さ、e：向き、f：回る速さ、g：揺れの位相、h：寿命
     t <- pick "I" tetro
     a <- random
     b <- random
@@ -433,6 +435,7 @@ drawText { c, cell, theme, cols, rows } d t p = do
   D.save c
   D.translate c cx y
   D.scale c k k
+  -- fadeFrom までは濃いまま、そのあと薄くする（p は出てからの割合 0〜1）
   D.alpha c (if p < textLook.fadeFrom then 1.0 else (1.0 - p) / textLook.fadeLen)
   D.drawImage c spr.img (-spr.w / 2.0) (-spr.h / 2.0) spr.w spr.h
   D.restore c

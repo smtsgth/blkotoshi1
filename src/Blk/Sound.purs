@@ -612,6 +612,7 @@ schedule s = do
   mg <- Ref.read s.graph
   case mb, mg of
     Just b, Just g -> do
+      -- t0：今の時刻(秒)、k：やわらかさ
       t0 <- now g.ac
       k <- softOf s
       let

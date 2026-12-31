@@ -37,6 +37,8 @@ export const valueImpl = (w, x, dims) => {
 // 誤差は更新の前の重みで求める。戻り値は target − v
 export const learnImpl = (w, x, target, lr, dims, clip) => {
   const { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 } = dims;
+  // 重みは1本の配列：第1層の重み（先頭から nH1×nIn）・その偏り（oB1）・第2層の重み（oW2）・偏り（oB2）・出力の重み（oW3）・偏り（oB3）。
+  // 順方向：h1・h2 は各層の出力（ReLU：負なら 0）
   const h1 = new Array(nH1), h2 = new Array(nH2);
   for (let j = 0; j < nH1; j++) {
     let s = w[oB1 + j]; const o = j * nIn;
