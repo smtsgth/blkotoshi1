@@ -1045,6 +1045,62 @@ bindButtons c = do
     for_ [ "pointerup", "pointerleave", "pointercancel" ] \ev -> D.on b ev \_ -> stop
     D.on b "contextmenu" D.preventDefault
 
+-- | 追っている指の様子。id：その指。sx・sy：次の1歩を測り始める所（追っていなければ sx は Nothing）。
+-- | x0・y0・t0・piece：触れた所・時刻と、そのとき落ちていたブロック。moved：1歩でも動いたか、held：HOLD したか
+type Drag = { id :: Int, sx :: Maybe Number, sy :: Number, x0 :: Number, y0 :: Number, t0 :: Number, piece :: Int, moved :: Boolean, held :: Boolean }
+
+-- | 指が動いた：前の1歩から1マス分以上動いていれば、下げる・HOLD・横へ動かすのどれかをする。sx は測り始める所の横
+dragMove :: Controls -> Ref.Ref Drag -> D.Event -> Drag -> Number -> Effect Unit
+dragMove c st e s sx = do
+  cell <- c.cellSize
+  let
+    x = D.clientX e
+    y = D.clientY e
+    -- dx・dy：前の1歩からの動き。step：横に1マス動かすのに要る距離（マスが小さくても minStep は要る）、down：1段下げるのに要る距離
+    dx = x - sx
+    dy = y - s.sy
+    step = max cell swipe.minStep
+    down = step * swipe.down
+  -- 1歩動いたら、もう一方の向きはそこから測り直す（指の向きがぶれても、横の移動中に HOLD や下げ、
+  -- 下げている間に横の移動にならないように）。余りは次の1歩に残す（速くなぞっても、指の分だけ動くように）
+  -- 下へ：動いた距離のぶんだけ、1段ずつ下げる
+  if dy >= down && dy > N.abs dx then do
+    let n = floor (dy / down)
+    for_ (A.range 1 n) \_ -> do
+      -- 触れてすぐ（はらっている途中かもしれない）は、固定されて次のブロックになっていたら下げない
+      now <- D.dateNow
+      piece <- c.piece
+      when (now - s.t0 >= swipe.flickMs || piece == s.piece) (c.act "down")
+    Ref.modify_ (_ { sx = Just x, sy = s.sy + toNumber n * down, moved = true }) st
+  -- 上へ：HOLD（1回触れている間に1回だけ）
+  else if dy <= -step * swipe.up && N.abs dy > N.abs dx && not s.held then do
+    c.act "hold"
+    Ref.modify_ (_ { sx = Just x, held = true, moved = true }) st
+  -- 横へ：動いた距離のぶんだけ、1マスずつ動かす
+  else when (N.abs dx >= step) do
+    let n = floor (N.abs dx / step)
+    for_ (A.range 1 n) \_ -> c.act (if dx > 0.0 then "right" else "left")
+    Ref.modify_ (_ { sx = Just (sx + (if dx > 0.0 then step else -step) * toNumber n), sy = y, moved = true }) st
+
+-- | 指を離した：はらいなら一気に落とし、動かしていなければ回す
+dragEnd :: Controls -> D.Event -> Drag -> Effect Unit
+dragEnd c e s = do
+  now <- D.dateNow
+  let
+    dx = D.clientX e - s.x0
+    dy = D.clientY e - s.y0
+    -- はらい：すぐ離し、触れた所から下へ（横より縦に大きく）離れている。
+    -- 1段下げた所（sy）から測ると、下げながらはらったぶんが引かれて、ほとんど当たらない
+    flick = now - s.t0 < swipe.flickMs && dy > swipe.flickPx && dy > N.abs dx
+  -- はらいは、触れたときのブロックがまだ落ちているときだけ、一気に落とす
+  if flick then do
+    piece <- c.piece
+    when (piece == s.piece) (c.act "drop")
+  -- 動かさずに離した＝タップ：触れた所が左半分か右半分かで、回す向きを変える
+  else when (not s.moved) do
+    r <- D.rect c.surface
+    c.act (if s.x0 < r.left + r.width / 2.0 then "rotateLeft" else "rotate")
+
 -- | 盤面：タップで回転（左半分は左回り・右半分は右回り）、左右スワイプで移動、下スワイプで落下、素早く下へはらうと一気に落下、上スワイプでHOLD
 bindSurface :: Controls -> Effect Unit
 bindSurface c = do
@@ -1066,53 +1122,8 @@ bindSurface c = do
   D.on c.surface "pointermove" \e -> tracked e \s sx ->
     -- 窓の外で離したときなど、マウスの pointerup が来ないことがあるので、押していないのに動いたら、そこで終わりにする
     if D.pointerType e == "mouse" && D.buttons e == 0 then release
-    else do
-      cell <- c.cellSize
-      let
-        x = D.clientX e
-        y = D.clientY e
-        -- dx・dy：前の1歩からの動き。step：横に1マス動かすのに要る距離（マスが小さくても minStep は要る）、down：1段下げるのに要る距離
-        dx = x - sx
-        dy = y - s.sy
-        step = max cell swipe.minStep
-        down = step * swipe.down
-      -- 1歩動いたら、もう一方の向きはそこから測り直す（指の向きがぶれても、横の移動中に HOLD や下げ、
-      -- 下げている間に横の移動にならないように）。余りは次の1歩に残す（速くなぞっても、指の分だけ動くように）
-      -- 下へ：動いた距離のぶんだけ、1段ずつ下げる
-      if dy >= down && dy > N.abs dx then do
-        let n = floor (dy / down)
-        for_ (A.range 1 n) \_ -> do
-          -- 触れてすぐ（はらっている途中かもしれない）は、固定されて次のブロックになっていたら下げない
-          now <- D.dateNow
-          piece <- c.piece
-          when (now - s.t0 >= swipe.flickMs || piece == s.piece) (c.act "down")
-        Ref.modify_ (_ { sx = Just x, sy = s.sy + toNumber n * down, moved = true }) st
-      -- 上へ：HOLD（1回触れている間に1回だけ）
-      else if dy <= -step * swipe.up && N.abs dy > N.abs dx && not s.held then do
-        c.act "hold"
-        Ref.modify_ (_ { sx = Just x, held = true, moved = true }) st
-      -- 横へ：動いた距離のぶんだけ、1マスずつ動かす
-      else when (N.abs dx >= step) do
-        let n = floor (N.abs dx / step)
-        for_ (A.range 1 n) \_ -> c.act (if dx > 0.0 then "right" else "left")
-        Ref.modify_ (_ { sx = Just (sx + (if dx > 0.0 then step else -step) * toNumber n), sy = y, moved = true }) st
-  D.on c.surface "pointerup" \e -> tracked e \s _ -> do
-    now <- D.dateNow
-    let
-      dx = D.clientX e - s.x0
-      dy = D.clientY e - s.y0
-      -- はらい：すぐ離し、触れた所から下へ（横より縦に大きく）離れている。
-      -- 1段下げた所（sy）から測ると、下げながらはらったぶんが引かれて、ほとんど当たらない
-      flick = now - s.t0 < swipe.flickMs && dy > swipe.flickPx && dy > N.abs dx
-    -- はらいは、触れたときのブロックがまだ落ちているときだけ、一気に落とす
-    if flick then do
-      piece <- c.piece
-      when (piece == s.piece) (c.act "drop")
-    -- 動かさずに離した＝タップ：触れた所が左半分か右半分かで、回す向きを変える
-    else when (not s.moved) do
-      r <- D.rect c.surface
-      c.act (if s.x0 < r.left + r.width / 2.0 then "rotateLeft" else "rotate")
-    release
+    else dragMove c st e s sx
+  D.on c.surface "pointerup" \e -> tracked e \s _ -> dragEnd c e s *> release
   D.on c.surface "pointercancel" \e -> tracked e \_ _ -> release
 
 -- | キーボード。押しっぱなしのくり返しは、パソコンのキーリピートに任せずに自分でする

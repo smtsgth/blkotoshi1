@@ -91,126 +91,155 @@ enabled = do
   t <- G.token
   pure (on == Just true && t /= "")
 
+-- ===== 1回の共有の流れ =====
+-- run（3つの中身を読んでまとめる）→ send（Gist に書く）→ store（端末に入れる）→ adopt（画面に出す）。
+-- どこで終わっても finish を通して、鍵を返す
+
+-- | 共有の間で持つもの
+type Ctx =
+  { app :: App
+  , busy :: Ref.Ref Boolean -- この画面で共有の途中か（鍵の仕組みが無いブラウザでは、これだけが二重に走るのを止める）
+  , refused :: Ref.Ref String -- 使えなかったトークン（入れ直すか読み込み直すまで、くり返さない）
+  , release :: Ref.Ref (Effect Unit) -- 持っている鍵を返す
+  }
+
+-- | 自動共有の知らせを出す
+say :: String -> Effect Unit
+say = putText "gistSync"
+
+-- | 共有を終える：知らせを出して、鍵を返す
+finish :: Ctx -> String -> Effect Unit
+finish c text = do
+  Ref.write false c.busy
+  say text
+  join (Ref.read c.release)
+
+-- | 通信がうまくいかなかったとき
+failed :: Ctx -> G.Fail
+failed c status = do
+  when (G.refusedToken status) (G.token >>= flip Ref.write c.refused)
+  finish c (G.failText Tx.gist.syncOffline status)
+
+-- | 共有を始める。reload：設定が変わっていたら、読み込み直して反映する（起動したときだけ）
+run :: Ctx -> Boolean -> Effect Unit
+run c reload = do
+  running <- Ref.read c.busy
+  on <- enabled
+  t <- G.token
+  bad <- Ref.read c.refused
+  -- 2つのタブが同時にまとめると、同じ分を2回足すので、鍵を取れた1つだけが進む
+  unless (running || not on || t == bad) $ D.withLock U.syncLock false \release -> do
+    Ref.write release c.release
+    Ref.write true c.busy
+    base <- readBase
+    mine <- local c.app
+    -- Gist にまだ何も無いときは、この端末の中身をそのまま書く
+    let first = send c reload mine mine Nothing O.empty
+    G.find (failed c) case _ of
+      Nothing -> first
+      Just g -> G.content g U.syncFile (failed c) case _ of
+        Nothing -> first
+        Just body -> case remoteOf body of
+          Just theirs -> send c reload mine (merge base mine theirs.snap) (Just theirs.snap) theirs.tapes
+          -- 読めない中身（新しい版の形式など）は、上書きしない
+          Nothing -> finish c Tx.gist.syncBad
+
+-- | Gist のファイルの文字から、中身とリプレイを読む（形式か版が違えば Nothing）
+remoteOf :: String -> Maybe { snap :: Snap, tapes :: O.Object D.Json }
+remoteOf body = do
+  j <- toMaybe (D.parseJson body)
+  format <- D.field j "format" >>= D.asString
+  v <- D.field j "v" >>= D.asNumber
+  if format /= U.syncFormat || v /= toNumber U.syncVersion then Nothing
+  else snapOf j <#> \snap -> { snap, tapes: fromMaybe O.empty (D.field j "replays" >>= D.asObject) }
+
+-- | まとめた内容 merged を Gist に書いて（中身が同じなら書かない）、書けたら端末に入れる。
+-- | mine はまとめる前のこの端末の中身、theirs は Gist の中身、tapes は Gist のリプレイ
+send :: Ctx -> Boolean -> Snap -> Snap -> Maybe Snap -> O.Object D.Json -> Effect Unit
+send c reload mine merged theirs tapes = do
+  replays <- O.fromFoldable <<< A.catMaybes <$> for (S.replays merged.stats) \name -> do
+    here <- D.storeGet (Rp.prefix <> name)
+    pure (Tuple name <$> (here <|> O.lookup name tapes))
+  let next = store c reload mine merged replays
+  if map (same merged) theirs == Just true then next
+  else do
+    let body = D.stringify { format: U.syncFormat, v: U.syncVersion, settings: merged.settings, stats: merged.stats, replays }
+    G.put (O.singleton U.syncFile (notNull { content: body })) (failed c) next
+
+-- | まとめた内容を端末に入れる
+store :: Ctx -> Boolean -> Snap -> Snap -> O.Object D.Json -> Effect Unit
+store c reload mine merged replays = do
+  -- 通信中に切られていたら、端末は変えない
+  on <- enabled
+  if not on then finish c ""
+  else do
+    now <- local c.app
+    -- 通信中に変わっていなければそのまま、変わっていれば、その分を足す
+    let final = if same now mine then merged else merge (Just (baseOf mine)) now merged
+    -- 先に、どの成績も使っていないリプレイを消して空きを作り、成績を保存する
+    Rp.prune (S.replays final.stats <> S.replays now.stats)
+    saved <- D.storeTry "stats" final.stats
+    if not saved then do
+      -- 端末は変えない。Gist には mine の分が入っているので、そろえた内容は mine にする（次も二重に足さず、相手の分も消えない）
+      remember mine
+      finish c Tx.gist.syncNoRoom
+    else do
+      remember merged
+      adopt c reload final replays
+
+-- | 次にまとめるときの「前にそろえた内容」を覚える。覚えられなければ忘れる（次は初めてのときと同じようにまとめる）
+remember :: Snap -> Effect Unit
+remember snap = do
+  kept <- D.storeTry U.syncBaseKey snap
+  unless kept (D.storeRemove U.syncBaseKey)
+
+-- | 成績を保存できたあと：画面の成績・リプレイ・設定を final にする
+adopt :: Ctx -> Boolean -> Snap -> O.Object D.Json -> Effect Unit
+adopt c reload final replays = do
+  Ref.write final.stats c.app.stats
+  Rp.prune (S.replays final.stats)
+  for_ (S.replays final.stats) \name -> do
+    here <- D.storeGet (Rp.prefix <> name)
+    when (isNothing here) (for_ (O.lookup name replays) (D.storeTry (Rp.prefix <> name)))
+  -- 設定は、違う項目だけ書き換える
+  changed <- A.catMaybes <$> for (O.toUnfoldable final.settings) \(Tuple k v) -> do
+    old <- D.storeGet k
+    if map D.canon old == Just (D.canon v) then pure Nothing
+    else do
+      D.storeSet k v
+      pure (Just k)
+  Menu.renderRecord c.app
+  time <- D.fmtDate <$> D.dateNow
+  finish c (Tx.gist.synced time)
+  -- 設定が変わったとき：起動した直後の最初の画面なら読み込み直し、そうでなければ次に開いたときに反映すると知らせる
+  unless (A.null changed) do
+    game <- inGame c.app
+    first <- el "menuView" >>= flip D.matches ".hero"
+    if reload && first && not game then D.reload else say (Tx.gist.syncedLater time)
+
+-- ===== いつ行うか =====
+
+-- | ゲーム中でなく、この端末で前にそろえたときから変わっていればそろえる
+tick :: Ctx -> Effect Unit
+tick c = do
+  on <- enabled
+  game <- inGame c.app
+  when (on && not game) do
+    base <- readBase
+    mine <- local c.app
+    unless (D.canon base == D.canon (Just (baseOf mine))) (run c false)
+
 -- | 自動共有を始める。返すのは「今すぐそろえる」
 bindSync :: App -> Effect (Effect Unit)
 bindSync app = do
-  -- この画面で共有の途中か（鍵の仕組みが無いブラウザでは、これだけが二重に走るのを止める）
   busy <- Ref.new false
-  -- トークンが使えないときは、入れ直すか読み込み直すまで、くり返さない
   refused <- Ref.new ""
-  -- 持っている鍵を返す
   release <- Ref.new (pure unit :: Effect Unit)
-  let
-    say = putText "gistSync"
-
-    -- 1回の共有の流れ：run（3つの中身を読んでまとめる）→ send（Gist に書く）→ apply（端末に入れる）→ adopt（画面に出す）。
-    -- どこで終わっても finish を通して、鍵を返す
-
-    -- 共有を終える：知らせを出して、鍵を返す
-    finish text = do
-      Ref.write false busy
-      say text
-      join (Ref.read release)
-
-    -- 通信がうまくいかなかったとき
-    failed status = do
-      when (G.refusedToken status) (G.token >>= flip Ref.write refused)
-      finish (G.failText Tx.gist.syncOffline status)
-
-    -- reload：設定が変わっていたら、読み込み直して反映する（起動したときだけ）
-    run reload = do
-      running <- Ref.read busy
-      on <- enabled
-      t <- G.token
-      bad <- Ref.read refused
-      -- 2つのタブが同時にまとめると、同じ分を2回足すので、鍵を取れた1つだけが進む
-      unless (running || not on || t == bad) $ D.withLock U.syncLock false \done -> do
-        Ref.write done release
-        Ref.write true busy
-        base <- readBase
-        mine <- local app
-        G.find failed case _ of
-          Nothing -> send reload mine mine Nothing O.empty
-          Just g -> G.content g U.syncFile failed \text -> case text of
-            Nothing -> send reload mine mine Nothing O.empty
-            Just body -> case toMaybe (D.parseJson body) of
-              Just j
-                | (D.field j "format" >>= D.asString) == Just U.syncFormat
-                , (D.field j "v" >>= D.asNumber) == Just (toNumber U.syncVersion)
-                , Just theirs <- snapOf j ->
-                    send reload mine (merge base mine theirs) (Just theirs) (fromMaybe O.empty (D.field j "replays" >>= D.asObject))
-              -- 読めない中身（新しい版の形式など）は、上書きしない
-              _ -> finish Tx.gist.syncBad
-
-    -- まとめた内容 merged を Gist に書いて（中身が同じなら書かない）、書けたら端末に入れる
-    send reload mine merged theirs tapes = do
-      replays <- A.catMaybes <$> for (S.replays merged.stats) \name -> do
-        here <- D.storeGet (Rp.prefix <> name)
-        pure (Tuple name <$> (here <|> O.lookup name tapes))
-      let done = apply reload mine merged (O.fromFoldable replays)
-      if map (same merged) theirs == Just true then done
-      else do
-        let body = D.stringify { format: U.syncFormat, v: U.syncVersion, settings: merged.settings, stats: merged.stats, replays: O.fromFoldable replays }
-        G.put (O.singleton U.syncFile (notNull { content: body })) failed done
-
-    apply reload mine merged replays = do
-      -- 通信中に切られていたら、端末は変えない
-      on <- enabled
-      if not on then finish ""
-      else do
-        now <- local app
-        -- 通信中に変わっていなければそのまま、変わっていれば、その分を足す
-        let final = if same now mine then merged else merge (Just (baseOf mine)) now merged
-        -- 先に、どの成績も使っていないリプレイを消して空きを作り、成績を保存する
-        Rp.prune (S.replays final.stats <> S.replays now.stats)
-        saved <- D.storeTry "stats" final.stats
-        if not saved then do
-          -- 端末は変えない。Gist には mine の分が入っているので、そろえた内容は mine にする（次も二重に足さず、相手の分も消えない）
-          remember mine
-          finish Tx.gist.syncNoRoom
-        else do
-          remember merged
-          adopt reload final replays
-
-    -- 次にまとめるときの「前にそろえた内容」。覚えられなければ忘れる（次は初めてのときと同じようにまとめる）
-    remember snap = do
-      kept <- D.storeTry U.syncBaseKey snap
-      unless kept (D.storeRemove U.syncBaseKey)
-
-    -- 成績を保存できたあと：画面の成績・リプレイ・設定を final にする
-    adopt reload final replays = do
-      Ref.write final.stats app.stats
-      Rp.prune (S.replays final.stats)
-      for_ (S.replays final.stats) \name -> do
-        here <- D.storeGet (Rp.prefix <> name)
-        when (isNothing here) (for_ (O.lookup name replays) (D.storeTry (Rp.prefix <> name)))
-      changed <- A.catMaybes <$> for (O.toUnfoldable final.settings) \(Tuple k v) -> do
-        old <- D.storeGet k
-        if map D.canon old == Just (D.canon v) then pure Nothing
-        else do
-          D.storeSet k v
-          pure (Just k)
-      Menu.renderRecord app
-      time <- D.fmtDate <$> D.dateNow
-      finish (Tx.gist.synced time)
-      unless (A.null changed) do
-        game <- inGame app
-        first <- el "menuView" >>= flip D.matches ".hero"
-        if reload && first && not game then D.reload else say (Tx.gist.syncedLater time)
-
-    -- ゲーム中でなく、この端末で前にそろえたときから変わっていればそろえる
-    tick = do
-      on <- enabled
-      game <- inGame app
-      when (on && not game) do
-        base <- readBase
-        mine <- local app
-        unless (D.canon base == D.canon (Just (baseOf mine))) (run false)
-
-  void (D.setInterval_ U.syncEvery tick)
+  let c = { app, busy, refused, release }
+  void (D.setInterval_ U.syncEvery (tick c))
   D.onDoc "visibilitychange" \_ -> do
     hidden <- D.docHidden
     game <- inGame app
-    unless (hidden || game) (run false)
-  run true
-  pure (run false)
+    unless (hidden || game) (run c false)
+  run c true
+  pure (run c false)
