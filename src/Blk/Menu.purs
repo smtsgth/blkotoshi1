@@ -23,7 +23,7 @@ import Blk.Data.Look (titleColors)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( Settings, SoundSet, adjustRepeat, bgPreviewScale, comboExamples, confirmMs, confirmSlack, doneMs, menuDuck, miniFpsChoices, previewSounds
-  , resultGuardMs, swatchPieces, tipMs )
+  , resultGuardMs, swatchPieces, tipHoldMs, tipMs )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine as E
@@ -460,16 +460,18 @@ renderAI app = do
         -- 名前と、説明の吹き出しを開く「？」（name が同じ details は、1つだけ開く）
         name =
           "<span class=\"pname\"><label for=\"pr-" <> p.key <> "\"><b>" <> p.label <> "</b></label>"
-            <> "<details class=\"tip\" name=\"tip\"><summary aria-label=\"" <> Tx.menu.tipLabel p.label <> "\">" <> Tx.menu.tipMark <> "</summary><small>" <> p.hint <> "</small></details></span>"
+            <> "<details class=\"tip\" name=\"tip\"><summary aria-label=\"" <> Tx.menu.tipLabel p.label <> "\">" <> Tx.menu.tipMark <> "</summary></details></span>"
+        -- 説明の吹き出し。出すのは CSS（「？」で開いた・見出し・？・つまみに重ねた）と、下の moving（つまみを動かした）
+        bubble = "<small class=\"bub\">" <> p.hint <> "</small>"
         body = case p.kind of
           -- オン・オフの項目
           Toggle t ->
             "<div class=\"param toggle\">" <> name
-              <> "<input type=\"checkbox\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" " <> (if t.get c then "checked" else "") <> "></div>"
+              <> "<input type=\"checkbox\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" " <> (if t.get c then "checked" else "") <> ">" <> bubble <> "</div>"
           -- スライダーの項目（名前の右に、今の値を出す）
           Slider sl ->
             "<div class=\"param\"><div class=\"phead\">" <> name <> "<output id=\"out-" <> p.key <> "\">" <> fmtParam sl.step sl.unit (sl.get c) <> "</output></div>"
-              <> "<input type=\"range\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" min=\"" <> jsNum sl.min <> "\" max=\"" <> jsNum sl.max <> "\" step=\"" <> jsNum sl.step <> "\" value=\"" <> jsNum (sl.get c) <> "\"></div>"
+              <> "<input type=\"range\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" min=\"" <> jsNum sl.min <> "\" max=\"" <> jsNum sl.max <> "\" step=\"" <> jsNum sl.step <> "\" value=\"" <> jsNum (sl.get c) <> "\">" <> bubble <> "</div>"
       in
         { group: if p.group /= "" then p.group else acc.group, html: acc.html <> head <> body }
   putHtml "paramList" (A.foldl step { group: "", html: "" } AC.params).html
@@ -505,6 +507,17 @@ bindAI :: App -> Effect Unit
 bindAI app = do
   -- スライダーとスイッチは作り直すので、まとめて入れ物で受けて、data-key でどの項目かを見る
   paramList <- el "paramList"
+  -- つまみを動かした項目の説明を少しの間出す。shown：今出している項目と、消すタイマー
+  shown <- Ref.new Nothing
+  let
+    showTip t = do
+      Ref.read shown >>= traverse_ \old -> do
+        D.clearTimeout_ old.timer
+        D.toggleClass old.el "moving" false
+      (toMaybe <$> D.closest t ".param") >>= traverse_ \param -> do
+        D.toggleClass param "moving" true
+        timer <- D.setTimeout_ tipHoldMs (D.toggleClass param "moving" false)
+        Ref.write (Just { el: param, timer }) shown
   D.on paramList "input" \e -> do
     let t = D.target e
     key <- fromMaybe "" <<< toMaybe <$> D.getData t "key"
@@ -514,6 +527,7 @@ bindAI app = do
       case p.kind of
         Toggle tg -> D.getChecked t >>= \v -> modifyAI app i (tg.set v)
         Slider sl -> do
+          showTip t
           v <- numOf <$> D.getValue t
           modifyAI app i (sl.set v)
           putText ("out-" <> key) (fmtParam sl.step sl.unit v)

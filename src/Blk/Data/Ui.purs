@@ -163,6 +163,10 @@ menuDuck = 0.5
 resultGuardMs :: Int
 resultGuardMs = 700
 
+-- | CPU の調整画面で、つまみを動かし終えてから、説明の吹き出しを消すまでの時間(ms)
+tipHoldMs :: Int
+tipHoldMs = 1500
+
 -- | 「全AIに反映しました」「消しました」を元の表示に戻すまでの時間(ms)
 doneMs :: Int
 doneMs = 1400
