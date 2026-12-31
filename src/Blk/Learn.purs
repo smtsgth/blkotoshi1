@@ -38,7 +38,7 @@ import Blk.Net as N
 import Blk.Net (fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
-import Blk.Data.AI (learnConfig)
+import Blk.Data.AI (Foe, learnConfig, presets)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, maxWorkers, revokeMs, slotMax, slotNameMax)
 import Blk.Stats as S
@@ -91,6 +91,41 @@ errFile = "file"
 noErr :: { at :: String, text :: String }
 noErr = { at: "", text: "" }
 
+-- | 対戦相手の選び方のうち、プリセットと保存枠でないもの：学習中の重み・今の重み・最初の重み
+foeSame :: String
+foeSame = "same"
+
+foeCurrent :: String
+foeCurrent = "cur"
+
+foeInitial :: String
+foeInitial = "initial"
+
+-- | 対戦相手の選択肢。CPU は手で決めた式のプリセット、重みは今の重み・最初の重み・保存枠
+foeChoices :: St -> Array { id :: String, name :: String }
+foeChoices s =
+  [ { id: foeSame, name: Tx.learn.foeSame } ]
+    <> map (\p -> { id: p.id, name: p.name }) (A.filter (not <<< _.cfg.useNet) presets)
+    <> [ { id: foeCurrent, name: Tx.learn.current }, { id: foeInitial, name: Tx.learn.initial } ]
+    <> map (\sl -> { id: slotFoe sl, name: sl.name }) s.slots
+
+slotFoe :: Slot -> String
+slotFoe sl = "slot:" <> D.stringify sl.t
+
+-- | i 番目の相手（0 が P2）に選んでいるもの（選んでいた枠が消えていたら、学習中の重み）
+foeAt :: St -> Int -> String
+foeAt s i =
+  let id = fromMaybe foeSame (A.index s.foes i)
+  in if A.any (\c -> c.id == id) (foeChoices s) then id else foeSame
+
+-- | 選んだ相手を、学習の条件の形にする。cur：今の重み
+foeOf :: St -> Array Number -> String -> Foe
+foeOf s cur id
+  | id == foeCurrent = { cpu: "", w: cur }
+  | id == foeInitial = { cpu: "", w: initial }
+  | Just sl <- A.find (\x -> slotFoe x == id) s.slots = { cpu: "", w: sl.w }
+  | otherwise = { cpu: if id == foeSame then "" else id, w: [] }
+
 -- | 画面側の設定から作る学習の条件（盤面の大きさ・出てくるブロック・おじゃま）
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
@@ -123,6 +158,7 @@ type St =
   , dest :: Int -- 学習結果の保存先（destSame：学習する重みと同じ、destCurrent：今の重み、destNew：新しく保存、i：保存した i 番目）
   , outTo :: Maybe Int -- 学習中の書き戻し先（Nothing：今の重み、Just i：保存した i 番目）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
+  , foes :: Array String -- P2 からの対戦相手（foeSame・プリセットの id・foeCurrent・foeInitial・「slot:時刻」。保存は blk-learnfoes）
   }
 
 -- | 学習画面の状態の本体（モジュール全体で1つ）
@@ -130,7 +166,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
-    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], ask: "", target: Nothing }
+    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, foes: [], slots: [], ask: "", target: Nothing }
 
 -- | 画面なしの学習をしている最中か
 busy :: Effect Boolean
@@ -189,8 +225,9 @@ init = do
   players <- playersOr <$> getI "learnplayers" (if versus then 2 else 1)
   awake <- getB "learnawake" true
   par <- parOr <$> getI "learnpar" 0
+  foes <- D.storeGet "learnfoes" <#> \v -> map (fromMaybe foeSame <<< D.asString) (fromMaybe [] (v >>= D.asArray))
   slots <- readSlots
-  Ref.modify_ (_ { total = total, fmt = fmt, players = players, awake = awake, par = par, slots = slots }) st
+  Ref.modify_ (_ { total = total, fmt = fmt, players = players, awake = awake, par = par, foes = foes, slots = slots }) st
 
 -- | 今の重みを、最初から入れてある重みにする（形が合わなければ乱数）
 useInitial :: Effect Unit
@@ -325,6 +362,7 @@ render = do
         -- 学習の条件：人数・並列の数（0 は自動）。学習中は変えられない
         <> field "players" Tx.learn.players "seg"
           (A.foldMap (\n -> learnBtn ("players:" <> show n) (pressed (s.players == n) <> disabledIf s.running) (Tx.common.people n)) (A.range 1 maxPlayers))
+        <> foesHtml s
         <> field "par" Tx.learn.par "seg"
           (A.foldMap (\n -> learnBtn ("par:" <> show n) (pressed (s.par == n) <> disabledIf s.running) (if n == 0 then Tx.learn.auto else show n)) (A.range 0 maxWorkers))
         -- どの重みから学習するか、結果をどこへ書くか
@@ -345,6 +383,16 @@ render = do
     -- 打っていた文字を戻す（画面を作り直すと、欄が空になる）
     toMaybe <$> D.byIdN "slotName" >>= traverse_ (flip D.setValue s.slotName)
     toMaybe <$> D.byIdN "b64Box" >>= traverse_ (flip D.setValue s.b64)
+
+-- | 「対戦相手」の欄：P2 から人数ぶんの行（1人なら出さない）
+foesHtml :: St -> String
+foesHtml s
+  | s.players < 2 = ""
+  | otherwise = field "foes" Tx.learn.foes "foes" (A.foldMap row (A.range 0 (s.players - 2)))
+      where
+      row i = "<div class=\"foe\"><b>P" <> show (i + 2) <> "</b><div class=\"chips\">"
+        <> A.foldMap (\c -> slotChip s ("foe:" <> show i <> ":" <> c.id) (foeAt s i == c.id) c.name) (foeChoices s)
+        <> "</div></div>"
 
 -- | 打っている途中の名前と base64 の欄の文字を覚える（欄の文字が変わるたびに呼ぶ）
 keepTyped :: Effect Unit
@@ -705,6 +753,11 @@ action a ts = do
     _ | Just i <- idxOf "par:" -> idle do
       Ref.modify_ (_ { par = parOr i }) st
       D.storeSet "learnpar" (parOr i)
+    -- 対戦相手：「foe:席:選択」（席は1桁）
+    _ | Just v <- after "foe:", Just i <- fromString (Str.take 1 v) -> idle do
+      let foes = map (\k -> if k == i then Str.drop 2 v else foeAt s k) (A.range 0 (maxPlayers - 2))
+      Ref.modify_ (_ { foes = foes }) st
+      D.storeSet "learnfoes" foes
     _ | Just n <- idxOf "players:" -> idle do
       Ref.modify_ (_ { players = playersOr n }) st
       D.storeSet "learnplayers" (playersOr n)
@@ -831,9 +884,14 @@ startTraining s ts = do
       )
       st
     D.setWake s.awake
+    curNet <- N.current
+    let
+      -- 相手の重みは、始めたときのものを固定する
+      held = N.copyOf curNet
+      foes = if s.players < 2 then [] else map (foeOf s held <<< foeAt s) (A.range 0 (s.players - 2))
     -- 全部のワーカーに、同じ重みと条件を渡して始める（腕前をときどき測るのは、最初の1つだけ）
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-      D.postMsg w { cmd: "start", w: N.copyOf cur, cfg: configOf s.players ts, periodic: i == 0, k: A.length ws }
+      D.postMsg w { cmd: "start", w: N.copyOf cur, cfg: (configOf s.players ts) { foes = foes }, periodic: i == 0, k: A.length ws }
 
 -- | 学習の結果を書き戻す枠（Nothing：今の重み）。「結果の保存先」の選び方で決まる
 outOf :: St -> Maybe Int

@@ -1,6 +1,6 @@
 -- | ニューラルネットの学習用の自己対戦。画面には何も描かず、盤面をビットの並びで持って、
 -- | 置き場所を選んでは「置いたあとの盤面の価値」を学習する（TD 学習／Q 学習）。
--- | 1〜4人が同じ重みで順番に打ち、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
+-- | 1〜4人が順番に打ち（P1 が学習する重み。ほかの席は、同じ重みか、選んだ CPU・固定の重み）、消したラインでほかの1人におじゃまを送る（本番のルールと同じ表・同じせり上がり）。
 -- | 1人のときは、ただ積み上げる練習になる。重みは配列のままその場で書き換える
 -- | 後半は学習ワーカー（js/trainworker.js → workerMain。メッセージの橋渡しは Dom.js）
 module Blk.Train
@@ -21,13 +21,15 @@ import Data.Array as A
 import Data.Foldable (foldM, foldl, for_, sum)
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Nullable (toMaybe, toNullable)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
 import Data.Number (pow)
 import Effect.Ref as Ref
-import Blk.Bits (Env, mkEnvDedup, placements, riseGarbage)
-import Blk.Data.AI (Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, sliceMs)
+import Blk.AI as AI
+import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
+import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, presets, progressEvery, sliceMs, soon, soonMargin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -76,13 +78,13 @@ newBag c = case c.pieces of
 bagLookahead :: Int
 bagLookahead = 3
 
--- | 袋を、先読みに足りる（bagLookahead 個以上）まで補う。bag の先頭が今のブロック、そのあとが次のブロック
-fill :: Config -> Side -> Effect Side
-fill c s
-  | A.length s.bag >= bagLookahead = pure s
+-- | 袋を n 個以上まで補う。bag の先頭が今のブロック、そのあとが次のブロック
+fill :: Config -> Int -> Side -> Effect Side
+fill c n s
+  | A.length s.bag >= n = pure s
   | otherwise = do
       more <- newBag c
-      fill c s { bag = s.bag <> more }
+      fill c n s { bag = s.bag <> more }
 
 -- | 1つをランダムに選ぶ（空なら Nothing）
 randomOf :: forall a. Array a -> Effect (Maybe a)
@@ -90,14 +92,65 @@ randomOf xs = if A.null xs then pure Nothing else A.index xs <$> randomInt 0 (A.
 
 -- ===== 1手 =====
 
+-- | 打った手：置いたあとの盤面、消した行数、送れる段数、連続消去の数、袋から使ったブロックの数、そのあとの HOLD
+type Done = { b :: Array Int, cleared :: Int, atk :: Int, combo :: Int, used :: Int, hold :: String }
+
+-- | 打った手を反映する：攻撃で自分のおじゃまを打ち消し、消せなかったらせり上がる。send：相手に送る段数
+settle :: Config -> Env -> Side -> Done -> Effect { me :: Side, send :: Int }
+settle c env s d = do
+  let
+    -- 残った攻撃が相手に送る分。ready：待つ手数が過ぎて、せり上がれるおじゃま
+    cancel = offsetGarbage d.atk s.incoming
+    ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
+    rises = d.cleared == 0 && ready.n > 0
+  risen <-
+    if rises then do
+      hole <- randomInt 0 (c.cols - 1)
+      pure (riseGarbage env d.b ready.n hole)
+    else pure (Just d.b)
+  let
+    -- 待っているおじゃまは、1手ごとに1つ古くなる（age）
+    incoming' = map (\g -> g { age = g.age + 1 }) (if rises then ready.rest else cancel.incoming)
+    me = s { bits = fromMaybe d.b risen, combo = d.combo, incoming = incoming', lines = s.lines + d.cleared, moves = s.moves + 1
+           , bag = A.drop d.used s.bag, hold = d.hold, alive = risen /= Nothing }
+  pure { me, send: cancel.left }
+
+-- | CPU の相手の1手。考え方は本番の CPU と同じ（Blk.AI）。plain は、同じ盤面をまとめない形の表（答えの向きと列で引くため）
+cpuMove :: Config -> Env -> AIParams -> Side -> Effect { me :: Side, send :: Int }
+cpuMove c plain p s0 = do
+  let depth = round p.depth
+  s <- fill c (max bagLookahead (depth + 2)) s0
+  let
+    cur = fromMaybe "I" (A.index s.bag 0)
+    queue = A.take (max 2 (depth + 1)) s.bag
+    rest = A.drop 1 queue
+    -- HOLD したときに置くブロック（HOLD が空なら次のブロック）
+    held = if s.hold == "" then fromMaybe "" (A.head rest) else s.hold
+    alt = if c.useHold && p.useHold then Just (if s.hold == "" then rest else A.cons s.hold rest) else Nothing
+    cfg = AI.configFor p
+      { pieces: c.pieces, upcoming: A.take (min depth soon + soonMargin + 1) s.bag <> [ s.hold ], pending: totalGarbage s.incoming, net: Nothing }
+  res <- AI.decide { bits: s.bits, queue, alt: toNullable alt, hold: s.hold, altHold: cur, cfg, cols: c.cols, rows: c.rows }
+  let
+    kind = if res.hold then held else cur
+    found = do
+      plan <- toMaybe res.plan
+      A.find (\q -> q.r == plan.r && q.x == plan.x) (placements plain s.bits kind)
+  case found of
+    Nothing -> pure { me: s { alive = false }, send: 0 }
+    Just q -> do
+      let combo = if q.cleared > 0 then s.combo + 1 else 0
+      settle c plain s
+        { b: q.b, cleared: q.cleared, atk: attackFor c.comboRate q.cleared combo, combo
+        , used: if res.hold && s.hold == "" then 2 else 1, hold: if res.hold then cur else s.hold }
+
 -- | 1手：①今のブロック（と、HOLD を使う設定なら HOLD した場合）の全置き方について「その手の加点 + 割引×盤面の価値」を出し、いちばん高いものを選ぶ
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
 -- | 置ける場所がないか、せり上がりで積み上がりきったら負け：最後に置いたあとの盤面の目標を deathValue にして学習する。
--- | 戻り値は自分の次の状態と、相手に送る段数
-move :: Config -> Env -> Weights -> Side -> Effect { me :: Side, send :: Int }
-move c env w s0 = do
-  s <- fill c s0
+-- | learns が false（固定の重みの相手）なら、打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
+move :: Config -> Env -> Weights -> Boolean -> Side -> Effect { me :: Side, send :: Int }
+move c env w learns s0 = do
+  s <- fill c bagLookahead s0
   let
     -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
     cur = fromMaybe "I" (A.index s.bag 0)
@@ -133,42 +186,37 @@ move c env w s0 = do
       -- ときどきランダムに置く（いろいろな盤面を経験するため）
       u <- random
       chosen <- if u < c.eps then fromMaybe best <$> randomOf cands else pure best
-      let
-        -- 攻撃で、まず自分のおじゃまを打ち消す（残りが相手に送る分）。ready：待つ手数が過ぎて、せり上がれるおじゃま
-        cancel = offsetGarbage chosen.atk s.incoming
-        ready = takeGarbage (\g -> g.age >= c.delay) cancel.incoming
-      -- 消せなかったときは、せり上がれるおじゃまがせり上がる
-      rising <-
-        if chosen.p.cleared == 0 && ready.n > 0 then do
-          hole <- randomInt 0 (c.cols - 1)
-          pure (Tuple ready.n (riseGarbage env chosen.p.b ready.n hole))
-        else pure (Tuple 0 (Just chosen.p.b))
-      let
-        -- 待っているおじゃまは、1手ごとに1つ古くなる（age）
-        incoming' = map (\g -> g { age = g.age + 1 }) (if chosen.p.cleared == 0 && ready.n > 0 then ready.rest else cancel.incoming)
-        base = s { combo = chosen.combo, incoming = incoming', lines = s.lines + chosen.p.cleared, moves = s.moves + 1, prev = Just chosen.f
-                 , bag = A.drop chosen.o.used s.bag, hold = chosen.o.hold }
-      case rising of
-        Tuple _ Nothing -> do
-          -- せり上がりで積み上がりきった
-          learnPrev base N.deathValue
-          pure { me: base { bits = chosen.p.b, alive = false }, send: cancel.left }
-        Tuple _ (Just b') -> pure { me: base { bits = b' }, send: cancel.left }
+      r <- settle c env s
+        { b: chosen.p.b, cleared: chosen.p.cleared, atk: chosen.atk, combo: chosen.combo, used: chosen.o.used, hold: chosen.o.hold }
+      let me = r.me { prev = Just chosen.f }
+      -- せり上がりで積み上がりきった
+      unless me.alive (learnPrev me N.deathValue)
+      pure { me, send: r.send }
   where
   -- 前の盤面の価値を target に近づける
-  learnPrev s target = for_ s.prev \pf -> void (N.learn w pf target c.lr)
+  learnPrev s target = when learns (for_ s.prev \pf -> void (N.learn w pf target c.lr))
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
 type GameStat = { moves :: Int, lines :: Int, winner :: Int }
 
 -- | 1ゲーム遊んで学習する。winner：勝った人の番号（1〜）、0は引き分け（手数の上限）か1人用
--- | 全員が同じ重みで、順番に1手ずつ打つ。おじゃまは生き残っている相手の1人にランダムに送る
+-- | 順番に1手ずつ打つ（相手は c.foes。指定が無ければ、同じ重みで打って学ぶ）。おじゃまは生き残っている相手の1人にランダムに送る
 playGame :: Config -> Weights -> Effect GameStat
 playGame c0 w = do
   c <- resolve c0
   let
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players
+    plain = mkEnv c.cols c.rows
+    -- i 番目の人が固定の相手（CPU か固定の重み）か
+    fixed i = i > 0 && maybe false (\f -> f.cpu /= "" || not (A.null f.w)) (A.index c.foes (i - 1))
+    -- i 番目の人の1手
+    act i me
+      | not (fixed i) = move c env w true me
+      | otherwise = case A.index c.foes (i - 1) of
+          Just f | Just p <- A.find (\x -> x.id == f.cpu) presets -> cpuMove c plain p.cfg me
+          Just f -> move (c { eps = 0.0 }) env f.w false me
+          Nothing -> move c env w true me
     stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
@@ -183,7 +231,7 @@ playGame c0 w = do
           Just me
             | not me.alive -> turn sides ((i + 1) `mod` np) n
             | otherwise -> do
-                r <- move c env w me
+                r <- act i me
                 let
                   -- 自分の手のあとの盤面と、おじゃまを送れる相手（生き残っているほかの人）
                   sides1 = fromMaybe sides (A.updateAt i r.me sides)
@@ -199,7 +247,8 @@ playGame c0 w = do
                 if np == 1 then
                   if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
                 -- 残り1人になったら、その人の勝ち
-                else if A.length alive <= 1 then
+                -- 学習する人が残っていなければ（固定の相手どうしだけ）、そこで終わる
+                else if A.length alive <= 1 || A.all fixed (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
                   pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
   turn (A.replicate np (newSide env)) 0 0

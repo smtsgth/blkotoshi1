@@ -148,13 +148,6 @@ needsPlan ctl = do
   s <- Ref.read ctl.st
   pure (not g.over && s.forId /= g.pieceId && s.asked /= g.pieceId)
 
--- | 高く積むのを許す度合い（0〜1。値は AD.risk）
-riskFor :: String -> Number
-riskFor = case _ of
-  "mix" -> AD.risk.mix
-  "pento" -> AD.risk.pento
-  _ -> AD.risk.tetro
-
 -- | 考えてもらうときに渡すもの
 request :: Maybe N.Weights -> Game -> AIParams -> AI.Request
 request net g c =
@@ -163,11 +156,6 @@ request net g c =
     hp = E.holdPreview g
     alt = if c.useHold && g.cfg.holdCount > 0 && g.canHold && hp.kind /= "" then Just (A.cons hp.kind hp.rest) else Nothing
     depth = floor c.depth
-    -- 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
-    wTetris = if g.cfg.pieces == "pento" then 0.0 else c.wTetris
-    -- 5行消しは、5マスの棒（I5）がもうすぐ来るとき（先読みの範囲か HOLD にあるとき）だけ狙う
-    stickSoon = A.elem "I5" ([ g.piece.kind ] <> A.take (min depth soon + soonMargin) g.queue <> g.holds)
-    wPenta = if g.cfg.pieces /= "tetro" && stickSoon then c.wPenta else 0.0
   in
     -- 盤面は1行を1つの整数にして渡す（Bits）。queue は、今のブロックを先頭にした NEXT の並び
     { bits: Bits.toBits g.board
@@ -176,9 +164,10 @@ request net g c =
     -- 今の HOLD のブロック（枠がいくつあっても、入っている最初の1つ）と、HOLD したあとのもの
     , hold: fromMaybe "" (A.find (_ /= "") g.holds)
     , altHold: fromMaybe "" (A.find (_ /= "") hp.holds)
-    , cfg:
-        { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
-        , depth, width: floor c.width, pending: E.pending g, wTetris, wPenta, risk: riskFor g.cfg.pieces, net: toNullable net }
+    , cfg: AI.configFor c
+        { pieces: g.cfg.pieces
+        , upcoming: [ g.piece.kind ] <> A.take (min depth soon + soonMargin) g.queue <> g.holds
+        , pending: E.totalGarbage g.incoming, net }
     , cols: g.cfg.cols
     , rows: g.cfg.rows
     }

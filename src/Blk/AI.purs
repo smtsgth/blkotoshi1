@@ -8,6 +8,8 @@ module Blk.AI
   , Plan
   , Result
   , decide
+  , Situation
+  , configFor
   , workerMain
   ) where
 
@@ -16,7 +18,7 @@ import Prelude
 import Data.Array as A
 import Data.Foldable (all, foldM, foldl)
 import Data.Function.Uncurried (Fn7, mkFn7, runFn2, runFn7)
-import Data.Int (toNumber)
+import Data.Int (floor, toNumber)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Nullable (Nullable, toMaybe, toNullable)
@@ -26,7 +28,7 @@ import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
-import Blk.Data.AI (goalWeights, soon)
+import Blk.Data.AI (AIParams, goalWeights, risk, soon)
 import Blk.Engine (attackTable, pentaLines, tetrisLines)
 import Blk.Net as N
 import Blk.Dom as D
@@ -52,6 +54,27 @@ type AICfg =
   , pending :: Int
   , risk :: Number
   , net :: Nullable (Array Number) -- ニューラルネットの重み。あれば、盤面の評価にこちらを使う
+  }
+
+-- | 考えるときの状況。pieces：出てくるブロック、upcoming：今のブロック・見えている NEXT・HOLD（5行消しを狙うかを決める）、
+-- | pending：待っているおじゃまの段数、net：ニューラルネットの重み
+type Situation = { pieces :: String, upcoming :: Array String, pending :: Int, net :: Maybe (Array Number) }
+
+-- | CPU の設定と状況から、考えるときの設定を作る
+configFor :: AIParams -> Situation -> AICfg
+configFor c now =
+  { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
+  -- 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
+  , wTetris: if now.pieces == "pento" then 0.0 else c.wTetris
+  -- 5行消しは、5マスの棒（I5）がもうすぐ来るときだけ狙う
+  , wPenta: if now.pieces /= "tetro" && A.elem "I5" now.upcoming then c.wPenta else 0.0
+  , depth: floor c.depth, width: floor c.width, pending: now.pending
+  -- 高く積むのを許す度合い（値は Blk.Data.AI の risk）
+  , risk: case now.pieces of
+      "mix" -> risk.mix
+      "pento" -> risk.pento
+      _ -> risk.tetro
+  , net: toNullable now.net
   }
 
 -- | queue[0] が今のブロック、queue[1..] が次以降。alt は HOLD した場合の並び

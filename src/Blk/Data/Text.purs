@@ -224,6 +224,7 @@ type Learn =
   , winRate :: String -> String, stopped :: String, bench :: String -> String -> String -> String, noBench :: String
   -- ボタンと項目
   , start :: String, stop :: String, players :: String, par :: String, auto :: String
+  , foes :: String, foeSame :: String
   , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
   , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, reallyInitial :: String, reallyUse :: String, total :: Int -> String
   -- 重みの保存とファイル
@@ -255,6 +256,7 @@ learn =
   -- 操作と選ぶ項目の名前
   , start: "学習を始める", stop: "学習を止める"
   , players: "自己対戦の人数", par: "並列の数", auto: "自動"
+  , foes: "対戦相手", foeSame: "自分と同じ"
   , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
   , dest: "結果の保存先", same: "同じ", newSlot: "新しく保存"
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
@@ -305,6 +307,13 @@ learnTips =
       [ "画面なしの高速な自己対戦で学ぶ"
       , "2〜" <> show maxPlayers <> "人：最後の1人まで対戦／1人：おじゃまなしで積む練習"
       , "盤面・ブロック・おじゃまは、今のメニューの設定"
+      , "学習中は変えられない"
+      ]
+  , Tuple "foes"
+      [ "P2 から順に、相手を選ぶ（学習するのは P1）"
+      , "自分と同じ：学習中の重みで打ち、相手の手からも学ぶ"
+      , "CPU・重み：打つだけ。重みは先読みなし"
+      , "「つよい」「さいきょう」は考える量が多く、学習が遅くなる"
       , "学習中は変えられない"
       ]
   , Tuple "par"
