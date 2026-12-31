@@ -244,13 +244,18 @@ body:not(.watch) .pane { cursor: default; }
 .seg button:disabled[aria-pressed=true] { color: var(--ink); }
 .params { display: flex; flex-direction: column; gap: 12px; }
 .params h3 { margin: 6px 0 -4px; font-size: 13px; color: var(--dim); font-weight: 500; }
-.param { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 14px; padding: 10px 12px; }
-.param label { display: flex; justify-content: space-between; gap: 8px; }
+.param { position: relative; display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 14px; padding: 10px 12px; }
+.phead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pname { display: flex; align-items: center; gap: 8px; }
 .param output { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--acc); }
-.param small { font-size: 13px; color: var(--dim); }
-.toggle { flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer; }
-.toggle > span { display: flex; flex-direction: column; }
-.toggle input { width: 26px; height: 26px; flex: none; accent-color: var(--acc); }
+/* 項目の説明：「？」を押すと、項目の上に吹き出しを出す */
+.tip summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--panel); color: var(--acc); font-weight: 800; box-shadow: 0 2px 0 rgba(0, 0, 0, .15); cursor: pointer; user-select: none; }
+.tip summary::-webkit-details-marker { display: none; }
+.tip[open] summary { background: var(--acc); color: #fff; }
+.tip small { position: absolute; z-index: 5; left: 0; right: 0; bottom: calc(100% + 6px); padding: 10px 12px; border-radius: 14px; border: 2px solid var(--acc); background: var(--panel); color: var(--ink); font-size: 13px; box-shadow: 0 6px 16px rgba(0, 0, 0, .25); }
+.tip small::after { content: ""; position: absolute; top: 100%; left: 24px; border: 8px solid transparent; border-top-color: var(--acc); }
+.toggle { flex-direction: row; align-items: center; justify-content: space-between; }
+.toggle input { cursor: pointer; width: 26px; height: 26px; flex: none; accent-color: var(--acc); }
 
 @media (max-width: 360px) {
   .swatch { font-size: 11px; }

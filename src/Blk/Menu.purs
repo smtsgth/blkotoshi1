@@ -457,16 +457,19 @@ renderAI app = do
     step acc p =
       let
         head = if p.group /= "" && p.group /= acc.group then "<h3>" <> p.group <> "</h3>" else ""
+        -- 名前と、説明の吹き出しを開く「？」（name が同じ details は、1つだけ開く）
+        name =
+          "<span class=\"pname\"><label for=\"pr-" <> p.key <> "\"><b>" <> p.label <> "</b></label>"
+            <> "<details class=\"tip\" name=\"tip\"><summary aria-label=\"" <> Tx.menu.tipLabel p.label <> "\">" <> Tx.menu.tipMark <> "</summary><small>" <> p.hint <> "</small></details></span>"
         body = case p.kind of
           -- オン・オフの項目
           Toggle t ->
-            "\n        <label class=\"param toggle\">\n          <span><b>" <> p.label <> "</b><small>" <> p.hint <> "</small></span>\n"
-              <> "          <input type=\"checkbox\" data-key=\"" <> p.key <> "\" " <> (if t.get c then "checked" else "") <> ">\n        </label>"
+            "<div class=\"param toggle\">" <> name
+              <> "<input type=\"checkbox\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" " <> (if t.get c then "checked" else "") <> "></div>"
           -- スライダーの項目（名前の右に、今の値を出す）
           Slider sl ->
-            "\n      <div class=\"param\">\n        <label for=\"pr-" <> p.key <> "\"><b>" <> p.label <> "</b><output id=\"out-" <> p.key <> "\">" <> fmtParam sl.step sl.unit (sl.get c) <> "</output></label>\n"
-              <> "        <input type=\"range\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" min=\"" <> jsNum sl.min <> "\" max=\"" <> jsNum sl.max <> "\" step=\"" <> jsNum sl.step <> "\" value=\"" <> jsNum (sl.get c) <> "\">\n"
-              <> "        <small>" <> p.hint <> "</small>\n      </div>"
+            "<div class=\"param\"><div class=\"phead\">" <> name <> "<output id=\"out-" <> p.key <> "\">" <> fmtParam sl.step sl.unit (sl.get c) <> "</output></div>"
+              <> "<input type=\"range\" id=\"pr-" <> p.key <> "\" data-key=\"" <> p.key <> "\" min=\"" <> jsNum sl.min <> "\" max=\"" <> jsNum sl.max <> "\" step=\"" <> jsNum sl.step <> "\" value=\"" <> jsNum (sl.get c) <> "\"></div>"
       in
         { group: if p.group /= "" then p.group else acc.group, html: acc.html <> head <> body }
   putHtml "paramList" (A.foldl step { group: "", html: "" } AC.params).html

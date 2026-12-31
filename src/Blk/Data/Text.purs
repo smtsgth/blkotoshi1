@@ -89,7 +89,7 @@ type Menu =
   , start :: String, restart :: String, again :: String
   , pauseTitle :: String, pauseNote :: String
   -- AI の調整画面の見出しと、「全員に反映」したときの文
-  , aiTitle :: String -> String, copiedAll :: String
+  , aiTitle :: String -> String, tipMark :: String, tipLabel :: String -> String, copiedAll :: String
   -- 成績を消すボタンの、1回目と2回目を押したあとの文
   , clearAgain :: String, cleared :: String
   -- 効果音の一覧の見出し（種類の数）と、小さい盤面を描く速さ
@@ -112,6 +112,7 @@ menu =
   , pauseTitle: "一時停止"
   , pauseNote: "CPUの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
   , aiTitle: \name -> name <> " のCPU"
+  , tipMark: "？", tipLabel: \name -> name <> "の説明" -- 項目の説明の吹き出しを開くボタン
   , copiedAll: "全CPUに反映しました"
   , clearAgain: "もう一度押すと消えます", cleared: "消しました" -- 「成績をすべて消す」のボタン
   , sfxTitle: \n -> "効果音を試聴（" <> show n <> "種類）"
