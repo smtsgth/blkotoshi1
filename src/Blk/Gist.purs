@@ -1,4 +1,4 @@
--- | Gist での送受信（メニューの「設定・成績・重みの保存と復元」の中の「Gist で送受信」。重みの送受信は、学習の画面の下にも同じものを出す）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
+-- | Gist での送受信（メニューの「設定・成績・重みの保存と復元」の中の「Gist（GitHub）で送受信・自動共有」。重みの送受信は、学習の画面の下にも同じものを出す）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
 -- | ファイルは、目印（marker）、自動共有のもの（Blk.Sync）、手動で送る設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
 -- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。自動共有の通信も、ここの find・put・content を使う。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
@@ -118,7 +118,8 @@ content g name other k = case D.field g "files" >>= \f -> D.field f name of
 
 -- ===== 重みのファイル =====
 
--- | 重みを置くファイルの名前。t は重みを保存した時刻で、同じ重みを送り直すと同じファイルになる
+-- | 重みを置くファイルの名前。t は保存枠を保存した時刻で、同じ枠を送り直すと同じファイルになる。
+-- | 今の重みは保存した時刻が無いので送った時刻にする（送るたびに別のファイルになる）
 weightFile :: Number -> String
 weightFile t = U.gistWeightPrefix <> D.stringify t <> U.gistWeightExt
 
@@ -164,7 +165,7 @@ forgetGist = D.storeRemove U.gistIdKey *> D.storeRemove U.syncBaseKey
 
 -- ===== ボタン =====
 
--- | メニューの Gist の欄と、学習の画面の重みの欄のボタンを結びつける（学習の画面を開くボタンは bindLearn より後に結びつける）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
+-- | メニューの Gist の欄と、学習の画面の重みの欄のボタンを結びつける（bindLearn の後に呼ぶ：学習の画面を開くボタンで、画面が出てから重みの欄を合わせる）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
 bindGist :: Effect Unit -> Effect Unit
 bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)

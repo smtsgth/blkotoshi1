@@ -391,6 +391,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 /* 折りたたみの中の小見出し（保存と復元の、ファイル・文字と Gist の分け目） */
 .card h3.sub { margin: 0; padding-bottom: 4px; border-bottom: 2px solid var(--btn); font-size: 16px; color: var(--ink); text-align: left; }
 .fold > summary ~ h3.sub ~ h3.sub { margin-top: 26px; }
+/* Gist の欄の中の、まとまりの間（折りたたみの直下でないので、下の余白の指定が効かない） */
 #gistBody > * + *, #netgBody > * + * { margin-top: 10px; }
 
 /* 対戦画面の操作説明（スマホは指の操作、キーボードのある画面はキー） */
