@@ -64,7 +64,7 @@ board =
   { you: "あなた" -- 人が操作する盤面の名前
   , label: \name -> name <> "の盤面" -- 読み上げ用
   , zoomLabel: \name -> name <> "の盤面（拡大）"
-  , watchHint: "AI観戦中・盤面をタップで拡大"
+  , watchHint: "CPU観戦中・盤面をタップで拡大"
   , level: "Lv"
   , perRow: \x -> x <> "秒/段" -- 1段落ちるのにかかる時間
   , timeLeft: "残り" -- 時間制限の残り時間
@@ -106,13 +106,13 @@ type Menu =
 menu :: Menu
 menu =
   { pentoOwn: "専用の色", pentoSame: "4マスと同じ色"
-  , human: "人", ai: "AI", youPlay: "あなたが操作", tune: "調整 ›"
+  , human: "人", ai: "CPU", youPlay: "あなたが操作", tune: "調整 ›"
   , allOn: "すべてオン", allOff: "すべてオフ"
   , start: "スタート", restart: "最初から", again: "もう一度" -- 始めるボタン（順にメニュー・一時停止・結果の画面）
   , pauseTitle: "一時停止"
-  , pauseNote: "AIの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
-  , aiTitle: \name -> name <> " のAI"
-  , copiedAll: "全AIに反映しました"
+  , pauseNote: "CPUの調整はそのまま反映されます。人数や1人めの変更は「最初から」で反映されます。"
+  , aiTitle: \name -> name <> " のCPU"
+  , copiedAll: "全CPUに反映しました"
   , clearAgain: "もう一度押すと消えます", cleared: "消しました" -- 「成績をすべて消す」のボタン
   , sfxTitle: \n -> "効果音を試聴（" <> show n <> "種類）"
   , fps: \n -> show n <> "fps"
@@ -140,11 +140,11 @@ result :: Result
 result =
   { youWin: "あなたの優勝！", youRank: \n -> "あなたは " <> show n <> "位", winner: \name -> name <> " の優勝"
   , clear: "クリア！", timeUp: "タイムアップ！", over: "ゲームオーバー"
-  , aiPrefix: "AI・" -- AI が遊んだ一人用の結果
+  , aiPrefix: "CPU・" -- CPU が遊んだ一人用の結果
   , newRecord: "　★新記録！"
   , elapsed: "時間"
   , perSecond: \x -> "（1秒に" <> x <> "個）" -- 置いたブロックの数の後ろ
-  , aiNotRecorded: "AIの結果は、成績の「CPUのゲーム」に残ります（ベストや勝率には入りません）"
+  , aiNotRecorded: "CPUの結果は、成績の「CPUのゲーム」に残ります（ベストや勝率には入りません）"
   , alive: "残り" -- 順位表の、まだ順位が決まっていない人
   , strength: \name -> "（" <> name <> "）" -- 順位表の名前の後ろの、CPU の強さ
   }
@@ -449,6 +449,6 @@ perf :: Perf
 perf =
   { frames: \fps late worst -> fps <> "fps　遅れ " <> late <> "回（最長 " <> worst <> "ms）"
   , work: \average paint worst -> "処理 平均 " <> average <> "ms（うち描画 " <> paint <> "）最大 " <> worst <> "ms"
-  , ai: \time ratio device -> "AI 1手 " <> time <> "　倍率 " <> ratio <> "/" <> device
+  , ai: \time ratio device -> "CPU 1手 " <> time <> "　倍率 " <> ratio <> "/" <> device
   , aiTime: \average worst -> average <> "ms（最大" <> worst <> "）"
   }

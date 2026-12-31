@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=mybc1y8p">
+<link rel="stylesheet" href="css/style.css?v=mybc9m2i">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -211,12 +211,12 @@
   <div class="card" id="aiView" hidden>
     <div class="head">
       <button id="aiBack" class="back" aria-label="戻る">←</button>
-      <h2 id="aiTitle">P2 のAI</h2>
+      <h2 id="aiTitle">P2 のCPU</h2>
     </div>
     <div class="field"><span class="label">プリセット</span><div class="seg" id="presetSeg"></div></div>
     <div id="paramList" class="params"></div>
     <div class="actions">
-      <button id="copyAll" class="sub">全AIにこの設定を使う</button>
+      <button id="copyAll" class="sub">全CPUにこの設定を使う</button>
       <button id="aiDone" class="main">決定</button>
     </div>
     <p class="hint">プレイ中に一時停止して変えた設定は、再開後すぐに反映されます。</p>
@@ -224,6 +224,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=mybc1y8p"></script>
+<script type="module" src="dist/app.js?v=mybc9m2i"></script>
 </body>
 </html>

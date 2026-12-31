@@ -1,7 +1,7 @@
 {
   "name": "よこけし",
   "short_name": "よこけし",
-  "description": "スマホのブラウザで遊べる落ちものパズル。1〜4人対戦とAI。",
+  "description": "スマホのブラウザで遊べる落ちものパズル。1〜4人対戦とCPU。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
