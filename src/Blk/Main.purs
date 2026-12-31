@@ -953,7 +953,7 @@ bindTabs :: App -> Effect Unit
 bindTabs app = D.onWindow "storage" do
   raw <- D.storeGet "stats"
   when (isJust raw) do
-    Ref.write (S.load raw { best: 0.0, win: 0, games: 0 }) app.stats
+    Ref.write (S.loadSaved raw) app.stats
     Menu.renderRecord app
   Learn.mergeSlots
 

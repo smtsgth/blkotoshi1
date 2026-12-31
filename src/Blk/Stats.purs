@@ -22,6 +22,7 @@ module Blk.Stats
   , ruleName
   , empty
   , load
+  , loadSaved
   , recordSolo
   , recordVs
   , recordCpu
@@ -171,6 +172,10 @@ legacyKey = "endless|10x20|tetro"
 -- | 無ければ d にする
 or :: forall a. a -> Nullable a -> a
 or d x = fromMaybe d (toMaybe x)
+
+-- | 今の形で保存してある成績を読む（前の版の記録は見ない。別のタブや Gist の内容を読むとき）
+loadSaved :: Maybe D.Json -> Data
+loadSaved j = load j { best: 0.0, win: 0, games: 0 }
 
 -- | 保存してあったもの（無ければ Nothing）と、前の版の記録（一人用のベスト・対戦の勝敗）から作る
 load :: Maybe D.Json -> { best :: Number, win :: Int, games :: Int } -> Data

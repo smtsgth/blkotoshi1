@@ -230,7 +230,7 @@ statsKeys = [ "stats", "best", "win", "games" ]
 weightKeys :: Array String
 weightKeys = [ "net", "netslots", "netgames" ]
 
--- | 保存と復元の中身の形式の名前と版、書き出すファイル名の頭と拡張子
+-- | 保存と復元の中身の形式の名前と版、保存するファイル名の頭と拡張子
 dataFormat :: String
 dataFormat = "blk-data"
 

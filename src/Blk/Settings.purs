@@ -25,6 +25,7 @@ import Data.String as Str
 import Data.String.Regex as Re
 import Data.String.Regex.Flags (global)
 import Data.String.Regex.Unsafe (unsafeRegex)
+import Data.Traversable (for)
 import Effect (Effect)
 import Effect.Ref as Ref
 
@@ -211,6 +212,23 @@ pressed on = attr "aria-pressed" (attrBool on)
 -- | d のとき押せなくする属性（disabled）
 disabledIf :: Boolean -> String
 disabledIf d = if d then " disabled" else ""
+
+-- | id のボタンの、選んでいるかを表す様子を変える
+putPressed :: String -> Boolean -> Effect Unit
+putPressed id on = el id >>= \b -> D.setAttr b "aria-pressed" (attrBool on)
+
+-- | id の中の、いくつでも選べるボタン（data-kind）を結びつける。押すたびに選ぶ・外すを切り替えて、after をする
+bindKindChips :: String -> Effect Unit -> Effect Unit
+bindKindChips id after = D.queryAll ("#" <> id <> " button") >>= traverse_ \b -> D.on b "click" \_ -> do
+  on <- D.matches b "[aria-pressed=true]"
+  D.setAttr b "aria-pressed" (attrBool (not on))
+  after
+
+-- | id の中で選んであるボタンの data-kind の値
+chosenKinds :: String -> Effect (Array String)
+chosenKinds id = do
+  chips <- D.queryAll ("#" <> id <> " [aria-pressed=true]")
+  A.mapMaybe toMaybe <$> for chips \c -> D.getData c "kind"
 
 -- | 選ぶボタン：data-<key> に値 v を持たせ、選んでいれば aria-pressed="true"
 segBtn :: String -> String -> Boolean -> String -> String

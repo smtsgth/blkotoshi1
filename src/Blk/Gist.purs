@@ -3,7 +3,7 @@
 -- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。自動共有の通信も、ここの find・put・content を使う。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
 -- | （保存の中身にも入れない：Data/Ui の deviceKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
-module Blk.Gist (bindGist, Files, Fail, token, find, put, content) where
+module Blk.Gist (bindGist, Files, Fail, token, find, put, content, failText, refusedToken) where
 
 import Prelude
 
@@ -12,7 +12,7 @@ import Blk.Data.Ui as U
 import Blk.Dom as D
 import Blk.Learn as Learn
 import Blk.Net (fromBase64Text, toBase64, toSafetensors)
-import Blk.Settings (attr, button, el, onClick, onPick, pressed, putHtml, putText, setHide)
+import Blk.Settings (attr, bindKindChips, button, chosenKinds, el, onClick, onPick, pressed, putHtml, putPressed, putText, setHide)
 import Blk.Transfer as T
 import Data.Array as A
 import Data.Foldable (for_, traverse_)
@@ -48,6 +48,17 @@ token = fromMaybe "" <<< (_ >>= D.asString) <$> D.storeGet U.tokenKey
 
 -- | 通信がうまくいかなかったときの続き（返事の番号。つながらなければ 0）
 type Fail = Int -> Effect Unit
+
+-- | 返事の番号に合う、うまくいかなかったことの文（offline：つながらないときの文）
+failText :: String -> Int -> String
+failText offline status
+  | refusedToken status = Tx.gist.badToken
+  | status == 0 = offline
+  | otherwise = Tx.gist.httpError status
+
+-- | トークンが使えないという返事か
+refusedToken :: Int -> Boolean
+refusedToken status = status == 401 || status == 403
 
 -- | GitHub の API を呼んで、JSON の返事を k に渡す
 api :: String -> String -> String -> Fail -> (D.Json -> Effect Unit) -> Effect Unit
@@ -128,10 +139,7 @@ bindGist onAuto = do
       render
 
     -- うまくいかなかったとき：返事の番号に合う文を出して終える
-    failed status
-      | status == 401 || status == 403 = done Tx.gist.badToken
-      | status == 0 = done Tx.gist.offline
-      | otherwise = done (Tx.gist.httpError status)
+    failed = done <<< failText Tx.gist.offline
 
     -- Gist の重みを順に読んで、一覧を k に渡す
     weights g k = do
@@ -148,11 +156,6 @@ bindGist onAuto = do
             go (acc <> A.fromFoldable one) tail
       go [] names
 
-    -- 選んである設定・成績の種類
-    kinds = do
-      chips <- D.queryAll "#gistKinds [aria-pressed=true]"
-      A.mapMaybe toMaybe <$> for chips \c -> D.getData c "kind"
-
     -- 一覧とトークンの様子を描き直す
     render = do
       s <- Ref.read st
@@ -162,8 +165,8 @@ bindGist onAuto = do
       setHide "netgNone" (t /= "")
       setHide "gistForget" (t == "")
       auto <- (_ == Just true) <<< (_ >>= D.asBool) <$> D.storeGet U.autoSyncKey
-      el "gistAutoOn" >>= \b -> D.setAttr b "aria-pressed" (if auto then "true" else "false")
-      el "gistAutoOff" >>= \b -> D.setAttr b "aria-pressed" (if auto then "false" else "true")
+      putPressed "gistAutoOn" auto
+      putPressed "gistAutoOff" (not auto)
       putText "gistState" (if t == "" then Tx.gist.noToken else Tx.gist.hasToken)
       let
         act v a b = button (attr "class" "chip all" <> attr "data-gist" v) (if s.ask == v then b else a)
@@ -193,7 +196,7 @@ bindGist onAuto = do
         go
 
     sendData = start do
-      chosen <- kinds
+      chosen <- chosenKinds "gistKinds"
       now <- D.dateNow
       files <- A.catMaybes <$> for chosen \kind -> do
         entries <- T.readLocal [ kind ]
@@ -202,7 +205,7 @@ bindGist onAuto = do
       else put (O.fromFoldable files) failed (done Tx.gist.sent)
 
     receiveData = start do
-      chosen <- kinds
+      chosen <- chosenKinds "gistKinds"
       find failed case _ of
         Nothing -> done Tx.gist.noGist
         Just g -> do
@@ -298,11 +301,7 @@ bindGist onAuto = do
   Learn.onRender drawLocal
   -- 学習の画面を開いたときは、トークンの有無などもそろえる
   onClick "learnOpen" render
-  D.queryAll "#gistKinds button" >>= traverse_ \b -> D.on b "click" \_ -> do
-    on <- D.matches b "[aria-pressed=true]"
-    D.setAttr b "aria-pressed" (if on then "false" else "true")
-    disarm
-    render
+  bindKindChips "gistKinds" (disarm *> render)
   onClick "gistKeep" do
     input <- el "gistToken"
     t <- Str.trim <$> D.getValue input

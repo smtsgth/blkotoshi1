@@ -59,16 +59,12 @@ merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.mer
 same :: Snap -> Snap -> Boolean
 same a b = D.canon a == D.canon b
 
--- | 保存の形の JSON から成績を読む（昔の形の記録は、ここには無いので 0）
-statsOf :: Maybe D.Json -> S.Data
-statsOf j = S.load j { best: 0.0, win: 0, games: 0 }
-
 -- | 読んだ JSON から、そろえる中身を取り出す（この端末だけのものは、入っていても使わない）
 snapOf :: D.Json -> Maybe Snap
 snapOf j = do
   settings <- D.field j "settings" >>= D.asObject
   _ <- D.field j "stats" >>= D.asObject
-  pure { settings: shared settings, stats: statsOf (D.field j "stats") }
+  pure { settings: shared settings, stats: S.loadSaved (D.field j "stats") }
 
 -- | 共有する設定だけにする（成績・重みと、この端末だけのものを除く）
 shared :: O.Object D.Json -> O.Object D.Json
@@ -85,7 +81,7 @@ local app = do
 readBase :: Effect (Maybe Base)
 readBase = (_ >>= base) <$> D.storeGet U.syncBaseKey
   where
-  base j = D.asObject j $> { settings: shared (fromMaybe O.empty (D.field j "settings" >>= D.asObject)), stats: statsOf <<< Just <$> D.field j "stats" }
+  base j = D.asObject j $> { settings: shared (fromMaybe O.empty (D.field j "settings" >>= D.asObject)), stats: S.loadSaved <<< Just <$> D.field j "stats" }
 
 enabled :: Effect Boolean
 enabled = do
@@ -110,10 +106,8 @@ bindSync app = do
       join (Ref.read release)
 
     failed status = do
-      if status == 401 || status == 403 then do
-        G.token >>= flip Ref.write refused
-        finish Tx.gist.badToken
-      else finish (if status == 0 then Tx.gist.syncOffline else Tx.gist.httpError status)
+      when (G.refusedToken status) (G.token >>= flip Ref.write refused)
+      finish (G.failText Tx.gist.syncOffline status)
 
     -- reload：設定が変わっていたら、読み込み直して反映する（起動したときだけ）
     run reload = do
