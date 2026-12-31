@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=myb3meje">
+<link rel="stylesheet" href="css/style.css?v=myb3ukkn">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -135,14 +135,14 @@
       <details class="sfxList"><summary id="sfxSummary">効果音を試聴</summary><div class="chips" id="sfxGrid"></div></details>
     </details>
     <details class="fold" id="dataFold"><summary>設定・成績・重みの保存と復元</summary>
+      <h3 class="sub">ファイル・文字で</h3>
       <div class="field"><span class="label">保存・復元するもの</span><div class="chips" id="dataKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button><button type="button" class="chip" data-kind="weights" aria-pressed="true">ニューラルの重み</button></div></div>
       <div class="chips"><button type="button" class="chip all" id="dataSave">ファイルに保存</button><button type="button" class="chip all" id="dataCopy">文字でコピーして保存</button></div>
       <textarea id="dataBox" class="b64box" rows="3" spellcheck="false" placeholder="保存した文字を、ここに貼り付ける" aria-label="保存した内容の文字"></textarea>
       <div class="chips"><button type="button" class="chip all" id="dataPaste">貼り付けた文字から復元</button><button type="button" class="chip all" id="dataPick">ファイルから復元</button></div>
       <p class="hint" id="dataMsg" aria-live="polite"></p>
       <button type="button" class="chip all" id="dataApply" hidden>この端末に復元する</button>
-    </details>
-    <details class="fold" id="gistFold"><summary>Gist で送受信</summary>
+      <h3 class="sub">Gist（GitHub）で送受信・自動共有</h3>
       <p class="hint">GitHub の非公開の Gist を置き場にします。<a href="https://github.com/settings/tokens/new?scopes=gist" target="_blank" rel="noopener noreferrer">gist の権限だけのトークン</a>を作って登録してください。</p>
       <input type="password" id="gistToken" class="slotname" autocomplete="off" spellcheck="false" placeholder="トークンを貼り付ける" aria-label="GitHub のトークン">
       <div class="chips"><button type="button" class="chip all" id="gistKeep">トークンを保存</button><button type="button" class="chip all" id="gistForget" hidden>トークンを消す</button></div>
@@ -197,7 +197,7 @@
     </div>
     <div id="learnBody"></div>
     <details class="fold" id="netgFold"><summary>Gist で重みを送受信</summary>
-      <p class="hint" id="netgNone">トークンは、メニューの「Gist で送受信」で登録してください。</p>
+      <p class="hint" id="netgNone">トークンは、メニューの「設定・成績・重みの保存と復元」で登録してください。</p>
       <div id="netgBody" hidden>
         <div class="field"><span class="label">この端末の重み</span><div class="chips" id="netgLocal"></div></div>
         <div class="chips"><button type="button" class="chip all" id="netgUpload">選んだ重みを送る</button></div>
@@ -224,6 +224,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=myb3meje"></script>
+<script type="module" src="dist/app.js?v=myb3ukkn"></script>
 </body>
 </html>
