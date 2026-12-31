@@ -199,6 +199,10 @@ miniFpsChoices = [ 30, 60 ]
 maxWorkers :: Int
 maxWorkers = 4
 
+-- | 学習の対戦相手で、無作為に割り当てる候補に選べる数の上限
+foePoolMax :: Int
+foePoolMax = 16
+
 -- | 重みを保存しておける枠の数
 slotMax :: Int
 slotMax = 16

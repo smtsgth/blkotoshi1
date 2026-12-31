@@ -208,7 +208,10 @@ playGame c w = playWith c [ w ]
 -- | playGame の、席ごとに重みや CPU を分けられる形（相手は c.foes）。nets：重みの並び（0番が P1 のもの）
 playWith :: Config -> Array Weights -> Effect GameStat
 playWith c0 nets = do
-  c <- resolve c0
+  c1 <- resolve c0
+  -- 無作為の席（net が負）には、ゲームごとに候補から1つ引く（候補が無ければ P1 の重み）
+  foes <- foldM (\acc f -> A.snoc acc <$> if f.net >= 0 then pure f else fromMaybe { cpu: toNullable Nothing, net: 0 } <$> randomOf c1.pool) [] c1.foes
+  let c = c1 { foes = foes }
   let
     env = mkEnvDedup c.cols c.rows
     np = max 1 c.players

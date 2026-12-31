@@ -170,19 +170,19 @@ lineRewards = [ 0.0, 0.1, 0.3, 0.55, 1.0, 1.6 ]
 
 -- ===== 学習の条件 =====
 
--- | 学習の対戦相手。cpu：CPU の設定（手で決めた式で打つ。学習しない）。null なら net 番の重みで打って、その重みを学習する（0 は P1 の重み）
+-- | 学習の対戦相手。cpu：CPU の設定（手で決めた式で打つ。学習しない）。null なら net 番の重みで打って、その重みを学習する（0 は P1 の重み）。net が負なら、ゲームごとに pool から無作為に選ぶ
 type Foe = { cpu :: Nullable AIParams, net :: Int }
 
 -- | 自己対戦の学習の条件
 -- | cols・rows：盤面の大きさ、pieces：出てくるブロック（tetro／mix／pento。any・any5 ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
 -- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数、comboRate：連続消去の倍率
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
--- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、foes：P2 から順の対戦相手（足りない分は、P1 の重みで打つ）
+-- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、foes：P2 から順の対戦相手（足りない分は、P1 の重みで打つ）、pool：無作為に割り当てる相手の候補
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number
   , lr :: Number, eps :: Number, maxPieces :: Int
-  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean, foes :: Array Foe
+  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean, foes :: Array Foe, pool :: Array Foe
   }
 
 -- | 学習の既定の条件
@@ -191,7 +191,7 @@ defaultConfig =
   { cols: defaultSize.cols, rows: defaultSize.rows, pieces: "tetro", pentoRatio: 0.3
   , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
-  , selfGarbage: 0, selfGarbageLines: 1, useHold: true, foes: []
+  , selfGarbage: 0, selfGarbageLines: 1, useHold: true, foes: [], pool: []
   }
 
 -- | 出てくるブロックを "any" にしたとき、ゲームごとに引く5マスの割合の範囲（10分のいくつか）

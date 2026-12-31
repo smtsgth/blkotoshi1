@@ -448,8 +448,8 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
   .demoBar { grid-column: 1 / -1; }
 }
 
-/* 学習の対戦相手：席の番号と、選ぶボタンの行 */
-.foe { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
-.foe b { flex: none; min-width: 2em; line-height: 2.2; }
-.foe .chips { flex: 1; min-width: 0; gap: 4px; margin: 0; }
-.foe .chip { padding: 4px 9px; font-size: 12px; }
+/* 学習の対戦相手：席ごとの折りたたみと、選ぶボタン */
+.foe { margin-top: 6px; }
+.fold.foe summary { font-size: 14px; }
+.foe .chips, #learnBody .field .chips .chip[data-learn^="pool:"] { font-size: 13px; }
+.foe .chip { padding: 4px 9px; }
