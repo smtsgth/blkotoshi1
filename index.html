@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=myb28vnb">
+<link rel="stylesheet" href="css/style.css?v=myb2zdaj">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -196,6 +196,15 @@
       <h2>ニューラルネットCPUの学習</h2>
     </div>
     <div id="learnBody"></div>
+    <details class="fold" id="netgFold"><summary>Gist で重みを送受信</summary>
+      <p class="hint" id="netgNone">トークンは、メニューの「Gist で送受信」で登録してください。</p>
+      <div id="netgBody" hidden>
+        <div class="field"><span class="label">この端末の重み</span><div class="chips" id="netgLocal"></div></div>
+        <div class="chips"><button type="button" class="chip all" id="netgUpload">選んだ重みを送る</button></div>
+        <div class="field"><span class="label">Gist の重み</span><div class="chips"><button type="button" class="chip all" id="netgList">一覧を見る</button></div><div id="netgRemote"></div></div>
+      </div>
+      <p class="hint" id="netgMsg" aria-live="polite"></p>
+    </details>
   </div>
 
   <!-- AIの調整 -->
@@ -215,6 +224,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=myb28vnb"></script>
+<script type="module" src="dist/app.js?v=myb2zdaj"></script>
 </body>
 </html>

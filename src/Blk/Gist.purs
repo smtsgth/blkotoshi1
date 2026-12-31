@@ -1,4 +1,4 @@
--- | Gist での送受信（メニューの「Gist で送受信」）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
+-- | Gist での送受信（メニューの「Gist で送受信」。重みの送受信は、学習の画面の下にも同じものを出す）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
 -- | ファイルは、目印（marker）、自動共有のもの（Blk.Sync）、手動で送る設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
 -- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。自動共有の通信も、ここの find・put・content を使う。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
@@ -35,9 +35,13 @@ type Remote = { file :: String, name :: String, t :: Number, w :: Array Number }
 -- | 画面の状態。busy：通信中、ask：2回押しの確認待ちのボタン、send・get：選んである重み、remote：Gist の一覧（まだ見ていなければ Nothing）
 type St = { busy :: Boolean, ask :: String, send :: Array String, get :: Array String, remote :: Maybe (Array Remote) }
 
--- | 知らせの文
+-- | 知らせの文（どちらの画面にも出す）
 say :: String -> Effect Unit
-say = putText "gistMsg"
+say text = putText "gistMsg" text *> putText "netgMsg" text
+
+-- | 重みの欄がある場所の、id の頭の部分：メニューの「Gist で送受信」と、学習の画面（どちらも同じ中身を出す）
+panes :: Array String
+panes = [ "gist", "netg" ]
 
 token :: Effect String
 token = fromMaybe "" <<< (_ >>= D.asString) <$> D.storeGet U.tokenKey
@@ -99,7 +103,7 @@ content g name other k = case D.field g "files" >>= \f -> D.field f name of
         _ -> k Nothing
     | otherwise -> k (D.field f "content" >>= D.asString)
 
--- | メニューの「Gist で送受信」のボタンを結びつける。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
+-- | メニューの「Gist で送受信」と、学習の画面の重みの欄のボタンを結びつける（学習の画面の bindLearn より後に呼ぶ）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
 bindGist :: Effect Unit -> Effect Unit
 bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)
@@ -142,6 +146,8 @@ bindGist onAuto = do
       t <- token
       local <- Learn.localWeights
       setHide "gistBody" (t == "")
+      setHide "netgBody" (t == "")
+      setHide "netgNone" (t /= "")
       setHide "gistForget" (t == "")
       auto <- (_ == Just true) <<< (_ >>= D.asBool) <$> D.storeGet U.autoSyncKey
       el "gistAutoOn" >>= \b -> D.setAttr b "aria-pressed" (if auto then "true" else "false")
@@ -150,13 +156,17 @@ bindGist onAuto = do
       let
         chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
         act v a b = button (attr "class" "chip all" <> attr "data-gist" v) (if s.ask == v then b else a)
-      putHtml "gistLocal" (A.foldMap (\x -> chip ("local:" <> x.id) (A.elem x.id s.send) x.name) local)
-      putHtml "gistRemote" case s.remote of
-        Nothing -> ""
-        Just [] -> "<p class=\"hint\">" <> Tx.gist.noWeights <> "</p>"
-        Just found ->
-          "<div class=\"chips\">" <> A.foldMap (\r -> chip ("remote:" <> r.file) (A.elem r.file s.get) r.name) found <> "</div>"
-            <> "<div class=\"chips\">" <> act "take" Tx.gist.take Tx.gist.take <> act "delete" Tx.gist.delete Tx.gist.reallyDelete <> "</div>"
+      let
+        localHtml = A.foldMap (\x -> chip ("local:" <> x.id) (A.elem x.id s.send) x.name) local
+        remoteHtml = case s.remote of
+          Nothing -> ""
+          Just [] -> "<p class=\"hint\">" <> Tx.gist.noWeights <> "</p>"
+          Just found ->
+            "<div class=\"chips\">" <> A.foldMap (\r -> chip ("remote:" <> r.file) (A.elem r.file s.get) r.name) found <> "</div>"
+              <> "<div class=\"chips\">" <> act "take" Tx.gist.take Tx.gist.take <> act "delete" Tx.gist.delete Tx.gist.reallyDelete <> "</div>"
+      for_ panes \pane -> do
+        putHtml (pane <> "Local") localHtml
+        putHtml (pane <> "Remote") remoteHtml
       el "gistReceive" >>= flip D.setText (if s.ask == "receive" then Tx.gist.reallyReceive else Tx.gist.receive)
 
     -- 確認待ちを取り消す
@@ -238,6 +248,7 @@ bindGist onAuto = do
       else do
         r <- Learn.takeSlots (picked <#> \x -> { name: x.name, t: x.t, w: x.w })
         Ref.modify_ (_ { get = [] }) st
+        Learn.render -- 学習の画面の保存枠にも出す
         say case r of
           Nothing -> Tx.learn.noRoom
           Just { added, full } -> if full then Tx.gist.full added else Tx.gist.taken added
@@ -269,9 +280,14 @@ bindGist onAuto = do
           _ -> pure unit
       render
 
-  fold <- el "gistFold"
-  D.on fold "toggle" \_ -> disarm *> render
-  onPick "gistFold" "gist" action
+  for_ panes \pane -> do
+    el (pane <> "Fold") >>= \fold -> D.on fold "toggle" \_ -> disarm *> render
+    onPick (pane <> "Fold") "gist" action
+    onClick (pane <> "Upload") (disarm *> sendWeights *> render)
+    onClick (pane <> "List") (disarm *> list *> render)
+  -- 学習の画面を開いたときと、保存枠が増減する操作のあとは、選ぶ重みを作り直す
+  onClick "learnOpen" render
+  onPick "learnView" "learn" \_ -> render
   D.queryAll "#gistKinds button" >>= traverse_ \b -> D.on b "click" \_ -> do
     on <- D.matches b "[aria-pressed=true]"
     D.setAttr b "aria-pressed" (if on then "false" else "true")
@@ -308,8 +324,6 @@ bindGist onAuto = do
     -- 受け取ると入れ替わるので、2回押しで
     if s.ask /= "receive" then Ref.modify_ (_ { ask = "receive" }) st *> render
     else disarm *> receiveData *> render
-  onClick "gistUpload" (disarm *> sendWeights *> render)
-  onClick "gistList" (disarm *> list *> render)
   render
   where
   weightFile t = U.gistWeightPrefix <> D.stringify t <> U.gistWeightExt
