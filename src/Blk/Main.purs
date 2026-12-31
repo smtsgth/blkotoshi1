@@ -42,6 +42,7 @@ import Blk.Replay as Rp
 import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, p1Human, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, putText, ruleNow, setHide, targetOf, upTo)
 import Blk.Sound as Snd
+import Blk.Transfer (bindTransfer)
 import Blk.Stats as S
 
 -- ===== 進行の目印の値（調整できる値は Blk.Data） =====
@@ -845,6 +846,7 @@ main = do
   bindAppHeight app
   bindTabs app
   bindDemo app
+  bindTransfer
   showFirst app
 
 -- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑え、作り置きの絵を ImageBitmap にする）、計測表示、ニューラルネットの重みの読み込み

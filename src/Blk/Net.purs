@@ -263,10 +263,6 @@ learnOn = unsafePerformEffect (Ref.new false)
 -- W は「出力ごとの行 × 入力の列」（出力 = ReLU(W·入力 + b)。最後の層だけ ReLU なし）。
 -- 数の並びだけの JSON（tools/train.mjs の出力）も読める。
 
--- | JSON の文字にする・読む（読めなければ null）
-foreign import stringify :: forall a. a -> String
-foreign import parseJson :: String -> Nullable D.Json
-
 -- | safetensors のファイル：見出しの JSON と重みからバイト列を作る・見出しと中身の始まる位置に分ける・
 -- | 数の型の1個のバイト数（知らない型は 0）・型に合わせて数を読む
 foreign import encodeSafetensors :: String -> Array Number -> Bytes
@@ -286,7 +282,7 @@ rows n k o w = map (\j -> A.slice (o + j * k) (o + (j + 1) * k) w) (A.range 0 (n
 -- | 重みをファイルの文字（JSON）にする
 toFile :: String -> Weights -> String
 toFile name w =
-  stringify
+  D.stringify
     -- ほかの道具でも読めるように、形（shape）と活性化の種類も書く
     { format: fileFormat
     , version: fileVersion
@@ -304,7 +300,7 @@ toFile name w =
 -- | ファイルの文字から重みを読む。（名前, 重み）。形が合わないか、数でないものがあれば Nothing
 fromFile :: String -> Maybe { name :: String, w :: Weights }
 fromFile text = do
-  v <- toMaybe (parseJson text)
+  v <- toMaybe (D.parseJson text)
   case D.asArray v of
     -- 数の並びだけ
     Just xs -> do
@@ -360,7 +356,7 @@ count = A.foldl (*) 1
 toSafetensors :: String -> Weights -> Bytes
 toSafetensors name w = encodeSafetensors header w
   where
-  header = stringify (O.fromFoldable (A.cons (Tuple "__metadata__" (unsafeCoerce { format: fileFormat, name })) entries))
+  header = D.stringify (O.fromFoldable (A.cons (Tuple "__metadata__" (unsafeCoerce { format: fileFormat, name })) entries))
   entries = (A.foldl step { off: 0, acc: [] } tensors).acc
   step st t =
     let end = st.off + 4 * count t.shape
@@ -380,7 +376,7 @@ fromSafetensorsBytes :: Bytes -> Maybe { name :: String, w :: Weights }
 fromSafetensorsBytes bytes = do
   -- ヘッダ（JSON）と、データの始まる位置 p.base
   p <- toMaybe (safetensorsParts bytes)
-  h <- toMaybe (parseJson p.header)
+  h <- toMaybe (D.parseJson p.header)
   -- 今の形を先に、だめなら昔の形（legacyShapes）で読む
   w <- A.findMap (\k -> A.concat <$> traverse (tensor p.base h) (tensorsOf k)) ([ curShape ] <> legacyShapes) >>= upgrade
   -- 数でないもの（NaN・無限）があれば壊れている（保存すると、読み直したときに枠ごと消える）

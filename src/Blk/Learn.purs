@@ -11,6 +11,7 @@ module Blk.Learn
   , finished
   , keepTyped
   , mergeSlots
+  , busy
   , TrainSettings
   ) where
 
@@ -128,6 +129,10 @@ st = unsafePerformEffect do
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
     , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, par: 0, slots: [], ask: "", target: Nothing }
 
+-- | 画面なしの学習をしている最中か
+busy :: Effect Boolean
+busy = Ref.read st <#> _.running
+
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
 init = do
@@ -233,7 +238,7 @@ statusText s =
     Tx.learn.running <> (if A.length s.workers > 1 then Tx.learn.parallel (A.length s.workers) else "") <> Tx.learn.counts s.games s.moves <> "<br>"
       <> Tx.learn.average (S.num1 s.avgMoves) (S.num1 s.avgLines)
       <> (if s.players > 1 then Tx.learn.winRate (S.percent s.win1) else "")
-  else if s.msg /= "" then esc s.msg
+  else if s.msg /= "" then D.esc s.msg
   else Tx.learn.stopped
 
 -- | 腕前の文
@@ -310,12 +315,6 @@ typedIn id = toMaybe <$> D.byIdN id >>= traverse D.getValue
 nameOr :: String -> String -> String
 nameOr d name = if Str.trim name == "" then d else name
 
--- | HTML に入れる文字（保存した重みの名前など）の記号を、タグと見なされない形にする
-esc :: String -> String
-esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;"
-  where
-  rep a b = Str.replaceAll (Str.Pattern a) (Str.Replacement b)
-
 -- | 学習の画面のボタン。a は data-learn の値（action が受け取る）、more はほかの属性
 learnBtn :: String -> String -> String -> String
 learnBtn a more label = button (attr "data-learn" a <> more) label
@@ -332,9 +331,9 @@ lab key title = "<span class=\"llabel\">" <> title <> "</span><p class=\"ldesc\"
 field :: String -> String -> String -> String -> String
 field key title box inner = "<div class=\"field\">" <> lab key title <> "<div class=\"" <> box <> "\">" <> inner <> "</div></div>"
 
--- | 重みや保存先を選ぶボタン（学習中は押せない。枠の名前には打った文字が入るので esc する）
+-- | 重みや保存先を選ぶボタン（学習中は押せない。枠の名前には打った文字が入るので D.esc する）
 slotChip :: St -> String -> Boolean -> String -> String
-slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabledIf s.running) (esc name)
+slotChip s a on name = learnBtn a (attr "class" "chip" <> pressed on <> disabledIf s.running) (D.esc name)
 
 -- | 2回押しで確かめるボタンの文字：ふだん（normal）と、1回押したあと（really）
 askLabel :: St -> String -> String -> String -> String
@@ -393,10 +392,10 @@ slotsHtml cur s =
   where
   -- 「今の重みを保存」の保存先のボタン（学習中は新しい枠だけ選べる）
   saveChip i label =
-    learnBtn ("saveto:" <> show i) (attr "class" "chip" <> pressed (s.saveTo == i) <> disabledIf (s.running && i >= 0)) (esc label)
+    learnBtn ("saveto:" <> show i) (attr "class" "chip" <> pressed (s.saveTo == i) <> disabledIf (s.running && i >= 0)) (D.esc label)
   -- 保存枠1つの行：名前・書き出し・消す（2回押しで消える。学習の書き込み先は消せない）
   row i sl =
-    "<li><span class=\"sn\">" <> esc sl.name <> "</span>"
+    "<li><span class=\"sn\">" <> D.esc sl.name <> "</span>"
       <> learnBtn ("export:" <> show i) (attr "class" "chip") Tx.learn.writeSlot
       <> askBtn s ("slot-del:" <> show i) "chip" (writing s i) Tx.learn.delete Tx.learn.reallyDelete
       <> "</li>"
@@ -459,17 +458,13 @@ putSlot p = do
     if ok then Ref.write s st else cannot p.at Tx.learn.noRoom
     pure ok
 
--- | 書き出すファイル名に付ける日時（fmtDate の「月/日 時:分」を詰めたもの。例 1224-1530）
-fileStamp :: Number -> String
-fileStamp t = Str.replaceAll (Str.Pattern "/") (Str.Replacement "") (Str.replaceAll (Str.Pattern ":") (Str.Replacement "") (Str.replaceAll (Str.Pattern " ") (Str.Replacement "-") (fmtDate t)))
-
 -- | 読み込んだファイル名の拡張子を外す（保存枠の名前にする）
 stripExt :: String -> String
 stripExt f = fromMaybe f (Str.stripSuffix (Str.Pattern extensions.json) f <|> Str.stripSuffix (Str.Pattern extensions.base64) f <|> Str.stripSuffix (Str.Pattern extensions.safetensors) f)
 
 -- | 書き出すファイル名（ext は extensions の値）
 fileName :: Number -> String -> String
-fileName t ext = filePrefix <> fileStamp t <> ext
+fileName t ext = filePrefix <> D.fileStamp t <> ext
 
 -- | 重みをファイルに書き出す（fmt は formats の id）
 writeFile :: String -> Number -> String -> Array Number -> Effect Unit

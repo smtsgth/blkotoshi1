@@ -7,6 +7,7 @@ module Blk.Replay
   , run
   , Rec
   , newRec
+  , prefix
   , note
   , advanced
   , Entry

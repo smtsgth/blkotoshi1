@@ -309,6 +309,13 @@ export const setWake = on => () => {
 };
 // 使える処理の数（分からなければ 0）
 export const cores = () => navigator.hardwareConcurrency || 0;
+// JSON の文字との変換（読めなければ null）
+export const stringify = v => JSON.stringify(v);
+export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
+// ファイルの中身（バイト列）を、文字にする
+export const decodeText = bytes => new TextDecoder().decode(bytes);
+// ページを読み込み直す
+export const reload = () => { location.reload(); };
 // ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを revokeMs(ms) 待ってから、作った URL を片づける
 const download = (revokeMs, name, data, type) => {
   const url = URL.createObjectURL(new Blob([data], { type }));

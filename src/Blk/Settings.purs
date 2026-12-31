@@ -165,7 +165,7 @@ el = D.byId
 putText :: String -> String -> Effect Unit
 putText id s = el id >>= flip D.setText s
 
--- | id の要素の中身を HTML で作り直す（打った文字を入れるときは、esc してから渡す）
+-- | id の要素の中身を HTML で作り直す（打った文字を入れるときは、D.esc してから渡す）
 putHtml :: String -> String -> Effect Unit
 putHtml id s = el id >>= flip D.setHtml s
 
@@ -196,7 +196,7 @@ attrBool b = if b then "true" else "false"
 -- ===== ボタンの HTML（メニューと学習の画面） =====
 
 -- | <button type="button">。attrs は attr などで作った属性を並べたもの、inner は中身
--- | （どちらもそのまま HTML になる。打った文字を入れるときは、先に記号を直す：Blk.Learn の esc）
+-- | （どちらもそのまま HTML になる。打った文字を入れるときは、先に記号を直す：Blk.Dom の esc）
 button :: String -> String -> String
 button attrs inner = "<button type=\"button\"" <> attrs <> ">" <> inner <> "</button>"
 

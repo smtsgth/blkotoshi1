@@ -4,6 +4,7 @@ module Blk.Dom where
 
 import Prelude
 
+import Data.String (Pattern(..), Replacement(..), replaceAll)
 import Blk.Data.Look (fontFamily)
 import Data.Maybe (Maybe(..), isJust)
 import Data.Nullable (Nullable, toMaybe)
@@ -499,6 +500,25 @@ foreign import setWake :: Boolean -> Effect Unit
 -- | 使える処理の数（分からなければ 0）
 foreign import cores :: Effect Int
 -- | ファイル名と中身を渡して、ダウンロードさせる
+-- | 値を JSON の文字にする・JSON の文字を読む（読めなければ null）
+foreign import stringify :: forall a. a -> String
+foreign import parseJson :: String -> Nullable Json
+-- | UTF-8 のバイト列を文字にする
+foreign import decodeText :: Bytes -> String
+-- | ページを読み込み直す
+foreign import reload :: Effect Unit
+
+-- | 書き出すファイル名に付ける日時（fmtDate の「月/日 時:分」を詰めたもの。例 1224-1530）
+fileStamp :: Number -> String
+fileStamp t = rep "/" "" (rep ":" "" (rep " " "-" (fmtDate t)))
+
+-- | HTML に入れる文字（保存した重みの名前や成績の文など）の記号を、タグと見なされない形にする
+esc :: String -> String
+esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;"
+
+rep :: String -> String -> String -> String
+rep a b = replaceAll (Pattern a) (Replacement b)
+
 foreign import downloadText :: Int -> String -> String -> Effect Unit
 foreign import downloadBytes :: Int -> String -> Bytes -> Effect Unit
 -- | クリップボードにコピーして、できたかを渡す（分かるのは、少しあとになることがある）

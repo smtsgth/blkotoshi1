@@ -39,7 +39,7 @@ import Prelude
 import Blk.Data.Game (Mode, endless, modes, recentMax)
 import Blk.Data.Text as Tx
 import Blk.Dom as D
-import Blk.Dom (fmtDate)
+import Blk.Dom (esc, fmtDate)
 import Blk.Engine (maxPlayers, pieceSetName)
 import Data.Array as A
 import Data.Foldable (foldMap)
@@ -434,5 +434,5 @@ html d rule canReplay =
   -- 「最近の結果」「CPUのゲーム」の一覧
   recentList items =
     if A.null items then "<p class=\"hint\">" <> Tx.stats.noRecord <> "</p>"
-    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> r.text <> small r.rule <> "</span>" <> replayButton r.replay <> "</li>") items <> "</ol>"
+    else "<ol class=\"recent\">" <> foldMap (\r -> "<li><span class=\"dt\">" <> fmtDate r.t <> "</span><span>" <> esc r.text <> small (esc r.rule) <> "</span>" <> replayButton r.replay <> "</li>") items <> "</ol>"
 

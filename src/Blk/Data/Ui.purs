@@ -221,6 +221,26 @@ filePrefix = "blk-net-"
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
+-- | データの引き継ぎ：成績と重みにあたる保存の名前（blk- を除く。成績はほかにリプレイ。どちらでもないものは設定）
+statsKeys :: Array String
+statsKeys = [ "stats", "best", "win", "games" ]
+
+weightKeys :: Array String
+weightKeys = [ "net", "netslots", "netgames" ]
+
+-- | 引き継ぎの中身の形式の名前と版、書き出すファイル名の頭と拡張子
+dataFormat :: String
+dataFormat = "blk-data"
+
+dataVersion :: Int
+dataVersion = 1
+
+dataFilePrefix :: String
+dataFilePrefix = "blk-data-"
+
+dataExt :: String
+dataExt = ".json"
+
 -- | ファイルを書き出してから、そのための一時的なアドレスを片づけるまでの時間(ms)（すぐ片づけると、保存が始まらないことがある）
 revokeMs :: Int
 revokeMs = 1000

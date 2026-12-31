@@ -314,6 +314,30 @@ learnTips =
 
 -- ===== 計測表示 =====
 
+-- | データの引き継ぎの文字の型
+type Transfer =
+  { kind :: String -> String, ready :: String -> String, copied :: Int -> String
+  , saved :: String, copyFailed :: String, empty :: String, bad :: String, nothing :: String, learning :: String, noRoom :: String
+  }
+
+-- | データの引き継ぎの文字。kind は index.html の data-kind の値の名前
+transfer :: Transfer
+transfer =
+  { kind: case _ of
+      "settings" -> "設定"
+      "stats" -> "成績"
+      _ -> "重み"
+  , ready: \kinds -> "読み込める内容：" <> kinds <> "。入れ替えると、この端末の同じ種類は消えます（対戦の途中なら終わります）。"
+  , copied: \n -> "コピーしました（" <> show n <> " 文字）。別の端末の欄に貼り付けてください。"
+  , saved: "ファイルに書き出しました。別の端末で読み込んでください。"
+  , copyFailed: "コピーできませんでした。欄の文字をすべて選んでコピーしてください。"
+  , empty: "書き出すものがありません。"
+  , bad: "読み込めませんでした。書き出した内容がそのまま入っているか確かめてください。"
+  , nothing: "選んだ種類は、この内容に入っていません。"
+  , learning: "学習を止めてから、入れ替えてください。"
+  , noRoom: "端末の空きが足りず、入れ替えられませんでした（元のままです）。"
+  }
+
 -- | 計測表示の文字の型
 type Perf =
   { frames :: String -> String -> String -> String, work :: String -> String -> String -> String

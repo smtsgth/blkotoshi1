@@ -145,9 +145,7 @@ export const statsImpl = (b, rows, cols, full, colBits) => {
 };
 
 // ===== 重みのファイル =====
-// 重みのファイルまわりの橋渡し：JSON の文字との変換、safetensors のバイト列の読み書き、base64 の変換。判断は持たない
-export const stringify = v => JSON.stringify(v);
-export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
+// 重みのファイルまわりの橋渡し：safetensors のバイト列の読み書き、base64 の変換。判断は持たない
 
 // ===== safetensors（先頭8バイトにヘッダの長さ、次にヘッダの JSON、そのあとに数のデータ）=====
 // 数・バイトの変換だけ。ヘッダの中身の決まりは Net.purs にある
