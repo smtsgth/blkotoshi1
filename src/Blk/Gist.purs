@@ -103,11 +103,24 @@ content g name other k = case D.field g "files" >>= \f -> D.field f name of
         _ -> k Nothing
     | otherwise -> k (D.field f "content" >>= D.asString)
 
--- | メニューの「Gist で送受信」と、学習の画面の重みの欄のボタンを結びつける（学習の画面の bindLearn より後に呼ぶ）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
+-- | メニューの「Gist で送受信」と、学習の画面の重みの欄のボタンを結びつける（学習の画面を開くボタンは bindLearn より後に結びつける）。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
 bindGist :: Effect Unit -> Effect Unit
 bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)
+  shown <- Ref.new "" -- いま出している「この端末の重み」の中身
   let
+    chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
+
+    -- 「この端末の重み」を作り直す。中身が変わったときだけ書き換える（押そうとしているボタンが入れ替わらないように）
+    drawLocal = do
+      s <- Ref.read st
+      local <- Learn.localWeights
+      let html = A.foldMap (\x -> chip ("local:" <> x.id) (A.elem x.id s.send) x.name) local
+      old <- Ref.read shown
+      unless (html == old) do
+        Ref.write html shown
+        for_ panes \pane -> putHtml (pane <> "Local") html
+
     -- 通信を終える（文を出して、次のボタンを受け付ける）
     done text = do
       Ref.modify_ (_ { busy = false }) st
@@ -144,7 +157,6 @@ bindGist onAuto = do
     render = do
       s <- Ref.read st
       t <- token
-      local <- Learn.localWeights
       setHide "gistBody" (t == "")
       setHide "netgBody" (t == "")
       setHide "netgNone" (t /= "")
@@ -154,19 +166,16 @@ bindGist onAuto = do
       el "gistAutoOff" >>= \b -> D.setAttr b "aria-pressed" (if auto then "false" else "true")
       putText "gistState" (if t == "" then Tx.gist.noToken else Tx.gist.hasToken)
       let
-        chip v on name = button (attr "class" "chip" <> attr "data-gist" v <> pressed on) (D.esc name)
         act v a b = button (attr "class" "chip all" <> attr "data-gist" v) (if s.ask == v then b else a)
+      drawLocal
       let
-        localHtml = A.foldMap (\x -> chip ("local:" <> x.id) (A.elem x.id s.send) x.name) local
         remoteHtml = case s.remote of
           Nothing -> ""
           Just [] -> "<p class=\"hint\">" <> Tx.gist.noWeights <> "</p>"
           Just found ->
             "<div class=\"chips\">" <> A.foldMap (\r -> chip ("remote:" <> r.file) (A.elem r.file s.get) r.name) found <> "</div>"
               <> "<div class=\"chips\">" <> act "take" Tx.gist.take Tx.gist.take <> act "delete" Tx.gist.delete Tx.gist.reallyDelete <> "</div>"
-      for_ panes \pane -> do
-        putHtml (pane <> "Local") localHtml
-        putHtml (pane <> "Remote") remoteHtml
+      for_ panes \pane -> putHtml (pane <> "Remote") remoteHtml
       el "gistReceive" >>= flip D.setText (if s.ask == "receive" then Tx.gist.reallyReceive else Tx.gist.receive)
 
     -- 確認待ちを取り消す
@@ -285,9 +294,10 @@ bindGist onAuto = do
     onPick (pane <> "Fold") "gist" action
     onClick (pane <> "Upload") (disarm *> sendWeights *> render)
     onClick (pane <> "List") (disarm *> list *> render)
-  -- 学習の画面を開いたときと、保存枠が増減する操作のあとは、選ぶ重みを作り直す
+  -- 学習の画面を作り直すとき（保存枠が増減したときを含む）は、選ぶ重みも合わせる
+  Learn.onRender drawLocal
+  -- 学習の画面を開いたときは、トークンの有無などもそろえる
   onClick "learnOpen" render
-  onPick "learnView" "learn" \_ -> render
   D.queryAll "#gistKinds button" >>= traverse_ \b -> D.on b "click" \_ -> do
     on <- D.matches b "[aria-pressed=true]"
     D.setAttr b "aria-pressed" (if on then "false" else "true")

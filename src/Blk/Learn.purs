@@ -6,6 +6,7 @@ module Blk.Learn
   ( init
   , opened
   , render
+  , onRender
   , action
   , save
   , finished
@@ -290,12 +291,21 @@ refresh = do
 opened :: Effect Unit
 opened = Ref.modify_ (_ { ask = "" }) st *> render
 
+-- | 画面を作り直したあとにすること（onRender で決める）
+afterRender :: Ref.Ref (Effect Unit)
+afterRender = unsafePerformEffect (Ref.new (pure unit))
+
+-- | 学習の画面を作り直すたびに f もする（Blk.Gist の重みの欄を、保存枠に合わせる）
+onRender :: Effect Unit -> Effect Unit
+onRender f = Ref.write f afterRender
+
 -- | メニューの「ニューラルネットCPUの学習」の中身を作り直す
 render :: Effect Unit
 render = do
   s <- Ref.read st
   on <- if s.running then pure s.wasOnline else Ref.read N.learnOn -- 学習中は止めているので、終わったら戻す値を出す
   curW <- N.current
+  join (Ref.read afterRender)
   box <- toMaybe <$> D.byIdN "learnBody"
   for_ box \e -> do
     -- 上から：様子と腕前、始める／止める、人数・並列の数、学習する重みと保存先、画面の点灯、遊びながら学習、
