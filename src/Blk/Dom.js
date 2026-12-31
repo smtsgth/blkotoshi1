@@ -1,4 +1,4 @@
-// ブラウザを使うための薄い橋渡し（ページ・イベント・タイマー・保存・キャンバス・ワーカー・ファイルなど）。
+// ブラウザを使うための薄い橋渡し（ページ・イベント・タイマー・保存・キャンバス・ワーカー・ファイル・タブの間の鍵など）。
 // 何をするかは PureScript で決め、ここはブラウザの呼び出しだけ。
 // ワーカーと tools/ の Node からも読むので、読み込んだだけでは document などに触らない
 
@@ -311,6 +311,7 @@ export const setWake = on => () => {
 export const cores = () => navigator.hardwareConcurrency || 0;
 // JSON の文字との変換（読めなければ null）
 export const stringify = v => JSON.stringify(v);
+export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 // 同じ中身かを比べるための文字（名前の順をそろえる）
 export const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
 // ほかのタブが持っていなければ鍵を取って k を呼ぶ（持っていれば何もしない）。k に渡した関数を呼ぶと返す
@@ -318,7 +319,6 @@ export const withLock = name => k => () => {
   if (!navigator.locks) return k(() => {})();
   navigator.locks.request(name, { ifAvailable: true }, lock => lock && new Promise(done => k(() => done())()));
 };
-export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 // ファイルの中身（バイト列）を、文字にする
 export const decodeText = bytes => new TextDecoder().decode(bytes);
 // 通信する（ms たっても終わらなければ打ち切る）。返事の番号と文字を cb に渡す（つながらなければ 0 と空）。ブラウザの覚え書きは使わない

@@ -1,5 +1,5 @@
 -- | ブラウザを使うための薄い橋渡し（中身は Dom.js）：ページ（DOM）・イベント・タイマー・端末への保存、
--- | キャンバスに描く命令、ワーカー、画面の点灯・ファイル・クリップボード・通信。何をするかは使う側が決め、ここはブラウザの呼び出しと、
+-- | キャンバスに描く命令、ワーカー、画面の点灯・ファイル・クリップボード・通信・タブの間の鍵。何をするかは使う側が決め、ここはブラウザの呼び出しと、
 -- | 保存してあった値の型の確かめ、文字の小さな直し（esc・fileStamp）だけ
 module Blk.Dom where
 
@@ -501,15 +501,14 @@ foreign import data Bytes :: Type
 foreign import setWake :: Boolean -> Effect Unit
 -- | 使える処理の数（分からなければ 0）
 foreign import cores :: Effect Int
--- | ファイル名と中身を渡して、ダウンロードさせる
 -- | 値を JSON の文字にする・JSON の文字を読む（読めなければ null）
 foreign import stringify :: forall a. a -> String
--- | 同じ名前の鍵を、この端末のタブの間で1つだけ持つ。取れたら k を呼ぶ（k は終わったら、渡された「返す」を呼ぶ）。
--- | ほかのタブが持っていれば何もしない。鍵の仕組みが無いブラウザでは、そのまま呼ぶ
-foreign import withLock :: String -> (Effect Unit -> Effect Unit) -> Effect Unit
 foreign import parseJson :: String -> Nullable Json
 -- | 同じ中身かを比べるための文字（名前の順をそろえた JSON）
 foreign import canon :: forall a. a -> String
+-- | 同じ名前の鍵を、この端末のタブの間で1つだけ持つ。取れたら k を呼ぶ（k は終わったら、渡された「返す」を呼ぶ）。
+-- | ほかのタブが持っていれば何もしない。鍵の仕組みが無いブラウザでは、そのまま呼ぶ
+foreign import withLock :: String -> (Effect Unit -> Effect Unit) -> Effect Unit
 -- | UTF-8 のバイト列を文字にする
 foreign import decodeText :: Bytes -> String
 -- | 通信して、返事の番号（つながらなければ 0）と文字を受け取る。body が空なら送らない
@@ -531,6 +530,7 @@ esc = rep "&" "&amp;" >>> rep "<" "&lt;" >>> rep ">" "&gt;" >>> rep "\"" "&quot;
 rep :: String -> String -> String -> String
 rep a b = replaceAll (Pattern a) (Replacement b)
 
+-- | ファイル名と中身を渡して、ダウンロードさせる（最初の数は、後片付けまでの待ち時間 ms）
 foreign import downloadText :: Int -> String -> String -> Effect Unit
 foreign import downloadBytes :: Int -> String -> Bytes -> Effect Unit
 -- | クリップボードにコピーして、できたかを渡す（分かるのは、少しあとになることがある）

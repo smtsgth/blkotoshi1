@@ -39,7 +39,7 @@
 | `src/Blk/Replay.purs` | リプレイ：盤面ごとの「乱数の種＋操作の順番（何回進めたあとか）」の記録と、保存（`blk-replay-<時刻>`。成績から使わなくなったものは消す）。盤面への操作は `Main` の `doOp` だけを通し、時間は `stepMs` ごとに区切って進める（再生は同じ操作を同じ回数のところで行う）。**ルール（`Engine`・`Data/Game`）を変えて前の記録が再現できなくなったら、`Data/Game` の `replayVersion` を上げる**（前の版の記録は「再生できません」になる） |
 | `src/Blk/Screen.purs` | 画面に出すもの：全体の状態（`App`）、いまの様子、レイアウト（並べ方の計算は `choosePlan`）、拡大表示とその操作、画面の高さ、名前欄、描画（`paint`・`draw`）。Main と Menu が使う |
 | `src/Blk/Menu.purs` | メニュー：テーマの反映、表示、ボタン（押したときの処理は `choices` の表）、AI の調整画面、学習・成績の画面、音、おじゃま・盤面の大きさ。画面ごとの `bind〜` を Main が呼ぶ。メニューの代わりに出す画面を増やしたら、`views`（出す・隠すの一覧。`showView` が使う）と `closeSub`（Esc・P で閉じる）にも足す |
-| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D、ワーカー（画面側と中の側）・画面の点灯・ファイル・クリップボード・通信を使うための薄い橋渡し（`*.js` をほかに持つのは、音の `Sound` と、速さが要る計算の `Bits`・`Net` だけ）と、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
+| `src/Blk/Dom.purs`（＋`Dom.js`） | DOM・イベント・タイマー・localStorage と Canvas 2D、ワーカー（画面側と中の側）・画面の点灯・ファイル・クリップボード・通信・タブの間の鍵を使うための薄い橋渡し（`*.js` をほかに持つのは、音の `Sound` と、速さが要る計算の `Bits`・`Net` だけ）と、保存してあった値を型を確かめて読む関数（`mergeTyped` など。標準の `foreign` パッケージを使う） |
 | `src/Blk/Engine.purs` | ルール（ブロックの色・回転、ライン消去、HOLD、おじゃま、乱数。形と決まりの数は `Data/Game`）。状態は値で、操作ごとに新しい状態と「起きたこと」を返す。攻撃・相殺・せり上がりの計算は学習（`Train`）も同じものを使う |
 | `src/Blk/AI.purs` | AI の思考（ビームサーチ。盤面の評価は手で決めた式か、ニューラルネット）。ワーカー（`dist/aiworker.js`）の入口 `workerMain` もここ |
 | `src/Blk/Bits.purs`（＋`Bits.js`） | ビット盤面の部品（置く・消す・高さや穴を数える・おじゃまのせり上がり）。AI・ネット・学習が使う。`Bits.js` は配列を速く読む橋渡しと、落とす・書き込む・行を消す数のループ（`fallImpl`・`placeImpl`・`clearImpl`）、同じ盤面を除く `uniqImpl` |
