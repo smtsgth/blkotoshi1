@@ -434,13 +434,17 @@ fmtParam step unit v =
   in
     if unit == "" then n else n <> " " <> unit
 
+-- | CPU の調整画面の名前は、決まった言葉（Tx.menu.breakAfter）のあとで改行する
+broken :: String -> String
+broken = Str.replace (Str.Pattern Tx.menu.breakAfter) (Str.Replacement (Tx.menu.breakAfter <> "<br>"))
+
 -- | AI 調整画面のプリセットのボタン。今の設定が、どれかのプリセットと同じならそれを選んだ状態に、違えば「カスタム」にする
 renderPresets :: App -> Effect Unit
 renderPresets app = do
   e <- Ref.read app.editing
   c <- aiCfg app e
   let cur = AC.presetOf c
-  putHtml "presetSeg" (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) p.name)
+  putHtml "presetSeg" (seg AC.presets (\p -> segBtn "preset" p.id (Just p.id == cur) (broken p.name))
     <> button (disabledIf true <> pressed (isNothing cur)) Tx.common.custom)
 
 -- | AI 調整画面を、AIControl.params の表から作る（項目を足すときは、値と範囲を Blk.Data.AI に書いて、この表に1行足す）。
@@ -459,7 +463,7 @@ renderAI app = do
         head = if p.group /= "" && p.group /= acc.group then "<h3>" <> p.group <> "</h3>" else ""
         -- 名前と、説明の吹き出しを開く「？」（name が同じ details は、1つだけ開く）
         name =
-          "<span class=\"pname\"><label for=\"pr-" <> p.key <> "\"><b>" <> p.label <> "</b></label>"
+          "<span class=\"pname\"><label for=\"pr-" <> p.key <> "\"><b>" <> broken p.label <> "</b></label>"
             <> "<details class=\"tip\" name=\"tip\"><summary aria-label=\"" <> Tx.menu.tipLabel p.label <> "\">" <> Tx.menu.tipMark <> "</summary></details></span>"
         -- 説明の吹き出し。出すのは CSS（「？」で開いた・見出し・？・つまみに重ねた）と、下の moving（つまみを動かした）
         bubble = "<small class=\"bub\">" <> p.hint <> "</small>"
