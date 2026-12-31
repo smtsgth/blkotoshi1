@@ -2,7 +2,7 @@
 -- | 自動共有を入れたとき、起動したとき、画面に戻ったとき、この端末で変わったものがあるとき（syncEvery ごとに見る。ゲーム中はしない）に、
 -- | Gist の内容と、この端末の内容と、前にそろえた内容（syncbase）の3つからまとめる。
 -- | 端末に書くのは Gist への書き込みができてから（先に書くと、次に同じ分を2回足す）。通信中に変わった分は、その上に足す。
--- | 2台がほぼ同時に書くと、先に書いたほうの増えた分が失われることがある
+-- | 同じ端末のタブどうしは、鍵（syncLock）で1つずつにする。2台がほぼ同時に書くと、先に書いたほうの増えた分が失われることがある
 module Blk.Sync (bindSync) where
 
 import Prelude
@@ -84,12 +84,15 @@ bindSync app = do
   busy <- Ref.new false
   -- トークンが使えないときは、入れ直すか読み込み直すまで、くり返さない
   refused <- Ref.new ""
+  -- 持っている鍵を返す
+  release <- Ref.new (pure unit :: Effect Unit)
   let
     say = putText "gistSync"
 
     finish text = do
       Ref.write false busy
       say text
+      join (Ref.read release)
 
     failed status = do
       if status == 401 || status == 403 then do
@@ -103,7 +106,9 @@ bindSync app = do
       on <- enabled
       t <- G.token
       bad <- Ref.read refused
-      unless (running || not on || t == bad) do
+      -- 2つのタブが同時にまとめると、同じ分を2回足すので、鍵を取れた1つだけが進む
+      unless (running || not on || t == bad) $ D.withLock U.syncLock \done -> do
+        Ref.write done release
         Ref.write true busy
         base <- readBase
         mine <- local app

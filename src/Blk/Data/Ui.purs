@@ -260,6 +260,10 @@ syncBaseKey = "syncbase"
 deviceKeys :: Array String
 deviceKeys = [ tokenKey, gistIdKey, autoSyncKey, syncBaseKey ]
 
+-- | 自動共有を、同時に1つのタブだけにするための鍵の名前
+syncLock :: String
+syncLock = "blk-sync"
+
 -- | 自動共有のファイル名と形式、この端末で変わったものが無いかを見る間隔(ms)
 syncFile :: String
 syncFile = "blk-sync.json"

@@ -504,6 +504,9 @@ foreign import cores :: Effect Int
 -- | ファイル名と中身を渡して、ダウンロードさせる
 -- | 値を JSON の文字にする・JSON の文字を読む（読めなければ null）
 foreign import stringify :: forall a. a -> String
+-- | 同じ名前の鍵を、この端末のタブの間で1つだけ持つ。取れたら k を呼ぶ（k は終わったら、渡された「返す」を呼ぶ）。
+-- | ほかのタブが持っていれば何もしない。鍵の仕組みが無いブラウザでは、そのまま呼ぶ
+foreign import withLock :: String -> (Effect Unit -> Effect Unit) -> Effect Unit
 foreign import parseJson :: String -> Nullable Json
 -- | 同じ中身かを比べるための文字（名前の順をそろえた JSON）
 foreign import canon :: forall a. a -> String
