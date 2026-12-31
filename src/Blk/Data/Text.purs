@@ -314,28 +314,28 @@ learnTips =
 
 -- ===== 計測表示 =====
 
--- | データの引き継ぎの文字の型
+-- | 設定・成績・重みの保存と復元の文字の型
 type Transfer =
   { kind :: String -> String, ready :: String -> String, copied :: Int -> String
   , saved :: String, copyFailed :: String, empty :: String, bad :: String, nothing :: String, learning :: String, noRoom :: String
   }
 
--- | データの引き継ぎの文字。kind は index.html の data-kind の値の名前
+-- | 設定・成績・重みの保存と復元の文字。kind は index.html の data-kind の値の名前
 transfer :: Transfer
 transfer =
   { kind: case _ of
       "settings" -> "設定"
       "stats" -> "成績"
       _ -> "重み"
-  , ready: \kinds -> "読み込める内容：" <> kinds <> "。入れ替えると、この端末の同じ種類は消えます（対戦の途中なら終わります）。"
-  , copied: \n -> "コピーしました（" <> show n <> " 文字）。別の端末の欄に貼り付けてください。"
-  , saved: "ファイルに書き出しました。別の端末で読み込んでください。"
+  , ready: \kinds -> "読み込める内容：" <> kinds <> "。復元すると、この端末の同じ種類は置き換わります（対戦の途中なら終わります）。"
+  , copied: \n -> "コピーしました（" <> show n <> " 文字）。メモなどに残すか、別の端末の欄に貼り付けて復元してください。"
+  , saved: "ファイルに保存しました。この端末や別の端末で復元できます。"
   , copyFailed: "コピーできませんでした。欄の文字をすべて選んでコピーしてください。"
-  , empty: "書き出すものがありません。"
-  , bad: "読み込めませんでした。書き出した内容がそのまま入っているか確かめてください。"
+  , empty: "保存するものがありません。"
+  , bad: "読み込めませんでした。保存した内容がそのまま入っているか確かめてください。"
   , nothing: "選んだ種類は、この内容に入っていません。"
-  , learning: "学習を止めてから、入れ替えてください。"
-  , noRoom: "端末の空きが足りず、入れ替えられませんでした（元のままです）。"
+  , learning: "学習を止めてから、もう一度行ってください。"
+  , noRoom: "端末の空きが足りず、復元できませんでした（元のままです）。"
   }
 
 -- | Gist での送受信の文字の型

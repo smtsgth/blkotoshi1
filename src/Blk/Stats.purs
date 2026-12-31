@@ -345,7 +345,7 @@ replays d = A.mapMaybe (toMaybe <<< _.replay) (O.values d.solo) <> A.mapMaybe (t
 -- | 2台の成績をまとめる。base：前に2台をそろえたときの成績（初めてか、この端末の成績を入れ替えたあとなら Nothing）、l：この端末、r：相手。
 -- | 回数は「相手 ＋ この端末で base から増えた分」（「すべて消す」は減った分として伝わる）。ベストと最多の値は、片方だけが
 -- | 変えていればそちら、両方が変えていれば良いほう。一覧は合わせて、片方で消えた行は消す。
--- | 初めてのときは足し合わせる。ただし同じ行があれば、引き継ぎなどで写したものとみなして、回数は多いほうにする
+-- | 初めてのときは足し合わせる。ただし同じ行があれば、復元などで写したものとみなして、回数は多いほうにする
 merge :: Maybe Data -> Data -> Data -> Data
 merge base l r =
   { solo: O.fromFoldable (A.mapMaybe solo (keysOf l.solo r.solo))

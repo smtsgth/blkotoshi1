@@ -2,7 +2,7 @@
 -- | 自動共有を入れたとき、起動したとき、画面に戻ったとき、この端末で変わったものがあるとき（syncEvery ごとに見る。ゲーム中はしない）に、
 -- | Gist の内容と、この端末の内容と、前にそろえた内容（syncbase）の3つからまとめる。
 -- | 端末に書くのは Gist への書き込みができてから（先に書くと、次に同じ分を2回足す）。通信中に変わった分は、その上に足す。
--- | 引き継ぎや手動の受け取りで入れ替えた種類は、前にそろえた内容から忘れる（Blk.Transfer の replace）。
+-- | 復元や手動の受け取りで入れ替えた種類は、前にそろえた内容から忘れる（Blk.Transfer の replace）。
 -- | 同じ端末のタブどうしは、鍵（syncLock）で1つずつにする。2台がほぼ同時に書くと、先に書いたほうの増えた分が失われることがある
 module Blk.Sync (bindSync) where
 
@@ -33,7 +33,7 @@ import Foreign.Object as O
 -- | そろえる中身：設定（名前 → 値）と成績
 type Snap = { settings :: O.Object D.Json, stats :: S.Data }
 
--- | 前にそろえた内容。引き継ぎなどで中身を入れ替えた種類は忘れてある（設定は空、成績は Nothing。Blk.Transfer の replace）
+-- | 前にそろえた内容。復元などで中身を入れ替えた種類は忘れてある（設定は空、成績は Nothing。Blk.Transfer の replace）
 type Base = { settings :: O.Object D.Json, stats :: Maybe S.Data }
 
 -- | そろえた中身を、次の「前にそろえた内容」の形にする（どの種類も忘れていない）

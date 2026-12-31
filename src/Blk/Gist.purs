@@ -2,7 +2,7 @@
 -- | ファイルは、目印（marker）、自動共有のもの（Blk.Sync）、手動で送る設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
 -- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。自動共有の通信も、ここの find・put・content を使う。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
--- | （引き継ぎの中身にも入れない：Data/Ui の deviceKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
+-- | （保存の中身にも入れない：Data/Ui の deviceKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
 module Blk.Gist (bindGist, Files, Fail, token, find, put, content) where
 
 import Prelude

@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=myb33s9k">
+<link rel="stylesheet" href="css/style.css?v=myb36wv3">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -134,13 +134,13 @@
       </div>
       <details class="sfxList"><summary id="sfxSummary">効果音を試聴</summary><div class="chips" id="sfxGrid"></div></details>
     </details>
-    <details class="fold" id="dataFold"><summary>データの引き継ぎ</summary>
-      <div class="field"><span class="label">引き継ぐもの</span><div class="chips" id="dataKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button><button type="button" class="chip" data-kind="weights" aria-pressed="true">ニューラルの重み</button></div></div>
-      <div class="chips"><button type="button" class="chip all" id="dataSave">ファイルに書き出す</button><button type="button" class="chip all" id="dataCopy">文字でコピー</button></div>
-      <textarea id="dataBox" class="b64box" rows="3" spellcheck="false" placeholder="別の端末でコピーした文字を、ここに貼り付ける" aria-label="引き継ぎの文字"></textarea>
-      <div class="chips"><button type="button" class="chip all" id="dataPaste">貼り付けた文字を読み込む</button><button type="button" class="chip all" id="dataPick">ファイルを読み込む</button></div>
+    <details class="fold" id="dataFold"><summary>設定・成績・重みの保存と復元</summary>
+      <div class="field"><span class="label">保存・復元するもの</span><div class="chips" id="dataKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button><button type="button" class="chip" data-kind="weights" aria-pressed="true">ニューラルの重み</button></div></div>
+      <div class="chips"><button type="button" class="chip all" id="dataSave">ファイルに保存</button><button type="button" class="chip all" id="dataCopy">文字でコピーして保存</button></div>
+      <textarea id="dataBox" class="b64box" rows="3" spellcheck="false" placeholder="保存した文字を、ここに貼り付ける" aria-label="保存した内容の文字"></textarea>
+      <div class="chips"><button type="button" class="chip all" id="dataPaste">貼り付けた文字から復元</button><button type="button" class="chip all" id="dataPick">ファイルから復元</button></div>
       <p class="hint" id="dataMsg" aria-live="polite"></p>
-      <button type="button" class="chip all" id="dataApply" hidden>この端末のデータを入れ替える</button>
+      <button type="button" class="chip all" id="dataApply" hidden>この端末に復元する</button>
     </details>
     <details class="fold" id="gistFold"><summary>Gist で送受信</summary>
       <p class="hint">GitHub の非公開の Gist を置き場にします。<a href="https://github.com/settings/tokens/new?scopes=gist" target="_blank" rel="noopener noreferrer">gist の権限だけのトークン</a>を作って登録してください。</p>
@@ -224,6 +224,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=myb33s9k"></script>
+<script type="module" src="dist/app.js?v=myb36wv3"></script>
 </body>
 </html>

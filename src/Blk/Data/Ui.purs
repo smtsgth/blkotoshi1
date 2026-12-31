@@ -1,4 +1,4 @@
--- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、データの引き継ぎと Gist、描画と処理の区切り、設定の初期値。
+-- | 画面と操作の値：盤面の並べ方、文字の大きさ、操作の手ざわり、振動、メニューの動き、学習の保存枠と書き出しの形式、保存と復元・Gist、描画と処理の区切り、設定の初期値。
 -- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Main・Blk.Learn など）
 module Blk.Data.Ui where
 
@@ -223,14 +223,14 @@ filePrefix = "blk-net-"
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
--- | データの引き継ぎ：成績と重みにあたる保存の名前（blk- を除く。成績はほかにリプレイ。どちらでもないものは設定）
+-- | 保存と復元：成績と重みにあたる保存の名前（blk- を除く。成績はほかにリプレイ。どちらでもないものは設定）
 statsKeys :: Array String
 statsKeys = [ "stats", "best", "win", "games" ]
 
 weightKeys :: Array String
 weightKeys = [ "net", "netslots", "netgames" ]
 
--- | 引き継ぎの中身の形式の名前と版、書き出すファイル名の頭と拡張子
+-- | 保存と復元の中身の形式の名前と版、書き出すファイル名の頭と拡張子
 dataFormat :: String
 dataFormat = "blk-data"
 
@@ -244,7 +244,7 @@ dataExt :: String
 dataExt = ".json"
 
 -- | Gist での送受信。この端末だけで持つ保存の名前：トークン、使っている Gist の id、自動共有の入・切、
--- | 前に自動共有でそろえた内容（deviceKeys。引き継ぎや自動共有の中身に入れない）
+-- | 前に自動共有でそろえた内容（deviceKeys。保存や自動共有の中身に入れない）
 tokenKey :: String
 tokenKey = "gisttoken"
 
