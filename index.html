@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=myauklay">
+<link rel="stylesheet" href="css/style.css?v=myavgedy">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -142,6 +142,20 @@
       <p class="hint" id="dataMsg" aria-live="polite"></p>
       <button type="button" class="chip all" id="dataApply" hidden>この端末のデータを入れ替える</button>
     </details>
+    <details class="fold" id="gistFold"><summary>Gist で送受信</summary>
+      <p class="hint">GitHub の非公開の Gist を置き場にします。<a href="https://github.com/settings/tokens/new?scopes=gist" target="_blank" rel="noopener noreferrer">gist の権限だけのトークン</a>を作って登録してください。</p>
+      <input type="password" id="gistToken" class="slotname" autocomplete="off" spellcheck="false" placeholder="トークンを貼り付ける" aria-label="GitHub のトークン">
+      <div class="chips"><button type="button" class="chip all" id="gistKeep">トークンを保存</button><button type="button" class="chip all" id="gistForget" hidden>トークンを消す</button></div>
+      <p class="hint" id="gistState"></p>
+      <div id="gistBody" hidden>
+        <div class="field"><span class="label">設定・成績</span><div class="chips" id="gistKinds"><button type="button" class="chip" data-kind="settings" aria-pressed="true">設定</button><button type="button" class="chip" data-kind="stats" aria-pressed="true">成績</button></div></div>
+        <div class="chips"><button type="button" class="chip all" id="gistSend">Gist へ送る</button><button type="button" class="chip all" id="gistReceive">Gist から受け取る</button></div>
+        <div class="field"><span class="label">この端末の重み</span><div class="chips" id="gistLocal"></div></div>
+        <div class="chips"><button type="button" class="chip all" id="gistUpload">選んだ重みを送る</button></div>
+        <div class="field"><span class="label">Gist の重み</span><div class="chips"><button type="button" class="chip all" id="gistList">一覧を見る</button></div><div id="gistRemote"></div></div>
+      </div>
+      <p class="hint" id="gistMsg" aria-live="polite"></p>
+    </details>
     <details class="fold" id="howtoFold"><summary>操作方法</summary>
       <div class="field"><span class="label">操作（スマホ）</span>
         <ul class="howto">
@@ -199,6 +213,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=myauklay"></script>
+<script type="module" src="dist/app.js?v=myavgedy"></script>
 </body>
 </html>

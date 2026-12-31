@@ -4,6 +4,7 @@ module Blk.Dom where
 
 import Prelude
 
+import Foreign.Object (Object)
 import Data.String (Pattern(..), Replacement(..), replaceAll)
 import Blk.Data.Look (fontFamily)
 import Data.Maybe (Maybe(..), isJust)
@@ -505,6 +506,11 @@ foreign import stringify :: forall a. a -> String
 foreign import parseJson :: String -> Nullable Json
 -- | UTF-8 のバイト列を文字にする
 foreign import decodeText :: Bytes -> String
+-- | 通信して、返事の番号（つながらなければ 0）と文字を受け取る。body が空なら送らない
+foreign import request
+  :: { method :: String, url :: String, headers :: Object String, body :: String, ms :: Int }
+  -> (Int -> String -> Effect Unit)
+  -> Effect Unit
 -- | ページを読み込み直す
 foreign import reload :: Effect Unit
 

@@ -2,6 +2,8 @@
 -- | 値を変えるときはここを直す（使う側は Blk.Screen・Blk.Menu・Blk.Main・Blk.Learn など）
 module Blk.Data.Ui where
 
+import Prelude
+
 import Blk.Data.Game (comboRule, defaultSize, delayRule, rushEveryRule, rushStartRule, sprint, ultra)
 import Data.Tuple (Tuple(..))
 
@@ -240,6 +242,46 @@ dataFilePrefix = "blk-data-"
 
 dataExt :: String
 dataExt = ".json"
+
+-- | Gist での送受信。トークンと、使っている Gist の id の保存の名前（この2つは引き継ぎの中身に入れない）
+tokenKey :: String
+tokenKey = "gisttoken"
+
+gistIdKey :: String
+gistIdKey = "gistid"
+
+secretKeys :: Array String
+secretKeys = [ tokenKey, gistIdKey ]
+
+-- | API の場所と、大きいファイルを読み直す場所（ここで始まる住所だけ使う）
+gistApi :: String
+gistApi = "https://api.github.com/gists"
+
+gistRaw :: String
+gistRaw = "https://gist.githubusercontent.com/"
+
+-- | 通信を打ち切るまで(ms)、Gist を探すときの1ページの数と、見るページの数
+gistTimeout :: Int
+gistTimeout = 30000
+
+gistPerPage :: Int
+gistPerPage = 100
+
+gistPages :: Int
+gistPages = 10
+
+-- | Gist の中のファイル名：目印、設定と成績（kind は "settings"・"stats"）、重み（頭と拡張子の間に、保存した時刻）
+gistMarker :: String
+gistMarker = "blk-readme.md"
+
+gistDataFile :: String -> String
+gistDataFile kind = "blk-data-" <> kind <> ".json"
+
+gistWeightPrefix :: String
+gistWeightPrefix = "blk-weight-"
+
+gistWeightExt :: String
+gistWeightExt = ".b64.txt"
 
 -- | ファイルを書き出してから、そのための一時的なアドレスを片づけるまでの時間(ms)（すぐ片づけると、保存が始まらないことがある）
 revokeMs :: Int

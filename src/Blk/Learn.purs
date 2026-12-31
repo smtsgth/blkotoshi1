@@ -12,6 +12,8 @@ module Blk.Learn
   , keepTyped
   , mergeSlots
   , busy
+  , localWeights
+  , takeSlots
   , TrainSettings
   ) where
 
@@ -132,6 +134,34 @@ st = unsafePerformEffect do
 -- | 画面なしの学習をしている最中か
 busy :: Effect Boolean
 busy = Ref.read st <#> _.running
+
+-- | この端末の重み：今の重み（id "0"、t は無い）と保存枠（id は保存した時刻）
+localWeights :: Effect (Array { id :: String, name :: String, t :: Maybe Number, w :: Array Number })
+localWeights = do
+  cur <- N.current
+  s <- Ref.read st
+  pure $ A.cons { id: "0", name: Tx.learn.current, t: Nothing, w: N.copyOf cur }
+    (s.slots <#> \sl -> { id: D.stringify sl.t, name: sl.name, t: Just sl.t, w: sl.w })
+
+-- | ほかの端末の重みを、保存枠に足す（同じ時刻で同じ中身の枠があれば足さない）。added：足した数、full：入りきらなかったものがある
+takeSlots :: Array Slot -> Effect { added :: Int, full :: Boolean }
+takeSlots new = do
+  s <- Ref.read st
+  now <- D.dateNow
+  let
+    step acc sl
+      | A.any (\x -> x.t == sl.t && x.w == sl.w) acc.s.slots = acc
+      | isFull acc.s = acc { full = true }
+      | otherwise =
+          -- 同じ時刻の別の重みがあれば、時刻をずらす（枠は時刻で見分ける）
+          let t = if A.any (\x -> x.t == sl.t) acc.s.slots then now + toNumber acc.added else sl.t
+          in acc { s = addSlot (sl { t = t }) acc.s, added = acc.added + 1 }
+    out = A.foldl step { s, added: 0, full: false } (A.reverse new)
+  ok <- saveSlots out.s.slots
+  if ok then do
+    Ref.write out.s st
+    pure { added: out.added, full: out.full }
+  else pure { added: 0, full: true }
 
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit

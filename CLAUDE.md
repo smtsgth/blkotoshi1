@@ -50,6 +50,7 @@
 | `src/Blk/Settings.purs` | メニューの設定の読み込み・おじゃまの調整の表（`garbageRules`。値は `Data/Game`）・一人用モードの目標、画面まわりの小さな道具（数の書き方・`data-○○` の読み方・ボタンの HTML の組み立て（`button`・`attr`・`segBtn` など。メニューと学習の画面のボタンはこれで作る）・id の部品の文字や中身を変える（`putText`・`putHtml`・`setHide`）・キーで選んでいる所の移動（`focusOn`）・押しっぱなしのくり返し（`newRepeater`）など） |
 | `src/Blk/AIControl.purs` | AI の設定表（`params`。名前や範囲・プリセットは `Data/AI`）・操作 |
 | `src/Blk/Transfer.purs` | データの引き継ぎ（メニューの「データの引き継ぎ」）：設定・成績・重みをファイルか文字（形式 `blk-data` の JSON）にして別の端末で読み込む。選んだ種類を入れ替えて、読み込み直す。保存の名前を足したら、成績か重みなら `Data/Ui` の `statsKeys`・`weightKeys` に入れる（どちらにも無い名前は設定）。外から読み込めるので、保存してあった文字を HTML に入れるときは `D.esc` を通す |
+| `src/Blk/Gist.purs` | Gist での送受信（メニューの「Gist で送受信」）：持ち主の非公開の Gist 1つに、目印のファイル、設定・成績（`Transfer` と同じ形式）、重み1つにつき1ファイルを置く。重みは選んで送り、保存枠に受け取り、Gist から消せる。トークンは `blk-gisttoken` にだけ持ち、`secretKeys`（`Data/Ui`）で引き継ぎの中身から外す（**秘密の保存を足したらここに入れる**）。通信は `Dom.request` |
 | `src/Blk/Stats.purs` | 成績の記録・表示（一人用・対戦・通算・最近の結果・CPU だけのゲーム。保存は `blk-stats`。モードの表は `Data/Game`） |
 | `src/Blk/Look.purs` | 見た目まわり：色の計算（`shade` など）、テーマ（`themes`）とブロックの見た目（`skins`）を表から作って描く（値は `Data/Look`。背景の色はテーマの CSS 変数から作る）、5マスの色・見た目の切り替え |
 | `src/Blk/Render.purs` | 盤面・HOLD・NEXT・メニューの見本・題名の絵の描画 |

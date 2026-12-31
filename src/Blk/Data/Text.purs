@@ -338,6 +338,50 @@ transfer =
   , noRoom: "端末の空きが足りず、入れ替えられませんでした（元のままです）。"
   }
 
+-- | Gist での送受信の文字の型
+type Gist =
+  { description :: String, marker :: String, currentName :: String -> String
+  , noToken :: String, hasToken :: String, keptToken :: String, forgot :: String
+  , working :: String, busy :: String, badToken :: String, offline :: String, httpError :: Int -> String
+  , sent :: String, noGist :: String, nothing :: String, pick :: String
+  , sentWeights :: Int -> String, listed :: Int -> String, noWeights :: String
+  , take :: String, taken :: Int -> String, full :: Int -> String
+  , delete :: String, reallyDelete :: String, deleted :: Int -> String
+  , receive :: String, reallyReceive :: String
+  }
+
+-- | Gist での送受信の文字
+gist :: Gist
+gist =
+  { description: appName <> "のデータ"
+  , marker: "このファイルは、ゲームがこの Gist を見つけるための目印です。消さないでください。\n"
+  , currentName: \date -> "今の重み " <> date
+  , noToken: "トークンは未登録です。"
+  , hasToken: "トークンは登録してあります。"
+  , keptToken: "トークンをこの端末に保存しました。"
+  , forgot: "この端末からトークンを消しました。"
+  , working: "通信しています…"
+  , busy: "前の通信が終わるまで待ってください。"
+  , badToken: "トークンが使えません。期限と、gist の権限を確かめてください。"
+  , offline: "GitHub につながりませんでした。"
+  , httpError: \n -> "GitHub からエラーが返りました（" <> show n <> "）。"
+  , sent: "Gist へ送りました。"
+  , noGist: "Gist に、まだ何も送られていません。"
+  , nothing: "送る・受け取るものがありません。"
+  , pick: "重みを選んでください。"
+  , sentWeights: \n -> "重みを " <> show n <> " 個送りました。"
+  , listed: \n -> "Gist の重み：" <> show n <> " 個"
+  , noWeights: "Gist に重みはありません。"
+  , take: "保存枠に受け取る"
+  , taken: \n -> "保存枠に " <> show n <> " 個足しました。"
+  , full: \n -> "保存枠がいっぱいです（" <> show n <> " 個だけ足しました）。"
+  , delete: "Gist から削除"
+  , reallyDelete: "もう一度押すと削除"
+  , deleted: \n -> "Gist から " <> show n <> " 個削除しました。"
+  , receive: "Gist から受け取る"
+  , reallyReceive: "もう一度押すと入れ替え"
+  }
+
 -- | 計測表示の文字の型
 type Perf =
   { frames :: String -> String -> String -> String, work :: String -> String -> String -> String

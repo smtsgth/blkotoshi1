@@ -42,6 +42,7 @@ import Blk.Replay as Rp
 import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, p1Human, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, putText, ruleNow, setHide, targetOf, upTo)
 import Blk.Sound as Snd
+import Blk.Gist (bindGist)
 import Blk.Transfer (bindTransfer)
 import Blk.Stats as S
 
@@ -847,6 +848,7 @@ main = do
   bindTabs app
   bindDemo app
   bindTransfer
+  bindGist
   showFirst app
 
 -- | 下準備：ブラウザごとの調整（Firefox は画素の倍率を抑え、作り置きの絵を ImageBitmap にする）、計測表示、ニューラルネットの重みの読み込み
@@ -1141,7 +1143,7 @@ bindKeyboard c = do
       _ | ok && A.elem k blockedKeys -> D.preventDefault e
       _ -> do
         -- 名前などを打っている欄では、p で再開しない
-        typing <- D.matches (D.target e) "input[type=text], textarea"
+        typing <- D.matches (D.target e) "input[type=text], input[type=password], textarea"
         when (A.elem k pauseKeys && not typing && not (D.keyRepeat e)) c.pause
   where
   -- くり返しと、それを始めたキー（code。押していなければ空）

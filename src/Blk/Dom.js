@@ -314,6 +314,12 @@ export const stringify = v => JSON.stringify(v);
 export const parseJson = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 // ファイルの中身（バイト列）を、文字にする
 export const decodeText = bytes => new TextDecoder().decode(bytes);
+// 通信する（ms たっても終わらなければ打ち切る）。返事の番号と文字を cb に渡す（つながらなければ 0 と空）。ブラウザの覚え書きは使わない
+export const request = o => cb => () => {
+  fetch(o.url, { method: o.method, headers: o.headers, body: o.body === '' ? undefined : o.body, cache: 'no-store', signal: AbortSignal.timeout(o.ms) })
+    .then(r => r.text().then(t => [r.status, t]))
+    .then(([s, t]) => cb(s)(t)(), () => cb(0)('')());
+};
 // ページを読み込み直す
 export const reload = () => { location.reload(); };
 // ファイルに書き出す（ダウンロードさせる）。ダウンロードが始まるのを revokeMs(ms) 待ってから、作った URL を片づける
