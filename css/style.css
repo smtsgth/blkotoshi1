@@ -455,8 +455,14 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
   .demoBar { grid-column: 1 / -1; }
 }
 
-/* 学習の対戦相手：席ごとの折りたたみと、選ぶボタン */
-.foe { margin-top: 6px; }
-.fold.foe summary { font-size: 14px; }
+/* 学習の対戦相手：席ごとの折りたたみ（左寄せ）と、右の「学習」釦 */
+.foerow { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.foerow .foe { flex: 1; min-width: 0; }
+.fold.foe summary { font-size: 14px; justify-content: flex-start; }
 .foe .chips, #learnBody .field .chips .chip[data-learn^="pool:"] { font-size: 13px; }
 .foe .chip { padding: 4px 9px; }
+.chip.seatlearn { flex: none; min-height: 42px; }
+.chip.seatlearn:disabled { opacity: .5; }
+/* CPU の調整画面のニューラルネットの項目 */
+#netUse { margin-top: 12px; }
+#netUse .chip:not([aria-pressed=true]) { background: var(--panel); }

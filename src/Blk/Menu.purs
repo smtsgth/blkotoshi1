@@ -590,7 +590,8 @@ bindLearn app = do
   -- 文字を打つたびに覚えておく（画面を作り直しても消えないように）
   el "learnView" >>= \v -> D.on v "input" \_ -> Learn.keepTyped
   -- 学習の条件（盤面の大きさ・ブロック・おじゃま）は、押したときのメニューの設定を渡す
-  onPick "learnView" "learn" \v -> do
+  -- CPU の調整画面の「使う重み」「遊びながら学習」も、同じ data-learn
+  for_ [ "learnView", "aiView" ] \view -> onPick view "learn" \v -> do
     s <- Ref.read app.set
     sz <- Ref.read app.size
     Learn.action v

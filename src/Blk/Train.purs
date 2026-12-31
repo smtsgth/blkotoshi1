@@ -210,7 +210,7 @@ playWith :: Config -> Array Weights -> Effect GameStat
 playWith c0 nets = do
   c1 <- resolve c0
   -- 無作為の席（net が負）には、ゲームごとに候補から1つ引く（候補が無ければ P1 の重み）
-  foes <- foldM (\acc f -> A.snoc acc <$> if f.net >= 0 then pure f else fromMaybe { cpu: toNullable Nothing, net: 0, learns: true } <$> randomOf c1.pool) [] c1.foes
+  foes <- foldM (\acc f -> A.snoc acc <$> if f.net >= 0 then pure f else fromMaybe { cpu: toNullable Nothing, net: 0, learns: f.learns } <$> randomOf (if f.learns then c1.pool else c1.poolFixed)) [] c1.foes
   let c = c1 { foes = foes }
   let
     env = mkEnvDedup c.cols c.rows
