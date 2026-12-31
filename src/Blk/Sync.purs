@@ -2,6 +2,7 @@
 -- | 自動共有を入れたとき、起動したとき、画面に戻ったとき、この端末で変わったものがあるとき（syncEvery ごとに見る。ゲーム中はしない）に、
 -- | Gist の内容と、この端末の内容と、前にそろえた内容（syncbase）の3つからまとめる。
 -- | 端末に書くのは Gist への書き込みができてから（先に書くと、次に同じ分を2回足す）。通信中に変わった分は、その上に足す。
+-- | 引き継ぎや手動の受け取りで入れ替えた種類は、前にそろえた内容から忘れる（Blk.Transfer の replace）。
 -- | 同じ端末のタブどうしは、鍵（syncLock）で1つずつにする。2台がほぼ同時に書くと、先に書いたほうの増えた分が失われることがある
 module Blk.Sync (bindSync) where
 
@@ -32,9 +33,15 @@ import Foreign.Object as O
 -- | そろえる中身：設定（名前 → 値）と成績
 type Snap = { settings :: O.Object D.Json, stats :: S.Data }
 
--- | base（前にそろえた内容。初めてなら Nothing）から見て、この端末 l と相手 r をまとめる
-merge :: Maybe Snap -> Snap -> Snap -> Snap
-merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.merge (_.stats <$> base) l.stats r.stats }
+-- | 前にそろえた内容。引き継ぎなどで中身を入れ替えた種類は忘れてある（設定は空、成績は Nothing。Blk.Transfer の replace）
+type Base = { settings :: O.Object D.Json, stats :: Maybe S.Data }
+
+baseOf :: Snap -> Base
+baseOf s = { settings: s.settings, stats: Just s.stats }
+
+-- | base（初めてなら Nothing）から見て、この端末 l と相手 r をまとめる
+merge :: Maybe Base -> Snap -> Snap -> Snap
+merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.merge (base >>= _.stats) l.stats r.stats }
   where
   names = A.sort (A.nub (O.keys l.settings <> O.keys r.settings))
   -- 設定は項目ごと：この端末で変えていればこの端末のもの、そうでなければ相手のもの。初めてのときは相手のもの
@@ -59,7 +66,10 @@ snapOf :: D.Json -> Maybe Snap
 snapOf j = do
   settings <- D.field j "settings" >>= D.asObject
   _ <- D.field j "stats" >>= D.asObject
-  pure { settings: O.filterKeys (\k -> T.kindOf k == "settings" && not (A.elem k U.deviceKeys)) settings, stats: statsOf (D.field j "stats") }
+  pure { settings: shared settings, stats: statsOf (D.field j "stats") }
+
+shared :: O.Object D.Json -> O.Object D.Json
+shared = O.filterKeys (\k -> T.kindOf k == "settings" && not (A.elem k U.deviceKeys))
 
 -- | この端末の今の中身
 local :: App -> Effect Snap
@@ -68,9 +78,11 @@ local app = do
   stats <- Ref.read app.stats
   pure { settings, stats }
 
--- | 前にそろえた内容
-readBase :: Effect (Maybe Snap)
-readBase = (_ >>= snapOf) <$> D.storeGet U.syncBaseKey
+-- | 前にそろえた内容を読む（忘れてある種類は、設定なら空、成績なら Nothing）
+readBase :: Effect (Maybe Base)
+readBase = (_ >>= base) <$> D.storeGet U.syncBaseKey
+  where
+  base j = D.asObject j $> { settings: shared (fromMaybe O.empty (D.field j "settings" >>= D.asObject)), stats: statsOf <<< Just <$> D.field j "stats" }
 
 enabled :: Effect Boolean
 enabled = do
@@ -143,7 +155,7 @@ bindSync app = do
       else do
         now <- local app
         -- 通信中に変わっていなければそのまま、変わっていれば、その分を足す
-        let final = if same now mine then merged else merge (Just mine) now merged
+        let final = if same now mine then merged else merge (Just (baseOf mine)) now merged
         -- 先に、どの成績も使っていないリプレイを消して空きを作り、成績を保存する
         Rp.prune (S.replays final.stats <> S.replays now.stats)
         saved <- D.storeTry "stats" final.stats
@@ -188,7 +200,7 @@ bindSync app = do
       when (on && not game) do
         base <- readBase
         mine <- local app
-        unless (map (same mine) base == Just true) (run false)
+        unless (D.canon base == D.canon (Just (baseOf mine))) (run false)
 
   void (D.setInterval_ U.syncEvery tick)
   D.onDoc "visibilitychange" \_ -> do
