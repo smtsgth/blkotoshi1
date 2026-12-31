@@ -365,9 +365,9 @@ learnBtn a more label = button (attr "data-learn" a <> more) label
 onOff :: String -> Boolean -> String
 onOff kind on = learnBtn (kind <> ":on") (pressed on) Tx.common.on <> learnBtn (kind <> ":off") (pressed (not on)) Tx.common.off
 
--- | 項目の名前と、その説明（すべて開いて出す）。key は learnTips の id
+-- | 項目の名前と、その説明の箇条書き（いつも出しておく）。key は learnTips の id
 lab :: String -> String -> String
-lab key title = "<span class=\"llabel\">" <> title <> "</span><p class=\"ldesc\">" <> fromMaybe "" (lookup key Tx.learnTips) <> "</p>"
+lab key title = "<span class=\"llabel\">" <> title <> "</span><ul class=\"ldesc\">" <> A.foldMap (\line -> "<li>" <> line <> "</li>") (fromMaybe [] (lookup key Tx.learnTips)) <> "</ul>"
 
 -- | 項目の名前と説明の下に、ボタンを並べた欄（box は並べ方の class：seg か chips）
 field :: String -> String -> String -> String -> String

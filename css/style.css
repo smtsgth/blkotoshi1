@@ -408,7 +408,7 @@ kbd { display: inline-block; min-width: 26px; padding: 3px 7px; border-radius: 7
 
 /* 学習の画面：項目名とその説明 */
 .llabel { font-size: 18px; font-weight: 800; color: var(--ink); }
-.ldesc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim-d); }
+.ldesc { margin: 0; padding-left: 1.3em; font-size: 13px; line-height: 1.5; color: var(--dim-d); text-align: left; }
 .record.sub { font-size: 14px; font-weight: 700; color: var(--dim-d); }
 #learnBody { display: flex; flex-direction: column; gap: 16px; padding-top: 6px; }
 #learnBody .chips { justify-content: flex-start; }
