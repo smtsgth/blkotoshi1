@@ -348,7 +348,7 @@ type Gist =
   , take :: String, taken :: Int -> String, full :: Int -> String
   , delete :: String, reallyDelete :: String, deleted :: Int -> String
   , receive :: String, reallyReceive :: String
-  , synced :: String -> String, syncedLater :: String -> String, syncOffline :: String, syncBad :: String
+  , synced :: String -> String, syncedLater :: String -> String, syncOffline :: String, syncBad :: String, syncNoRoom :: String
   }
 
 -- | Gist での送受信の文字
@@ -383,6 +383,7 @@ gist =
   , reallyReceive: "もう一度押すと入れ替え"
   , synced: \time -> "自動共有しました（" <> time <> "）"
   , syncedLater: \time -> "自動共有しました（" <> time <> "）。設定は、次に開いたときに反映します。"
+  , syncNoRoom: "自動共有：端末の空きが足りず、取り込めませんでした。不要な重みを削除してください。"
   , syncOffline: "自動共有：GitHub につながりません。あとでやり直します。"
   , syncBad: "自動共有：Gist の中身が読めないため、共有していません。アプリを読み込み直してください。"
   }

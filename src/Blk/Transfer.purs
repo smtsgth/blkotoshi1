@@ -1,5 +1,6 @@
 -- | データの引き継ぎ（メニューの「データの引き継ぎ」）：設定・成績・重みをファイルか文字にして、別の端末で読み込む。
--- | サーバーは使わないので、自動では同期しない（Gist を置き場にするのは Blk.Gist で、ここの詰め方と入れ替え方を使う）。読み込むと、選んだ種類は足し合わせずに入れ替わる。
+-- | ここでは自動の同期はしない。読み込むと、選んだ種類は足し合わせずに入れ替わる。
+-- | Gist を置き場にする手動の送受信（Blk.Gist）は、ここの詰め方と入れ替え方を使う（設定と成績の自動共有は Blk.Sync）。
 -- | 中身は localStorage の blk- で始まるもの（Gist のトークンなど Data/Ui の deviceKeys は除く）で、{"format": dataFormat, "v": 1, "data": {名前（blk- を除く）: 値}} の JSON。
 module Blk.Transfer (bindTransfer, kindOf, readLocal, pack, unpack, replace) where
 

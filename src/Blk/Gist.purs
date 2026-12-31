@@ -1,6 +1,6 @@
 -- | Gist での送受信（メニューの「Gist で送受信」）。持ち主の GitHub の非公開の Gist 1つを、端末の間の置き場にする。
--- | ファイルは、目印（marker）、設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
--- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。設定・成績の自動共有は Blk.Sync（通信はここのものを使う）。
+-- | ファイルは、目印（marker）、自動共有のもの（Blk.Sync）、手動で送る設定と成績（Blk.Transfer と同じ形式）、重み1つにつき1つ（safetensors を base64 にした文字。
+-- | 名前は中に入る）。重みは選んで送り、選んで保存枠に受け取り、Gist から消せる。自動共有の通信も、ここの find・put・content を使う。
 -- | 使うのは GitHub のトークン（gist の権限）。この端末の localStorage にだけ持ち、GitHub の API のほかには送らない
 -- | （引き継ぎの中身にも入れない：Data/Ui の deviceKeys）。通信はすべて、あとで答えを受け取る形（k が続き）。
 module Blk.Gist (bindGist, Files, Fail, token, find, put, content) where
@@ -99,6 +99,7 @@ content g name other k = case D.field g "files" >>= \f -> D.field f name of
         _ -> k Nothing
     | otherwise -> k (D.field f "content" >>= D.asString)
 
+-- | メニューの「Gist で送受信」のボタンを結びつける。onAuto：自動共有を「する」にしたときにすること（今すぐそろえる）
 bindGist :: Effect Unit -> Effect Unit
 bindGist onAuto = do
   st <- Ref.new ({ busy: false, ask: "", send: [], get: [], remote: Nothing } :: St)

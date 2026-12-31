@@ -1,5 +1,5 @@
 -- | 自動共有：設定と成績を、Gist の1つのファイル（syncFile）を通して端末の間でそろえる（重みは含めない）。
--- | 起動したとき、画面に戻ったとき、この端末で変わったものがあるとき（syncEvery ごとに見る。ゲーム中はしない）に、
+-- | 自動共有を入れたとき、起動したとき、画面に戻ったとき、この端末で変わったものがあるとき（syncEvery ごとに見る。ゲーム中はしない）に、
 -- | Gist の内容と、この端末の内容と、前にそろえた内容（syncbase）の3つからまとめる。
 -- | 端末に書くのは Gist への書き込みができてから（先に書くと、次に同じ分を2回足す）。通信中に変わった分は、その上に足す。
 -- | 2台がほぼ同時に書くと、先に書いたほうの増えた分が失われることがある
@@ -139,28 +139,42 @@ bindSync app = do
         now <- local app
         -- 通信中に変わっていなければそのまま、変わっていれば、その分を足す
         let final = if same now mine then merged else merge (Just mine) now merged
-        -- そろえた内容を覚えられなければ忘れる（次は初めてのときと同じようにまとめる）
-        kept <- D.storeTry U.syncBaseKey merged
-        unless kept (D.storeRemove U.syncBaseKey)
-        Ref.write final.stats app.stats
-        Rp.prune (S.replays final.stats) -- 先に消して、空きを作る
-        for_ (S.replays final.stats) \name -> do
-          here <- D.storeGet (Rp.prefix <> name)
-          when (isNothing here) (for_ (O.lookup name replays) (D.storeTry (Rp.prefix <> name)))
-        void (D.storeTry "stats" final.stats)
-        changed <- A.catMaybes <$> for (O.toUnfoldable final.settings) \(Tuple k v) -> do
-          old <- D.storeGet k
-          if map D.canon old == Just (D.canon v) then pure Nothing
-          else do
-            D.storeSet k v
-            pure (Just k)
-        Menu.renderRecord app
-        time <- D.fmtDate <$> D.dateNow
-        finish (Tx.gist.synced time)
-        unless (A.null changed) do
-          game <- inGame app
-          first <- el "menuView" >>= flip D.matches ".hero"
-          if reload && first && not game then D.reload else say (Tx.gist.syncedLater time)
+        -- 先に、どの成績も使っていないリプレイを消して空きを作り、成績を保存する
+        Rp.prune (S.replays final.stats <> S.replays now.stats)
+        saved <- D.storeTry "stats" final.stats
+        if not saved then do
+          -- 端末は変えない。Gist には mine の分が入っているので、そろえた内容は mine にする（次も二重に足さず、相手の分も消えない）
+          remember mine
+          finish Tx.gist.syncNoRoom
+        else do
+          remember merged
+          adopt reload final replays
+
+    -- 次にまとめるときの「前にそろえた内容」。覚えられなければ忘れる（次は初めてのときと同じようにまとめる）
+    remember snap = do
+      kept <- D.storeTry U.syncBaseKey snap
+      unless kept (D.storeRemove U.syncBaseKey)
+
+    -- 成績を保存できたあと：画面の成績・リプレイ・設定を final にする
+    adopt reload final replays = do
+      Ref.write final.stats app.stats
+      Rp.prune (S.replays final.stats)
+      for_ (S.replays final.stats) \name -> do
+        here <- D.storeGet (Rp.prefix <> name)
+        when (isNothing here) (for_ (O.lookup name replays) (D.storeTry (Rp.prefix <> name)))
+      changed <- A.catMaybes <$> for (O.toUnfoldable final.settings) \(Tuple k v) -> do
+        old <- D.storeGet k
+        if map D.canon old == Just (D.canon v) then pure Nothing
+        else do
+          D.storeSet k v
+          pure (Just k)
+      Menu.renderRecord app
+      time <- D.fmtDate <$> D.dateNow
+      finish (Tx.gist.synced time)
+      unless (A.null changed) do
+        game <- inGame app
+        first <- el "menuView" >>= flip D.matches ".hero"
+        if reload && first && not game then D.reload else say (Tx.gist.syncedLater time)
 
     -- ゲーム中でなく、この端末で前にそろえたときから変わっていればそろえる
     tick = do
