@@ -36,6 +36,7 @@ type Snap = { settings :: O.Object D.Json, stats :: S.Data }
 -- | 前にそろえた内容。引き継ぎなどで中身を入れ替えた種類は忘れてある（設定は空、成績は Nothing。Blk.Transfer の replace）
 type Base = { settings :: O.Object D.Json, stats :: Maybe S.Data }
 
+-- | そろえた中身を、次の「前にそろえた内容」の形にする（どの種類も忘れていない）
 baseOf :: Snap -> Base
 baseOf s = { settings: s.settings, stats: Just s.stats }
 
@@ -58,6 +59,7 @@ merge base l r = { settings: O.fromFoldable (A.mapMaybe one names), stats: S.mer
 same :: Snap -> Snap -> Boolean
 same a b = D.canon a == D.canon b
 
+-- | 保存の形の JSON から成績を読む（昔の形の記録は、ここには無いので 0）
 statsOf :: Maybe D.Json -> S.Data
 statsOf j = S.load j { best: 0.0, win: 0, games: 0 }
 
@@ -68,6 +70,7 @@ snapOf j = do
   _ <- D.field j "stats" >>= D.asObject
   pure { settings: shared settings, stats: statsOf (D.field j "stats") }
 
+-- | 共有する設定だけにする（成績・重みと、この端末だけのものを除く）
 shared :: O.Object D.Json -> O.Object D.Json
 shared = O.filterKeys (\k -> T.kindOf k == "settings" && not (A.elem k U.deviceKeys))
 

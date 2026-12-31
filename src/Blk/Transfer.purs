@@ -61,7 +61,8 @@ replace kinds entries = do
   old <- readLocal kinds
   -- 自動共有で前にそろえた内容のうち、入れ替えた種類を忘れる。設定は、すべてこの端末で変えたことになる（相手の内容で
   -- 戻らない）。成績は、初めてのときと同じようにまとめる（入れ替えた分を「増えた分」にしない）
-  D.storeGet syncBaseKey >>= \saved -> for_ (saved >>= D.asObject) \base ->
+  saved <- D.storeGet syncBaseKey
+  for_ (saved >>= D.asObject) \base ->
     D.storeSet syncBaseKey (O.filterKeys (\part -> not (A.elem part kinds)) base)
   for_ old (D.storeRemove <<< fst)
   done <- for entries \(Tuple k v) -> D.storeTry k v
@@ -69,6 +70,8 @@ replace kinds entries = do
   unless ok do
     for_ entries (D.storeRemove <<< fst)
     for_ old \(Tuple k v) -> D.storeSet k v
+    -- 忘れた分も戻す（忘れたままだと、次の共有で、この端末の古い設定がほかの端末に広がる）
+    for_ saved (D.storeSet syncBaseKey)
   pure ok
 
 -- | 選んである種類（押し込んであるボタン）
