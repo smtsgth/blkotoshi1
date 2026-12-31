@@ -536,7 +536,8 @@ poolOf = do
   s <- Ref.read st
   found <- D.cores
   let
-    -- 処理の数が分からないブラウザでは fallbackCores。画面を動かすぶんを1つ残す
+    -- 並列の数が「自動」なら、処理の数から画面を動かすぶんの1つを残す（上限 maxWorkers）。
+    -- 処理の数が分からないブラウザでは fallbackCores とみなす
     c = if found > 0 then found else fallbackCores
     n = if s.par > 0 then s.par else max 1 (min maxWorkers (c - 1))
   if A.length s.workers == n then pure s.workers

@@ -360,7 +360,7 @@ nextFrame app ps = do
 rush :: App -> Number -> Effect Unit
 rush app dt = do
   set <- Ref.read app.set
-  -- rushStart：終盤の攻めを始める時間、rushEvery：送る間隔（どちらも ms。0 なら無し）
+  -- rushStart：自動せり上がりを始めるまでの時間（0 なら無し）、rushEvery：そのあと送る間隔（どちらも ms）
   let rushStart = set.rushStart
       rushEvery = set.rushEvery
   Ref.modify_ (_ + dt) app.elapsed

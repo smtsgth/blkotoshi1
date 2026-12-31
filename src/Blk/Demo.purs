@@ -308,7 +308,7 @@ advance panes dt st = do
     Just (Look _ ms) -> when (s.t >= ms) (next [] s.sim)
     Just (Wait ms) -> when (s.t >= ms) (next [] s.sim)
     -- 時間のかからないもの
-    -- Ready：次のブロックを出せる状態にする。Rush：両方の盤面におじゃまを送る
+    -- Ready：「遅れ」の時間が過ぎたことにする（予告のおじゃまが、せり上がれるようになる）。Rush：両方の盤面に、すぐせり上がれるおじゃまを送る
     Just (Ready side) -> next [] (onSide side ready s.sim)
     Just (Rush n) -> next [] (rushAll n s.sim)
 

@@ -291,7 +291,8 @@ manySets need xs = go []
 refill :: Game -> Game
 refill g =
   let
-    -- ブロックは、ひと組を並べ替えた順に出す（同じ種類が長く来ないことがない）
+    -- 4マスだけ・5マスだけは、全種類ひと組を並べ替えた順に出す（同じ種類がいつまでも出ないことがない）。
+    -- 混ぜるときは、割合どおりの数を選んで並べ替える
     set = case g.cfg.pieces of
       "pento" -> shuffle pento g.seed
       "mix" ->
