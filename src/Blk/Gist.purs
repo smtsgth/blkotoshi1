@@ -77,21 +77,26 @@ api method path body other k = do
 -- | 使う Gist を探して k に渡す（無ければ Nothing）。前に使ったものを覚えていて、消えていたら、目印のファイルで探し直す
 find :: Fail -> (Maybe D.Json -> Effect Unit) -> Effect Unit
 find other k = do
+  asked <- token
   saved <- (_ >>= D.asString) <$> D.storeGet U.gistIdKey
   case saved of
-    Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then D.storeRemove U.gistIdKey *> search 1 else other status) (k <<< Just)
-    Nothing -> search 1
+    Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then D.storeRemove U.gistIdKey *> search asked 1 else other status) (k <<< Just)
+    Nothing -> search asked 1
   where
-  search page = api "GET" ("?per_page=" <> show U.gistPerPage <> "&page=" <> show page) "" other \j -> do
+  search asked page = api "GET" ("?per_page=" <> show U.gistPerPage <> "&page=" <> show page) "" other \j -> do
     let
       gists = fromMaybe [] (D.asArray j)
       mine g = isJust (D.field g "files" >>= \f -> D.field f U.gistMarker)
     case A.find mine gists >>= \g -> D.field g "id" >>= D.asString of
       Just id -> do
-        D.storeSet U.gistIdKey id
-        api "GET" ("/" <> id) "" other (k <<< Just)
+        -- 返事を待つ間にトークンが入れ替わっていたら、見つけたのは前の持ち主の Gist：覚えずに、今のトークンで探し直す
+        now <- token
+        if now /= asked then find other k
+        else do
+          D.storeSet U.gistIdKey id
+          api "GET" ("/" <> id) "" other (k <<< Just)
       Nothing
-        | A.length gists == U.gistPerPage && page < U.gistPages -> search (page + 1)
+        | A.length gists == U.gistPerPage && page < U.gistPages -> search asked (page + 1)
         | otherwise -> k Nothing
 
 -- | Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）。
@@ -104,9 +109,12 @@ put files other k = find other case _ of
     let failed status = release *> other status
     find failed case _ of
       Just g -> update g failed (release *> k)
-      Nothing ->
+      Nothing -> do
+        asked <- token
         api "POST" "" (D.stringify { description: Tx.gist.description, public: false, files: O.insert U.gistMarker (notNull { content: Tx.gist.marker }) files }) failed \j -> do
-          traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString)
+          -- 作っている間にトークンが入れ替わっていたら、作った Gist は前の持ち主のものなので覚えない
+          now <- token
+          when (now == asked) (traverse_ (D.storeSet U.gistIdKey) (D.field j "id" >>= D.asString))
           release
           k
   where
