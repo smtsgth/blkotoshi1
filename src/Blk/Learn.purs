@@ -39,7 +39,7 @@ import Blk.Net (fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.AIControl (presetOf)
-import Blk.Data.AI (AIParams, learnConfig, presets)
+import Blk.Data.AI (AIParams, learnConfig, presets, searchWidth)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, foePoolMax, maxWorkers, revokeMs, slotMax, slotNameMax)
 import Blk.Stats as S
@@ -199,6 +199,7 @@ type St =
   , extras :: Array (Maybe (Maybe Int)) -- 学習中の、相手の重みの書き戻し先（ワーカーの重みの1番から順。書き方は outTo と同じで、学習させない重みは Nothing）
   , pool :: Array String -- 無作為に割り当てる候補（書き方は foes と同じ。最大 foePoolMax 個。保存は blk-learnpool）
   , off :: Array Boolean -- 「学習」釦を外した席（P2 から順。保存は blk-learnoff）
+  , search :: Boolean -- 探索つき学習（保存は blk-learnsearch）
   , ais :: Array AIParams -- CPU の調整画面の設定（P1 から順。対戦相手の「カスタム」に使う）
   , par :: Int -- 並列の数（0：自動。保存は blk-learnpar）
   , foes :: Array String -- P2 からの対戦相手（foeRandom なら候補から無作為。固定するときは foeSame・プリセットの id・「custom:番号」・foeCurrent・foeInitial・「slot:時刻」。保存は blk-learnfoes）
@@ -209,7 +210,7 @@ st :: Ref.Ref St
 st = unsafePerformEffect do
   Ref.new
     { workers: [], reports: [], stops: [], running: false, stopping: false, players: T.defaultConfig.players, games: 0, moves: 0, avgMoves: 0.0, avgLines: 0.0, win1: T.evenRate T.defaultConfig.players
-    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, extras: [], ais: [], pool: [], off: [], par: 0, foes: [], slots: [], ask: "", target: Nothing }
+    , total: 0, bench: Nothing, msg: "", err: noErr, wasOnline: false, lastSave: 0.0, awake: true, fmt: defaultFmt, b64: "", slotName: "", saveTo: saveToNew, dest: destSame, outTo: Nothing, extras: [], search: false, ais: [], pool: [], off: [], par: 0, foes: [], slots: [], ask: "", target: Nothing }
 
 -- | 画面なしの学習をしている最中か
 busy :: Effect Boolean
@@ -272,7 +273,8 @@ init = do
   pool <- D.storeGet "learnpool" <#> \v -> A.mapMaybe D.asString (fromMaybe [] (v >>= D.asArray))
   slots <- readSlots
   off <- D.storeGet "learnoff" <#> \v -> map (fromMaybe false <<< D.asBool) (fromMaybe [] (v >>= D.asArray))
-  Ref.modify_ (_ { off = off }) st
+  search <- getB "learnsearch" false
+  Ref.modify_ (_ { off = off, search = search }) st
   Ref.modify_ (_ { total = total, fmt = fmt, players = players, awake = awake, par = par, foes = foes, pool = pool, slots = slots }) st
 
 -- | 今の重みを、最初から入れてある重みにする（形が合わなければ乱数）
@@ -412,6 +414,8 @@ render = do
         <> field "players" Tx.learn.players "seg"
           (A.foldMap (\n -> learnBtn ("players:" <> show n) (pressed (s.players == n) <> disabledIf s.running) (Tx.common.people n)) (A.range 1 maxPlayers))
         <> foesHtml s
+        <> field "method" Tx.learn.method "seg"
+          (A.foldMap (\v -> learnBtn ("search:" <> (if v then "on" else "off")) (pressed (s.search == v) <> disabledIf s.running) (if v then Tx.learn.searched else Tx.learn.oneStep)) [ false, true ])
         <> field "par" Tx.learn.par "seg"
           (A.foldMap (\n -> learnBtn ("par:" <> show n) (pressed (s.par == n) <> disabledIf s.running) (if n == 0 then Tx.learn.auto else show n)) (A.range 0 maxWorkers))
         -- どの重みから学習するか、結果をどこへ書くか
@@ -855,6 +859,9 @@ action a ts = do
         pool = if A.elem v now then A.delete v now else A.take foePoolMax (A.snoc now v)
       Ref.modify_ (_ { pool = pool }) st
       D.storeSet "learnpool" pool
+    _ | Just v <- after "search:" -> idle do
+      Ref.modify_ (_ { search = v == "on" }) st
+      D.storeSet "learnsearch" (v == "on")
     -- 席の「学習」釦
     _ | Just i <- idxOf "seatlearn:" -> idle do
       let off = map (\k -> if k == i then seatLearns s k else fromMaybe false (A.index s.off k)) (A.range 0 (maxPlayers - 2))
@@ -1042,7 +1049,7 @@ startTraining s ts = do
     D.setWake s.awake
     -- 全部のワーカーに、同じ重みと条件を渡して始める（腕前をときどき測るのは、最初の1つだけ）
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { foes = fixed.list, pool = pooled.list, poolFixed = frozen.list }, periodic: i == 0, k: A.length ws }
+      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { search = if s.search then searchWidth else 0, foes = fixed.list, pool = pooled.list, poolFixed = frozen.list }, periodic: i == 0, k: A.length ws }
 
 -- | 学習の結果を書き戻す枠（Nothing：今の重み）。「結果の保存先」の選び方で決まる
 outOf :: St -> Maybe Int

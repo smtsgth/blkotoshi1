@@ -180,12 +180,18 @@ move c env w learns s0 = do
       -- 置ける場所がない：前の盤面は負けにつながった
       learnPrev s N.deathValue
       pure { me: s { alive = false }, send: 0 }
-    Just { head, tail } -> do
+    Just { head } -> do
       -- いちばん良い手の点数を目標に、前の盤面の価値を直す（実際に打つ手がランダムでも、目標は最善の手のもの）
-      let best = foldl (\b x -> if x.q > b.q then x else b) head tail
+      -- 探索つきなら、点数の高い手だけを次のブロックまで読み直して、その中から選ぶ
+      let
+        top =
+          if c.search <= 0 then cands
+          else map (deepen s.bag) (A.take c.search (A.sortBy (\a b -> compare b.q a.q) cands))
+        best = foldl (\b x -> if x.q > b.q then x else b) (fromMaybe head (A.head top)) top
       learnPrev s best.q
       -- ときどきランダムに置く（いろいろな盤面を経験するため）
       u <- random
+      -- わざと違う手を打つときは、絞る前の全部の手から選ぶ
       chosen <- if u < c.eps then fromMaybe best <$> randomOf cands else pure best
       r <- settle c env s
         { b: chosen.p.b, cleared: chosen.p.cleared, atk: chosen.atk, combo: chosen.combo, used: chosen.o.used, hold: chosen.o.hold }
@@ -194,6 +200,26 @@ move c env w learns s0 = do
       unless me.alive (learnPrev me N.deathValue)
       pure { me, send: r.send }
   where
+  -- 手 x の点数を、次のブロック（x.o.next。HOLD にブロックがあれば、それも）を置いた先まで読んで出し直す。
+  -- 置ける場所がなければ負け。3つめに来るブロックは、ネットの入力に使う
+  deepen bag x =
+    let
+      o = x.o
+      -- x を打ったあとの、袋の残りと待っているおじゃま（せり上がりは、ここでは数えない）
+      after = A.drop (o.used + 1) bag
+      third = fromMaybe "" (A.head after)
+      pend = max 0 (totalGarbage s0.incoming - x.atk)
+      seconds =
+        [ { kind: o.next, hold: o.hold } ]
+          <> if c.useHold && o.hold /= "" && o.hold /= o.next then [ { kind: o.hold, hold: o.next } ] else []
+      scoreOf h p =
+        let
+          combo' = if p.cleared > 0 then x.combo + 1 else 0
+          atk = attackFor c.comboRate p.cleared combo'
+        in N.moveReward p.cleared atk + N.gamma * N.value w (N.features env p.b (max 0 (pend - atk)) third h)
+      scores = A.concatMap (\n -> map (scoreOf n.hold) (placements env x.p.b n.kind)) seconds
+      ahead = fromMaybe N.deathValue (A.head (A.reverse (A.sort scores)))
+    in x { q = N.moveReward x.p.cleared x.atk + N.gamma * ahead }
   -- 前の盤面の価値を target に近づける
   learnPrev s target = when learns (for_ s.prev \pf -> void (N.learn w pf target c.lr))
 
@@ -285,7 +311,8 @@ type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived ::
 -- | 学習なし・ランダムなしで1人で積み上げて、平均の消したライン数と手数を測る（条件の selfGarbage が 0 なら、おじゃまも降らない）
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
-  let c = c0 { eps = 0.0, lr = 0.0, players = 1 }
+  -- 腕前は、学習の方法によらず、1手先の打ち方で測る（比べられるように）
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1, search = 0 }
   rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
   let
     n = toNumber games
