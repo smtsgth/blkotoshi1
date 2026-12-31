@@ -51,7 +51,7 @@ bindGist = do
       say text
       render
 
-    -- 返事の番号が、うまくいかなかったときの文
+    -- うまくいかなかったとき：返事の番号に合う文を出して終える
     failed status
       | status == 401 || status == 403 = done Tx.gist.badToken
       | status == 0 = done Tx.gist.offline
@@ -150,7 +150,7 @@ bindGist = do
     -- 確認待ちを取り消す
     disarm = Ref.modify_ (_ { ask = "" }) st
 
-    -- 通信を始める（通信中なら何もしない）。トークンが無ければ知らせる
+    -- 通信を始める。前の通信が終わっていないか、トークンが無ければ、知らせるだけ
     start go = do
       s <- Ref.read st
       t <- token
@@ -226,7 +226,9 @@ bindGist = do
       else do
         r <- Learn.takeSlots (picked <#> \x -> { name: x.name, t: x.t, w: x.w })
         Ref.modify_ (_ { get = [] }) st
-        say (if r.full then Tx.gist.full r.added else Tx.gist.taken r.added)
+        say case r of
+          Nothing -> Tx.learn.noRoom
+          Just { added, full } -> if full then Tx.gist.full added else Tx.gist.taken added
 
     deleteWeights = do
       s <- Ref.read st

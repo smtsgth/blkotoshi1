@@ -94,7 +94,7 @@ noErr = { at: "", text: "" }
 type TrainSettings = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number, comboRate :: Number, delayMs :: Number }
 
 -- | 保存しておく重み（blk-netslots）。t は保存した時刻。名前は、打った名前と日時（空なら、日時と学習したゲーム数・腕前）。
--- | 読み込んだものはファイルの中の名前（無ければファイル名など）、学習の結果を新しく保存したものは「学習 日時」
+-- | 読み込んだものはファイルの中の名前（無ければファイル名など）、Gist から受け取ったものは送ったときの名前、学習の結果を新しく保存したものは「学習 日時」
 type Slot = { name :: String, t :: Number, w :: Array Number }
 
 -- | 腕前の測定結果（平均ライン・平均手数・上限の手数まで続いた割合）と、測った重み w
@@ -143,14 +143,16 @@ localWeights = do
   pure $ A.cons { id: "0", name: Tx.learn.current, t: Nothing, w: N.copyOf cur }
     (s.slots <#> \sl -> { id: D.stringify sl.t, name: sl.name, t: Just sl.t, w: sl.w })
 
--- | ほかの端末の重みを、保存枠に足す（同じ時刻で同じ中身の枠があれば足さない）。added：足した数、full：入りきらなかったものがある
-takeSlots :: Array Slot -> Effect { added :: Int, full :: Boolean }
+-- | ほかの端末の重みを、保存枠に足す。同じ中身の枠があれば足さない（送ると float32 になって数が少し変わるので、
+-- | 送る形にそろえて比べる）。added：足した数、full：枠がいっぱいで入らなかったものがある。保存できなければ Nothing
+takeSlots :: Array Slot -> Effect (Maybe { added :: Int, full :: Boolean })
 takeSlots new = do
   s <- Ref.read st
   now <- D.dateNow
   let
+    sent w = toBase64 (toSafetensors "" w)
     step acc sl
-      | A.any (\x -> x.t == sl.t && x.w == sl.w) acc.s.slots = acc
+      | A.any (\x -> sent x.w == sent sl.w) acc.s.slots = acc
       | isFull acc.s = acc { full = true }
       | otherwise =
           -- 同じ時刻の別の重みがあれば、時刻をずらす（枠は時刻で見分ける）
@@ -160,8 +162,8 @@ takeSlots new = do
   ok <- saveSlots out.s.slots
   if ok then do
     Ref.write out.s st
-    pure { added: out.added, full: out.full }
-  else pure { added: 0, full: true }
+    pure (Just { added: out.added, full: out.full })
+  else pure Nothing
 
 -- | 起動時：保存してある重み・設定を読む（重みが無いか形が合わなければ、最初から入れてある重み。それも合わなければ乱数）
 init :: Effect Unit
