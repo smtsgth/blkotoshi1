@@ -39,7 +39,7 @@ import Data.Ord (abs)
 import Effect (Effect)
 import Effect.Random (random)
 import Effect.Ref as Ref
-import Effect.Uncurried (EffectFn3, EffectFn6, runEffectFn3, runEffectFn6)
+import Effect.Uncurried (EffectFn3, EffectFn7, runEffectFn3, runEffectFn7)
 import Effect.Unsafe (unsafePerformEffect)
 import Data.Int as Int
 import Data.Nullable (Nullable, toMaybe)
@@ -49,7 +49,7 @@ import Foreign.Object as O
 import Unsafe.Coerce (unsafeCoerce)
 import Blk.Bits (Env)
 import Blk.Data.AI
-  ( Shape, attackWeight, deathValue, errorClip, featureScale, fileFormat, fileVersion, gamma, legacyShapes, lineRewards, maxWeight, nH1, nH2, newWeightScale )
+  ( Shape, attackWeight, deathValue, errorClip, featureScale, fileFormat, fileVersion, gamma, legacyShapes, lineRewards, maxWeight, nH1, nH2, newWeightScale, outputScale, stepLimit )
 import Blk.Engine (pentaLines, types)
 import Blk.Dom as D
 import Blk.Dom (Bytes)
@@ -162,8 +162,8 @@ value w x = runFn3 valueImpl w x dims
 -- | 重み・入力・層の大きさから、ネットの出力（盤面の価値）を計算する
 foreign import valueImpl :: Fn3 (Array Number) (Array Number) Dims Number
 
--- 学習1回ぶんの計算（引数：重み・入力・目標・学習の細かさ・層の大きさ・誤差の上限）。下の learn から使う
-foreign import learnImpl :: EffectFn6 (Array Number) (Array Number) Number Number Dims Number Number
+-- 学習1回ぶんの計算（引数：重み・入力・目標・学習の細かさ・層の大きさ・誤差の上限・刻みの上限）。下の learn から使う
+foreign import learnImpl :: EffectFn7 (Array Number) (Array Number) Number Number Dims Number Number Number
 
 -- 層の大きさと重みの並びの位置（valueImpl・learnImpl に渡す）
 type Dims = { nIn :: Int, nH1 :: Int, nH2 :: Int, oB1 :: Int, oW2 :: Int, oB2 :: Int, oW3 :: Int, oB3 :: Int }
@@ -173,9 +173,9 @@ dims :: Dims
 dims = { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 }
 
 -- | 学習を1回：盤面の特徴 x の価値を target に近づける。誤差（target − 今の価値）を返す
--- | （誤差を ±errorClip で切って出力側から戻し、重みをその場で書き換える。計算は Net.js の learnImpl）
+-- | （誤差を ±errorClip で切って出力側から戻し、重みをその場で書き換える。刻みは stepLimit までに抑える。計算は Net.js の learnImpl）
 learn :: Weights -> Array Number -> Number -> Number -> Effect Number
-learn w x target lr = runEffectFn6 learnImpl w x target lr dims errorClip
+learn w x target lr = runEffectFn7 learnImpl w x target lr dims errorClip stepLimit
 
 -- ===== 重みの用意 =====
 
@@ -185,17 +185,17 @@ fresh = do
   let
     w = newN nW
     -- o から n 個を乱数にする。fanIn（そのユニットの入力の数）が多いほど小さい値にする（He の初期値）
-    fill o n fanIn = A.foldl (\acc i -> acc *> one o fanIn i) (pure unit) (A.range 0 (n - 1))
-    one o fanIn i = do
+    fill scale o n fanIn = A.foldl (\acc i -> acc *> one scale o fanIn i) (pure unit) (A.range 0 (n - 1))
+    one scale o fanIn i = do
       u <- random
       v <- random
       -- 一様乱数2つから、ほぼ正規分布の数を作る
-      let g = (u + v - 1.0) * sqrt 6.0 * sqrt (2.0 / toNumber fanIn)
+      let g = (u + v - 1.0) * sqrt 6.0 * sqrt (2.0 / toNumber fanIn) * scale
       runEffectFn3 setN w (o + i) g
   -- 偏りは 0 のまま、重みだけを乱数にする
-  fill 0 (nH1 * nIn) nIn
-  fill oW2 (nH2 * nH1) nH1
-  fill oW3 nH2 nH2
+  fill 1.0 0 (nH1 * nIn) nIn
+  fill 1.0 oW2 (nH2 * nH1) nH1
+  fill outputScale oW3 nH2 nH2
   pure w
 
 -- | 今使っている重み（遊びながらの学習・AI の判断・学習用のワーカーとの受け渡し）

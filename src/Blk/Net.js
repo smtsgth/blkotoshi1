@@ -35,7 +35,9 @@ export const valueImpl = (w, x, dims) => {
 // 学習1回（誤差逆伝播）：dims = { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 }。判断は持たず、数の計算だけ。
 // 順方向で h1・h2・価値 v を出し、誤差（target − v、±clip で切る）を出力側から戻して、重み w をその場で書き換える。
 // 誤差は更新の前の重みで求める。戻り値は target − v
-export const learnImpl = (w, x, target, lr, dims, clip) => {
+// 重みが大きくふくらみかけると、同じ学習の細かさでも価値が目標を大きく行き過ぎ、くり返すと重みが数でなくなる。
+// そこで、出力の変わりやすさ（勾配の2乗の和）× 学習の細かさ が stepMax を超えるときは、細かさを小さくする
+export const learnImpl = (w, x, target, lr, dims, clip, stepMax) => {
   const { nIn, nH1, nH2, oB1, oW2, oB2, oW3, oB3 } = dims;
   // 重みは1本の配列：第1層の重み（先頭から nH1×nIn）・その偏り（oB1）・第2層の重み（oW2）・偏り（oB2）・出力の重み（oW3）・偏り（oB3）。
   // 順方向：h1・h2 は各層の出力（ReLU：負なら 0）
@@ -55,9 +57,9 @@ export const learnImpl = (w, x, target, lr, dims, clip) => {
   // 誤差（目標 − 今の価値）。大きすぎる誤差は ±clip に切る
   const err = Math.max(-clip, Math.min(clip, target - v));
   // 誤差を後ろの層から前へ戻す（誤差逆伝播）。ReLU が 0 のユニットには、誤差は流れない
-  //  d2[k]：第2層 k 番への誤差、d1[j]：第1層 j 番への誤差
+  //  d2[k]・d1[j]：第2層 k 番・第1層 j 番の値が 1 増えたときの、出力の増え方
   const d2 = new Array(nH2), d1 = new Array(nH1);
-  for (let k = 0; k < nH2; k++) d2[k] = h2[k] > 0 ? err * w[oW3 + k] : 0;
+  for (let k = 0; k < nH2; k++) d2[k] = h2[k] > 0 ? w[oW3 + k] : 0;
   for (let j = 0; j < nH1; j++) {
     if (h1[j] > 0) {
       let a = 0;
@@ -65,11 +67,19 @@ export const learnImpl = (w, x, target, lr, dims, clip) => {
       d1[j] = a;
     } else d1[j] = 0;
   }
-  // 重みの更新：重み += 学習の細かさ × そのユニットへの誤差 × そのユニットへの入力
-  w[oB3] += lr * err;
+  // 出力の変わりやすさ n：すべての重みと偏りについての勾配の2乗の和
+  let xx = 1, hh1 = 1, n = 1;
+  for (let i = 0; i < nIn; i++) xx += x[i] * x[i];
+  for (let j = 0; j < nH1; j++) { hh1 += h1[j] * h1[j]; n += d1[j] * d1[j] * xx; }
+  for (let k = 0; k < nH2; k++) n += h2[k] * h2[k] + d2[k] * d2[k] * hh1;
+  // この更新の刻み（学習の細かさ × 誤差）。数にならないときは、重みを変えない
+  const step = (lr * n > stepMax ? stepMax / n : lr) * err;
+  if (!Number.isFinite(step)) return target - v;
+  // 重みの更新：重み += 刻み × そのユニットの出力への効き × そのユニットへの入力
+  w[oB3] += step;
   for (let k = 0; k < nH2; k++) {
-    w[oW3 + k] += lr * err * h2[k];
-    const g = lr * d2[k];
+    w[oW3 + k] += step * h2[k];
+    const g = step * d2[k];
     if (g !== 0) {
       w[oB2 + k] += g;
       const o = oW2 + k * nH1;
@@ -77,7 +87,7 @@ export const learnImpl = (w, x, target, lr, dims, clip) => {
     }
   }
   for (let j = 0; j < nH1; j++) {
-    const g = lr * d1[j];
+    const g = step * d1[j];
     if (g !== 0) {
       w[oB1 + j] += g;
       const o = j * nIn;

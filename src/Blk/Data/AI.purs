@@ -230,6 +230,11 @@ onlineRate = 0.0007
 errorClip :: Number
 errorClip = 1.5
 
+-- | 学習1回の刻みの上限：学習の細かさ × 出力の変わりやすさ がこれを超えるときは、細かさを小さくする。
+-- | 1なら、価値が目標を行き過ぎない（重みがふくらんで数でなくなるのを防ぐ。ふつうの学習ではほとんどかからない）
+stepLimit :: Number
+stepLimit = 1.0
+
 -- | 画面なしの学習中に腕前を測る間隔（ms）
 benchEvery :: Number
 benchEvery = 45000.0
@@ -303,6 +308,11 @@ featureScale = { rowTurns: 4.0, colTurns: 4.0, bumps: 3.0, tall: 0.5 }
 -- | 昔の形の重みに足す、新しいユニットへの重みの大きさの上限
 newWeightScale :: Number
 newWeightScale = 0.05
+
+-- | 乱数から作る重みで、出力の層だけを小さくする倍率（大きいと、学習の始めに価値が暴れて、
+-- | 重みが数でなくなったり、何も学べない重みになったりすることがある）
+outputScale :: Number
+outputScale = 0.1
 
 -- | 使える重みの大きさの上限（これ以上の値や数でない値は、壊れたものとみなして0にする）
 maxWeight :: Number
