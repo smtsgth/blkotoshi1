@@ -29,12 +29,12 @@ import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
 import Effect.Unsafe (unsafePerformEffect)
-import Data.Number (pow)
+import Data.Number (exp, log, pow, sqrt)
 import Effect.Ref as Ref
 import Blk.AI as AI
 import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
 import Blk.Data.Game (queueLen)
-import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, replaySize, replayStart, replaySync, replayWidth, sliceMs, soon, soonMargin)
+import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, ppoClip, ppoEntropy, ppoEpochs, ppoLambda, ppoRate, ppoTemperature, ppoWidth, progressEvery, replaySize, replayStart, replaySync, replayWidth, sliceMs, soon, soonMargin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -47,14 +47,14 @@ type Garb = { n :: Int, age :: Int }
 
 -- | 自己対戦の1人ぶんの状態。bits＝盤面、bag＝これから出るブロック（先頭が今のブロック）、hold＝HOLD のブロック、
 -- | incoming＝待機中のおじゃま、combo＝連続消去の数、prev＝前の手を置いたあとの盤面の特徴（TD 学習の「前の状態」）、
--- | alive＝まだ負けていないか、lines・moves＝消したラインと置いた手の数
+-- | picks＝PPO で学ぶための、このゲームの手の記録、alive＝まだ負けていないか、lines・moves＝消したラインと置いた手の数
 type Side =
   { bits :: Array Int, bag :: Array String, hold :: String, incoming :: Array Garb, combo :: Int
-  , prev :: Maybe (Array Number), alive :: Boolean, lines :: Int, moves :: Int }
+  , prev :: Maybe (Array Number), picks :: Array Pick, alive :: Boolean, lines :: Int, moves :: Int }
 
 -- | 自己対戦の1人ぶんの新しい状態
 newSide :: Env -> Side
-newSide env = { bits: A.replicate env.rows 0, bag: [], hold: "", incoming: [], combo: 0, prev: Nothing, alive: true, lines: 0, moves: 0 }
+newSide env = { bits: A.replicate env.rows 0, bag: [], hold: "", incoming: [], combo: 0, prev: Nothing, picks: [], alive: true, lines: 0, moves: 0 }
 
 -- ===== ブロックの袋 =====
 
@@ -101,10 +101,13 @@ type Option = { r :: Number, f :: Array Number }
 type Step = { net :: Int, x :: Array Number, next :: Array Option }
 
 -- | ためた手（古いものから上書きする。put：次に書く番号）と、重みごとの目標用の写し（age：写してから学び直した回数）
-type Memory = { steps :: Map Int Step, put :: Int, targets :: Map Int { w :: Weights, age :: Int } }
+-- | PPO の批評役（critics：重みごとの、局面の価値を見積もる別の重み）と、まとめて学ぶのを待つ手 batch も持つ
+type Memory =
+  { steps :: Map Int Step, put :: Int, targets :: Map Int { w :: Weights, age :: Int }
+  , critics :: Map Int Weights, batch :: Array Sample }
 
 emptyMemory :: Memory
-emptyMemory = { steps: M.empty, put: 0, targets: M.empty }
+emptyMemory = { steps: M.empty, put: 0, targets: M.empty, critics: M.empty, batch: [] }
 
 -- | このワーカー（Node ならこの実行）でためている手
 memory :: Ref.Ref Memory
@@ -137,6 +140,92 @@ targetOf n w = do
       _ -> { w: N.copyOf w, age: 0 }
   Ref.write (m { targets = M.insert n (t { age = t.age + 1 }) m.targets }) memory
   pure t.w
+
+-- ===== PPO =====
+-- 手を選ぶ役は、今の重みそのもの（置き方の点数「加点 + 割引×価値」を温度で割り、確率にする）。保存する重みの形も打ち方も変わらない。
+-- 局面の価値を見積もる批評役は別の重みで、学習の間だけ持つ（始めは手を選ぶ役の写し）。
+
+-- | 打った手の記録：x＝打つ前の局面（前の手を置いたあとの特徴）、opts＝候補、a＝選んだ番号、p＝そのときの確率、dead＝この手で負けた
+type Pick = { x :: Array Number, opts :: Array Option, a :: Int, p :: Number, dead :: Boolean }
+
+-- | 学ぶ1手：net 番の重みの手の記録に、adv＝見込みより良かった分、ret＝批評役の目標を足したもの
+type Sample = { net :: Int, pick :: Pick, adv :: Number, ret :: Number }
+
+-- | 候補を選ぶ確率（点数を温度で割った softmax）
+policy :: Weights -> Array Option -> Array Number
+policy w opts =
+  let
+    z = map (\o -> (o.r + N.gamma * N.value w o.f) / ppoTemperature) opts
+    top = foldl max (fromMaybe 0.0 (A.head z)) z
+    e = map (\v -> exp (v - top)) z
+    total = sum e
+  in map (_ / total) e
+
+-- | 確率 ps に従って番号を1つ選ぶ（u は 0〜1 の乱数）
+sampleIndex :: Number -> Array Number -> Int
+sampleIndex u ps = go 0 u
+  where
+  go i rest = case A.index ps i of
+    Just q | rest > q && i + 1 < A.length ps -> go (i + 1) (rest - q)
+    _ -> i
+
+-- | n 番の重みの批評役（まだ無ければ、今の重みの写しから始める）
+criticOf :: Int -> Weights -> Effect Weights
+criticOf n w = do
+  m <- Ref.read memory
+  case M.lookup n m.critics of
+    Just v -> pure v
+    Nothing -> do
+      let v = N.copyOf w
+      Ref.write (m { critics = M.insert n v m.critics }) memory
+      pure v
+
+-- | 1ゲームぶんの記録から adv と ret を出して（GAE）、待ちの手に足す。batch 手たまったら学ぶ
+finishPicks :: Config -> Array Weights -> Int -> Array Pick -> Effect Unit
+finishPicks c nets n picks = for_ (A.index nets n) \w -> unless (A.null picks) do
+  v <- criticOf n w
+  let
+    back acc k =
+      let
+        before = N.value v k.x
+        after = case A.index k.opts k.a of
+          Just o -> o.r + N.gamma * (if k.dead then N.deathValue else N.value v o.f)
+          Nothing -> N.deathValue
+        adv = after - before + N.gamma * ppoLambda * acc.adv
+      in { adv, out: A.snoc acc.out { net: n, pick: k, adv, ret: adv + before } }
+  Ref.modify_ (\m -> m { batch = m.batch <> (foldl back { adv: 0.0, out: [] } (A.reverse picks)).out }) memory
+  m <- Ref.read memory
+  when (A.length m.batch >= c.ppo) do
+    Ref.write (m { batch = [] }) memory
+    ppoUpdate c.lr nets m.batch
+
+-- | ためた手を、順番を混ぜながら ppoEpochs 回学ぶ。adv は平均0・ばらつき1にそろえる
+ppoUpdate :: Number -> Array Weights -> Array Sample -> Effect Unit
+ppoUpdate lr nets batch = do
+  let
+    size = toNumber (A.length batch)
+    mean = sum (map _.adv batch) / size
+    dev = sqrt (sum (map (\s -> (s.adv - mean) * (s.adv - mean)) batch) / size)
+    normal = map (\s -> s { adv = (s.adv - mean) / (dev + 1.0e-6) }) batch
+  for_ (A.range 1 ppoEpochs) \_ -> do
+    order <- shuffle normal
+    for_ order \s -> for_ (A.index nets s.net) \w -> do
+      v <- criticOf s.net w
+      void (N.learn v s.pick.x s.ret lr)
+      let
+        ps = policy w s.pick.opts
+        ratio = fromMaybe 0.0 (A.index ps s.pick.a) / max 1.0e-8 s.pick.p
+        -- 良い方（悪い方）へ、もう幅いっぱいまで変わっていたら、それ以上は動かさない
+        active = not ((ratio > 1.0 + ppoClip && s.adv > 0.0) || (ratio < 1.0 - ppoClip && s.adv < 0.0))
+        entropy = negate (sum (map (\q -> q * log (max 1.0e-8 q)) ps))
+      for_ (A.mapWithIndex Tuple s.pick.opts) \(Tuple i o) -> do
+        let
+          q = fromMaybe 0.0 (A.index ps i)
+          gain = if active then s.adv * ratio * ((if i == s.pick.a then 1.0 else 0.0) - q) else 0.0
+          spread = ppoEntropy * negate (q * (log (max 1.0e-8 q) + entropy))
+          -- この候補の価値をどちらへ動かすか。learn は「目標 − 今の値」の向きに動かすので、目標を今の値 + g にする
+          g = (gain + spread) * N.gamma / ppoTemperature
+        void (N.learn w o.f (N.value w o.f + g) ppoRate)
 
 -- ===== 1手 =====
 
@@ -226,7 +315,8 @@ move c env nets seat learns s0 = do
     Nothing -> do
       -- 置ける場所がない：前の盤面は負けにつながった
       learnPrev s N.deathValue []
-      pure { me: s { alive = false }, send: 0 }
+      let picks = fromMaybe s.picks (A.modifyAt (A.length s.picks - 1) (_ { dead = true }) s.picks)
+      pure { me: s { alive = false, picks = picks }, send: 0 }
     Just { head } -> do
       -- いちばん良い手の点数を目標に、前の盤面の価値を直す（実際に打つ手がランダムでも、目標は最善の手のもの）
       -- 探索つきなら、点数の高い手だけを次のブロックまで読み直して、その中から選ぶ
@@ -241,10 +331,24 @@ move c env nets seat learns s0 = do
       -- ときどきランダムに置く（いろいろな盤面を経験するため）
       u <- random
       -- わざと違う手を打つときは、絞る前の全部の手から選ぶ
-      chosen <- if u < c.eps then fromMaybe best <$> randomOf cands else pure best
+      -- PPO で学ぶ席は、点数の高い ppoWidth 手から、確率に従って選ぶ
+      let
+        learning = learns && c.ppo > 0
+        shortlist = if learning then A.take ppoWidth (A.sortBy (\a b -> compare b.q a.q) cands) else []
+        opts = map (\x -> { r: N.moveReward x.p.cleared x.atk, f: x.f }) shortlist
+        probs = policy w opts
+        picked = sampleIndex u probs
+      chosen <-
+        if learning then pure (fromMaybe best (A.index shortlist picked))
+        else if u < c.eps then fromMaybe best <$> randomOf cands
+        else pure best
       r <- settle c env s
         { b: chosen.p.b, cleared: chosen.p.cleared, atk: chosen.atk, combo: chosen.combo, used: chosen.o.used, hold: chosen.o.hold }
-      let me = r.me { prev = Just chosen.f }
+      let
+        note = case s.prev of
+          Just pf | learning -> A.snoc s.picks { x: pf, opts, a: picked, p: fromMaybe 1.0 (A.index probs picked), dead: not r.me.alive }
+          _ -> s.picks
+        me = r.me { prev = Just chosen.f, picks = note }
       -- せり上がりで積み上がりきった
       unless me.alive (learnPrev me N.deathValue [])
       pure { me, send: r.send }
@@ -271,7 +375,7 @@ move c env nets seat learns s0 = do
       ahead = fromMaybe N.deathValue (A.head (A.reverse (A.sort scores)))
     in x { q = N.moveReward x.p.cleared x.atk + N.gamma * ahead }
   -- 前の盤面の価値を target に近づける。経験の再利用では、次の置き方 next と一緒にためて、ためた中から学ぶ
-  learnPrev s target next = when learns (for_ s.prev \pf ->
+  learnPrev s target next = when (learns && c.ppo <= 0) (for_ s.prev \pf ->
     if c.replay > 0 then replay c.replay c.lr nets { net: seat, x: pf, next }
     else void (N.learn w pf target c.lr))
 
@@ -302,7 +406,11 @@ playWith c0 nets = do
       Just f | Just p <- toMaybe f.cpu -> cpuMove c plain p me
       Just f -> move c env nets f.net f.learns me
       Nothing -> move c env nets 0 true me
-    stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
+    -- ゲームの終わり。PPO は、席ごとの記録をここで学ぶ分に回す
+    stat sides winner = do
+      when (c.ppo > 0) (for_ (A.mapWithIndex Tuple sides) \(Tuple i me) ->
+        finishPicks c nets (maybe 0 _.net (foe i)) me.picks)
+      pure { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
       Just me | c.selfGarbage > 0 && (me.moves `mod` c.selfGarbage) == 0 && me.moves > 0 ->
@@ -310,7 +418,7 @@ playWith c0 nets = do
       _ -> sides
     -- i 番目の人の手。n：これまでの手数（全員の合計）
     turn sides i n
-      | n >= c.maxPieces * np = pure (stat sides 0)
+      | n >= c.maxPieces * np = stat sides 0
       | otherwise = case A.index sides i of
           Nothing -> turn sides 0 n
           Just me
@@ -330,11 +438,11 @@ playWith c0 nets = do
                   alive = A.filter _.alive sides2
                 -- 1人用は、詰まるまで続ける
                 if np == 1 then
-                  if r.me.alive then turn (rain sides2) i (n + 1) else pure (stat sides2 0)
+                  if r.me.alive then turn (rain sides2) i (n + 1) else stat sides2 0
                 -- 残り1人になったら、その人の勝ち
                 -- 学習する席が残っていなければ（CPU や固定の重みどうしだけ）、そこで終わる
                 else if A.length alive <= 1 || A.all idle (A.filter (\k -> maybe false _.alive (A.index sides2 k)) (A.range 0 (np - 1))) then
-                  pure (stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2))))
+                  stat sides2 (fromMaybe 0 (map (_ + 1) (A.findIndex _.alive sides2)))
                 else turn sides2 ((i + 1) `mod` np) (n + 1)
   turn (A.replicate np (newSide env)) 0 0
 
@@ -363,7 +471,7 @@ type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived ::
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
   -- 腕前は、学習の方法によらず、1手先の打ち方で測る（比べられるように）
-  let c = c0 { eps = 0.0, lr = 0.0, players = 1, search = 0, replay = 0 }
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1, search = 0, replay = 0, ppo = 0 }
   rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
   let
     n = toNumber games

@@ -177,12 +177,12 @@ type Foe = { cpu :: Nullable AIParams, net :: Int, learns :: Boolean }
 -- | cols・rows：盤面の大きさ、pieces：出てくるブロック（tetro／mix／pento。any・any5 ならゲームごとにどれかにする）、pentoRatio：mix のときの5マスの割合（0〜1）
 -- | players：自己対戦の人数（1なら1人で積み上げる。2〜4人は最後の1人まで）、delay：おじゃまがせり上がれるまでの手数、comboRate：連続消去の倍率
 -- | lr：学習の細かさ、eps：ためしにランダムに置く割合、maxPieces：1人あたりの最大手数（それ以上は引き分け）
--- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、search：探索つき学習で次のブロックまで読む手の数（0 なら1手先だけ）、replay：経験の再利用（DQN の工夫）で、1手ごとにためた手から学び直す数（0 ならしない）、foes：P2 から順の対戦相手（足りない分は、P1 の重みで打つ）、pool：無作為に割り当てる相手の候補、poolFixed：同じく、学習しない席が引く候補
+-- | selfGarbage：1人のときだけ、この手数ごとに自分におじゃまを selfGarbageLines 段降らせる（0 ならなし。腕前の測定用）、useHold：HOLD を使うか、search：探索つき学習で次のブロックまで読む手の数（0 なら1手先だけ）、replay：経験の再利用（DQN の工夫）で、1手ごとにためた手から学び直す数（0 ならしない）、ppo：PPO で学ぶときに、ためてからまとめて学ぶ手の数（0 ならしない）、foes：P2 から順の対戦相手（足りない分は、P1 の重みで打つ）、pool：無作為に割り当てる相手の候補、poolFixed：同じく、学習しない席が引く候補
 type Config =
   { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Number
   , players :: Int, delay :: Int, comboRate :: Number
   , lr :: Number, eps :: Number, maxPieces :: Int
-  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean, search :: Int, replay :: Int, foes :: Array Foe, pool :: Array Foe, poolFixed :: Array Foe
+  , selfGarbage :: Int, selfGarbageLines :: Int, useHold :: Boolean, search :: Int, replay :: Int, ppo :: Int, foes :: Array Foe, pool :: Array Foe, poolFixed :: Array Foe
   }
 
 -- | 学習の既定の条件
@@ -191,7 +191,7 @@ defaultConfig =
   { cols: defaultSize.cols, rows: defaultSize.rows, pieces: "tetro", pentoRatio: 0.3
   , players: 2, delay: 2, comboRate: 1.0
   , lr: 0.002, eps: 0.05, maxPieces: 400
-  , selfGarbage: 0, selfGarbageLines: 1, useHold: true, search: 0, replay: 0, foes: [], pool: [], poolFixed: []
+  , selfGarbage: 0, selfGarbageLines: 1, useHold: true, search: 0, replay: 0, ppo: 0, foes: [], pool: [], poolFixed: []
   }
 
 -- | 探索つき学習で、次のブロックまで読む手の数（1手先の点数が高い順）
@@ -209,7 +209,37 @@ methodReplay :: String
 methodReplay = "replay"
 
 methods :: Array String
-methods = [ methodOne, methodSearch, methodReplay ]
+methods = [ methodOne, methodSearch, methodReplay, methodPpo ]
+
+methodPpo :: String
+methodPpo = "ppo"
+
+-- | PPO：まとめて学ぶ手の数、同じ手の組を学び直す回数、打つ手の候補の数（点数が高い順）、
+-- | 手を選ぶ確率の温度（小さいほど点数の高い手に寄る）、確率の変わり方を抑える幅、
+-- | 手の選び方を学ぶ細かさ、偏りすぎを防ぐ加点の重み、先の誤差をさかのぼって数える割合（GAE の λ）
+ppoBatch :: Int
+ppoBatch = 512
+
+ppoEpochs :: Int
+ppoEpochs = 3
+
+ppoWidth :: Int
+ppoWidth = 8
+
+ppoTemperature :: Number
+ppoTemperature = 0.1
+
+ppoClip :: Number
+ppoClip = 0.2
+
+ppoRate :: Number
+ppoRate = 0.0002
+
+ppoEntropy :: Number
+ppoEntropy = 0.01
+
+ppoLambda :: Number
+ppoLambda = 0.95
 
 -- | 経験の再利用（DQN の工夫）：1手ごとに学び直す数、ためておく手の数（超えたら古いものから捨てる）、
 -- | 学び始めるまでにためる数、1つの手について控える次の置き方の数（点数が高い順）、

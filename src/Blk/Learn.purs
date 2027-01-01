@@ -39,7 +39,7 @@ import Blk.Net (fromBase64Text, fromBytes, toBase64, toFile, toSafetensors)
 import Blk.Data.NetInit (initial)
 import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の対戦と同じ
 import Blk.AIControl (presetOf)
-import Blk.Data.AI (AIParams, learnConfig, methodOne, methodReplay, methodSearch, methods, presets, replayBatch, searchWidth)
+import Blk.Data.AI (AIParams, learnConfig, methodOne, methodPpo, methodReplay, methodSearch, methods, ppoBatch, presets, replayBatch, searchWidth)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, foePoolMax, maxWorkers, revokeMs, slotMax, slotNameMax)
 import Blk.Stats as S
@@ -217,6 +217,7 @@ methodName :: String -> String
 methodName v
   | v == methodSearch = Tx.learn.searched
   | v == methodReplay = Tx.learn.replayed
+  | v == methodPpo = Tx.learn.ppo
   | otherwise = Tx.learn.oneStep
 
 -- | 画面なしの学習をしている最中か
@@ -1058,7 +1059,7 @@ startTraining s ts = do
     D.setWake s.awake
     -- 全部のワーカーに、同じ重みと条件を渡して始める（腕前をときどき測るのは、最初の1つだけ）
     for_ (A.mapWithIndex Tuple ws) \(Tuple i w) ->
-      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { search = if s.method == methodSearch then searchWidth else 0, replay = if s.method == methodReplay then replayBatch else 0, foes = fixed.list, pool = pooled.list, poolFixed = frozen.list }, periodic: i == 0, k: A.length ws }
+      D.postMsg w { cmd: "start", nets, cfg: (configOf s.players ts) { search = if s.method == methodSearch then searchWidth else 0, replay = if s.method == methodReplay then replayBatch else 0, ppo = if s.method == methodPpo then ppoBatch else 0, foes = fixed.list, pool = pooled.list, poolFixed = frozen.list }, periodic: i == 0, k: A.length ws }
 
 -- | 学習の結果を書き戻す枠（Nothing：今の重み）。「結果の保存先」の選び方で決まる
 outOf :: St -> Maybe Int
