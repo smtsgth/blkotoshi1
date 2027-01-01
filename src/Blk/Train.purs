@@ -21,17 +21,20 @@ import Prelude
 import Data.Array as A
 import Data.Foldable (foldM, foldl, for_, sum)
 import Data.Int (round, toNumber)
+import Data.Map (Map)
+import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Nullable (toMaybe, toNullable)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Random (random, randomInt)
+import Effect.Unsafe (unsafePerformEffect)
 import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.AI as AI
 import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
 import Blk.Data.Game (queueLen)
-import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, sliceMs, soon, soonMargin)
+import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, replaySize, replayStart, replaySync, replayWidth, sliceMs, soon, soonMargin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -88,6 +91,52 @@ fill c n s
 -- | 1つをランダムに選ぶ（空なら Nothing）
 randomOf :: forall a. Array a -> Effect (Maybe a)
 randomOf xs = if A.null xs then pure Nothing else A.index xs <$> randomInt 0 (A.length xs - 1)
+
+-- ===== 経験の再利用（DQN の工夫） =====
+
+-- | 次の置き方の1つ：その手の加点と、置いたあとの盤面の特徴
+type Option = { r :: Number, f :: Array Number }
+
+-- | ためておく手：net 番の重みの、盤面の特徴 x と、その次の手で選べた置き方（無ければ負け）
+type Step = { net :: Int, x :: Array Number, next :: Array Option }
+
+-- | ためた手（古いものから上書きする。put：次に書く番号）と、重みごとの目標用の写し（age：写してから学び直した回数）
+type Memory = { steps :: Map Int Step, put :: Int, targets :: Map Int { w :: Weights, age :: Int } }
+
+emptyMemory :: Memory
+emptyMemory = { steps: M.empty, put: 0, targets: M.empty }
+
+-- | このワーカー（Node ならこの実行）でためている手
+memory :: Ref.Ref Memory
+memory = unsafePerformEffect (Ref.new emptyMemory)
+
+-- | 手を1つためて、ためた中からランダムに batch 個を学び直す。
+-- | 目標は、次の置き方のうち今の重みでいちばん高いものを選び、値は固定した写しで出す（Double DQN）
+replay :: Int -> Number -> Array Weights -> Step -> Effect Unit
+replay batch lr nets step = do
+  Ref.modify_ (\m -> m { steps = M.insert m.put step m.steps, put = (m.put + 1) `mod` replaySize }) memory
+  m <- Ref.read memory
+  let size = M.size m.steps
+  when (size >= replayStart) do
+    for_ (A.range 1 batch) \_ -> do
+      i <- randomInt 0 (size - 1)
+      for_ (M.lookup i m.steps) \s -> for_ (A.index nets s.net) \w -> do
+        t <- targetOf s.net w
+        let
+          score v o = o.r + N.gamma * N.value v o.f
+          pick = foldl (\acc o -> let q = score w o in if maybe true (\a -> q > a.q) acc then Just { q, o } else acc) Nothing s.next
+        void (N.learn w s.x (maybe N.deathValue (score t <<< _.o) pick) lr)
+
+-- | n 番の重みの目標用の写し（無いか、replaySync 回使ったら、今の重みから取り直す）
+targetOf :: Int -> Weights -> Effect Weights
+targetOf n w = do
+  m <- Ref.read memory
+  let
+    t = case M.lookup n m.targets of
+      Just old | old.age < replaySync -> old
+      _ -> { w: N.copyOf w, age: 0 }
+  Ref.write (m { targets = M.insert n (t { age = t.age + 1 }) m.targets }) memory
+  pure t.w
 
 -- ===== 1手 =====
 
@@ -146,9 +195,9 @@ cpuMove c plain p s0 = do
 -- | ②前の盤面の価値を、その値を目標にして学習する（TD 学習：1手先の見積もりで、今の見積もりを直す）
 -- | ③eps の確率でランダムに置く（いろいろな盤面を経験するため）④攻撃・おじゃまのせり上がりを反映する。
 -- | 置ける場所がないか、せり上がりで積み上がりきったら負け：最後に置いたあとの盤面の目標を deathValue にして学習する。
--- | w はその席の重み。learns が false なら打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
-move :: Config -> Env -> Weights -> Boolean -> Side -> Effect { me :: Side, send :: Int }
-move c env w learns s0 = do
+-- | nets は重みの並びで、seat はその席の重みの番号。learns が false なら打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
+move :: Config -> Env -> Array Weights -> Int -> Boolean -> Side -> Effect { me :: Side, send :: Int }
+move c env nets seat learns s0 = do
   s <- fill c (queueLen + 1) s0
   let
     -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
@@ -176,7 +225,7 @@ move c env w learns s0 = do
   case A.uncons cands of
     Nothing -> do
       -- 置ける場所がない：前の盤面は負けにつながった
-      learnPrev s N.deathValue
+      learnPrev s N.deathValue []
       pure { me: s { alive = false }, send: 0 }
     Just { head } -> do
       -- いちばん良い手の点数を目標に、前の盤面の価値を直す（実際に打つ手がランダムでも、目標は最善の手のもの）
@@ -186,7 +235,9 @@ move c env w learns s0 = do
           if c.search <= 0 then cands
           else map (deepen s.bag) (A.take c.search (A.sortBy (\a b -> compare b.q a.q) cands))
         best = foldl (\b x -> if x.q > b.q then x else b) (fromMaybe head (A.head top)) top
+      -- 経験の再利用では、次の置き方（点数の高い replayWidth 個）を控えておく
       learnPrev s best.q
+        (if c.replay <= 0 then [] else map (\x -> { r: N.moveReward x.p.cleared x.atk, f: x.f }) (A.take replayWidth (A.sortBy (\a b -> compare b.q a.q) cands)))
       -- ときどきランダムに置く（いろいろな盤面を経験するため）
       u <- random
       -- わざと違う手を打つときは、絞る前の全部の手から選ぶ
@@ -195,9 +246,10 @@ move c env w learns s0 = do
         { b: chosen.p.b, cleared: chosen.p.cleared, atk: chosen.atk, combo: chosen.combo, used: chosen.o.used, hold: chosen.o.hold }
       let me = r.me { prev = Just chosen.f }
       -- せり上がりで積み上がりきった
-      unless me.alive (learnPrev me N.deathValue)
+      unless me.alive (learnPrev me N.deathValue [])
       pure { me, send: r.send }
   where
+  w = fromMaybe [] (A.index nets seat)
   -- 手 x の点数を、次のブロック（x.o.next。HOLD にブロックがあれば、それも）を置いた先まで読んで出し直す。
   -- 置ける場所がなければ負け。3つめに来るブロックは、ネットの入力に使う
   deepen bag x =
@@ -215,11 +267,13 @@ move c env w learns s0 = do
           combo' = if p.cleared > 0 then x.combo + 1 else 0
           atk = attackFor c.comboRate p.cleared combo'
         in N.moveReward p.cleared atk + N.gamma * N.value w (N.features env p.b (max 0 (pend - atk)) third h)
-      scores = A.concatMap (\n -> map (scoreOf n.hold) (placements env x.p.b n.kind)) seconds
+      scores = A.concatMap (\k -> map (scoreOf k.hold) (placements env x.p.b k.kind)) seconds
       ahead = fromMaybe N.deathValue (A.head (A.reverse (A.sort scores)))
     in x { q = N.moveReward x.p.cleared x.atk + N.gamma * ahead }
-  -- 前の盤面の価値を target に近づける
-  learnPrev s target = when learns (for_ s.prev \pf -> void (N.learn w pf target c.lr))
+  -- 前の盤面の価値を target に近づける。経験の再利用では、次の置き方 next と一緒にためて、ためた中から学ぶ
+  learnPrev s target next = when learns (for_ s.prev \pf ->
+    if c.replay > 0 then replay c.replay c.lr nets { net: seat, x: pf, next }
+    else void (N.learn w pf target c.lr))
 
 -- | 1回の対戦（1人なら積み上げ）の結果。moves・lines は全員の合計
 type GameStat = { moves :: Int, lines :: Int, winner :: Int }
@@ -241,14 +295,13 @@ playWith c0 nets = do
     np = max 1 c.players
     plain = mkEnv c.cols c.rows
     foe i = if i > 0 then A.index c.foes (i - 1) else Nothing
-    netOf n = fromMaybe [] (A.index nets n)
     -- i 番目の人が、学習しない相手（CPU か、固定の重み）か
     idle i = maybe false (\f -> isJust (toMaybe f.cpu) || not f.learns) (foe i)
     -- i 番目の人の1手
     act i me = case foe i of
       Just f | Just p <- toMaybe f.cpu -> cpuMove c plain p me
-      Just f -> move c env (netOf f.net) f.learns me
-      Nothing -> move c env (netOf 0) true me
+      Just f -> move c env nets f.net f.learns me
+      Nothing -> move c env nets 0 true me
     stat sides winner = { moves: sum (map _.moves sides), lines: sum (map _.lines sides), winner }
     -- 1人のとき、selfGarbage 手ごとに selfGarbageLines 段のおじゃまを降らせる（腕前の測定用）
     rain sides = case A.index sides 0 of
@@ -310,7 +363,7 @@ type Bench = { games :: Int, avgLines :: Number, avgMoves :: Number, survived ::
 benchmark :: Config -> Weights -> Int -> Effect Bench
 benchmark c0 w games = do
   -- 腕前は、学習の方法によらず、1手先の打ち方で測る（比べられるように）
-  let c = c0 { eps = 0.0, lr = 0.0, players = 1, search = 0 }
+  let c = c0 { eps = 0.0, lr = 0.0, players = 1, search = 0, replay = 0 }
   rs <- foldM (\acc _ -> A.snoc acc <$> playGame c w) [] (A.range 1 games)
   let
     n = toNumber games
@@ -359,6 +412,7 @@ workerMain = do
     -- 始める：数を 0 に戻し、世代（gen）を進める（前の学習の続きが残っていても、世代が違うので止まる）。まず、始めの重みの腕前を測る
     "start" -> do
       t <- D.perfNow
+      Ref.write emptyMemory memory
       Ref.modify_ (\s -> s { running = true, nets = m.nets, cfg = m.cfg, games = 0, moves = 0, avgMoves = 0.0, avgLines = 0.0, wins1 = evenRate m.cfg.players, lastPost = t, lastBench = t, gen = s.gen + 1, periodic = m.periodic, k = max 1 m.k }) st
       s <- Ref.read st
       postBench s.cfg s.nets

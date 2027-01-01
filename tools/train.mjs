@@ -14,7 +14,7 @@ const players = mode === 'solo' ? 1 : mode === 'versus' ? 2 : Number(mode); // v
 const out = process.argv[4];
 const init = process.env.INIT ? loadWeights(process.env.INIT) : null;
 const d = T.defaultConfig;
-const cfg0 = { ...d, players, lr: Number(process.env.LR ?? d.lr), pieces: process.env.PIECES ?? d.pieces, search: Number(process.env.SEARCH ?? d.search), cols: Number(process.env.COLS ?? d.cols), rows: Number(process.env.ROWS ?? d.rows) };
+const cfg0 = { ...d, players, lr: Number(process.env.LR ?? d.lr), pieces: process.env.PIECES ?? d.pieces, search: Number(process.env.SEARCH ?? d.search), replay: Number(process.env.REPLAY ?? d.replay), cols: Number(process.env.COLS ?? d.cols), rows: Number(process.env.ROWS ?? d.rows) };
 const startEps = 0.25; // ためしにランダムに置く割合の始め（ゲーム数とともに下がる。下げ方は T.epsFor）
 const saveMs = 15000; // 腕前を表示して重みを書き出す間隔
 const benchGames = 20; // 腕前の測定で遊ぶ数
