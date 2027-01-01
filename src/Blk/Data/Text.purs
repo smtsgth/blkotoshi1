@@ -226,7 +226,7 @@ type Learn =
   , winRate :: String -> String, stopped :: String, bench :: String -> String -> String -> String, noBench :: String
   -- ボタンと項目
   , start :: String, stop :: String, players :: String, par :: String, auto :: String
-  , foes :: String, foeSame :: String, foeRandom :: String, pool :: Int -> Int -> String, seatLearn :: String, netHeading :: String, method :: String, oneStep :: String, searched :: String, custom :: Int -> String
+  , foes :: String, foeSame :: String, foeRandom :: String, pool :: Int -> Int -> String, seatLearn :: String, netHeading :: String, method :: String, oneStep :: String, searched :: String, replayed :: String, custom :: Int -> String
   , target :: String, current :: String, dest :: String, same :: String, newSlot :: String
   , awake :: String, online :: String, measure :: String, randomize :: String, reallyRandomize :: String, reallyInitial :: String, reallyUse :: String, total :: Int -> String
   -- 重みの保存とファイル
@@ -258,7 +258,7 @@ learn =
   -- 操作と選ぶ項目の名前
   , start: "学習を始める", stop: "学習を止める"
   , players: "自己対戦の人数", par: "並列の数", auto: "自動"
-  , foes: "対戦相手", foeSame: "自分と同じ", foeRandom: "無作為", seatLearn: "学習", netHeading: "ニューラルネット（全CPU共通）", method: "学習の方法", oneStep: "1手先", searched: "探索つき", pool: \n m -> "割り当て候補（" <> show n <> "／" <> show m <> "）", custom: \n -> "カスタム（P" <> show n <> "）"
+  , foes: "対戦相手", foeSame: "自分と同じ", foeRandom: "無作為", seatLearn: "学習", netHeading: "ニューラルネット（全CPU共通）", method: "学習の方法", oneStep: "1手先", searched: "探索つき", replayed: "再利用", pool: \n m -> "割り当て候補（" <> show n <> "／" <> show m <> "）", custom: \n -> "カスタム（P" <> show n <> "）"
   , target: "学習する重み", current: "今の重み" -- current は書き出すときの名前にも使う
   , dest: "結果の保存先", same: "同じ", newSlot: "新しく保存"
   , awake: "学習中は画面を消さない", online: "遊びながら学習"
@@ -330,7 +330,8 @@ learnTips =
   , Tuple "method"
       [ "1手先：置いた直後の盤面で手を選んで学ぶ"
       , "探索つき：有望な手を次のブロックまで読んで学ぶ"
-      , "探索つきは、同じ時間に遊べる数が減る"
+      , "再利用：打った手をためて、何度も学び直す（DQN の工夫）"
+      , "探索つき・再利用は、同じ時間に遊べる数が減る"
       , "学習中は変えられない"
       ]
   , Tuple "par"

@@ -198,6 +198,19 @@ defaultConfig =
 searchWidth :: Int
 searchWidth = 6
 
+-- | 学習の方法（画面に並べる順）：1手先・探索つき・経験の再利用（DQN の工夫）
+methodOne :: String
+methodOne = "one"
+
+methodSearch :: String
+methodSearch = "search"
+
+methodReplay :: String
+methodReplay = "replay"
+
+methods :: Array String
+methods = [ methodOne, methodSearch, methodReplay ]
+
 -- | 経験の再利用（DQN の工夫）：1手ごとに学び直す数、ためておく手の数（超えたら古いものから捨てる）、
 -- | 学び始めるまでにためる数、1つの手について控える次の置き方の数（点数が高い順）、
 -- | 目標の計算に使う重みの写しを、今の重みで取り直す間隔（学び直した回数）
