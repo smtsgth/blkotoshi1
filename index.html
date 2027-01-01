@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<!-- 同じ配信元のスクリプトファイルだけを動かす。外から読み込んだ文字が HTML に混ざっても、onerror などが実行されないように（HTML に直に書いたスクリプトも動かない） -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#d6f1ff">
 <!-- アプリの名前（title と2つの h1）は、ビルドのときに src/Blk/Data/Text.purs の appName から書き込む。ここでは直さない -->
@@ -17,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=mycaz2ju">
+<link rel="stylesheet" href="css/style.css?v=mycp4zpt">
 </head>
 <body>
 <!-- 対戦画面。メニュー（#overlay）が出ている間は、Menu.purs がここを inert にして押せなくするので、#overlay は外に置く -->
@@ -225,6 +227,6 @@
 </div>
 
 <div id="fxLayer" class="fxlayer" aria-hidden="true"></div>
-<script type="module" src="dist/app.js?v=mycaz2ju"></script>
+<script type="module" src="dist/app.js?v=mycp4zpt"></script>
 </body>
 </html>

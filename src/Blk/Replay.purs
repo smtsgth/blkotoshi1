@@ -192,12 +192,13 @@ decode j
   where
   -- 記録に無かった項目に使う値
   cfg0 = { cols: defaultSize.cols, rows: defaultSize.rows, holdCount: 1, garbageDelay: 0.0, comboRate: 1.0, pieces: "tetro", pentoRatio: 0.0 }
-  -- 壊れた記録でも盤面を作れるように、大きさと HOLD の数を範囲に収める
+  -- 壊れた記録でも盤面を作れるように、大きさと HOLD の数を整数にして範囲に収める（保存してあった値は小数のこともある）
   fit c =
     let
-      size = E.clampSize c.cols c.rows
+      whole = round <<< toNumber -- 型は Int でも、読んだ値は小数のことがある
+      size = E.clampSize (whole c.cols) (whole c.rows)
     in
-      c { cols = size.cols, rows = size.rows, holdCount = clamp 0 maxHold c.holdCount }
+      c { cols = size.cols, rows = size.rows, holdCount = clamp 0 maxHold (whole c.holdCount) }
   -- 盤面1つぶん。種・操作・終わりのどれかが読めなければ、その盤面は使わない
   board b = do
     seed <- D.field b "seed" >>= D.asNumber

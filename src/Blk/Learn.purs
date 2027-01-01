@@ -15,6 +15,7 @@ module Blk.Learn
   , busy
   , localWeights
   , takeSlots
+  , clipNames
   , TrainSettings
   ) where
 
@@ -32,6 +33,8 @@ import Data.Nullable (notNull, null, toMaybe)
 import Effect (Effect)
 import Effect.Ref as Ref
 import Effect.Unsafe (unsafePerformEffect)
+import Foreign (unsafeToForeign)
+import Foreign.Object as O
 import Blk.Dom (fmtDate)
 import Blk.Dom as D
 import Blk.Net as N
@@ -41,7 +44,7 @@ import Blk.Engine (maxPlayers) -- 自己対戦の人数の上限は、本番の�
 import Blk.AIControl (presetOf)
 import Blk.Data.AI (AIParams, learnConfig, methodOne, methodReplay, methodSearch, methods, presets, replayBatch, searchWidth)
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, foePoolMax, maxWorkers, revokeMs, slotMax, slotNameMax)
+import Blk.Data.Ui (acceptFiles, autoSaveMs, defaultFmt, extensions, fallbackCores, filePrefix, formats, foePoolMax, maxWorkers, revokeMs, slotMax, slotNameLimit, slotNameMax)
 import Blk.Stats as S
 import Blk.Settings (attr, button, disabledIf, getB, getI, getS, loadAIs, pressed)
 import Blk.Train as T
@@ -127,7 +130,9 @@ foeAt s i =
 -- | 無作為に割り当てる候補（消えた枠などは除く。1つも無ければ「自分と同じ」）
 candidates :: St -> Array String
 candidates s =
-  let ids = A.take foePoolMax (A.filter (\id -> A.any (\c -> c.id == id) (foeChoices s)) s.pool)
+  let
+    choices = foeChoices s -- 候補の数だけ作り直さない
+    ids = A.take foePoolMax (A.filter (\id -> A.any (\c -> c.id == id) choices) s.pool)
   in if A.null ids then [ foeSame ] else ids
 
 -- | 選んだ相手が打ち方に使うもの。CPU：手で決めた式の設定、Weights：重み（weightNow・weightInitial か、保存枠の番号）、Same：P1 と同じ重み
@@ -246,7 +251,7 @@ takeSlots new = do
       | otherwise =
           -- 同じ時刻の別の重みがあれば、時刻をずらす（枠は時刻で見分ける）
           let t = if A.any (\x -> x.t == sl.t) acc.s.slots then now + toNumber acc.added else sl.t
-          in acc { s = addSlot (sl { t = t }) acc.s, added = acc.added + 1 }
+          in acc { s = addSlot (sl { name = clipName sl.name, t = t }) acc.s, added = acc.added + 1 }
     -- new は新しい順なので、古いほうから足す
     out = A.foldl step { s, added: 0, full: false } (A.reverse new)
   ok <- saveSlots out.s.slots
@@ -276,10 +281,10 @@ init = do
   players <- playersOr <$> getI "learnplayers" (if versus then 2 else 1)
   awake <- getB "learnawake" true
   par <- parOr <$> getI "learnpar" 0
-  foes <- D.storeGet "learnfoes" <#> \v -> map (fromMaybe foeRandom <<< D.asString) (fromMaybe [] (v >>= D.asArray))
-  pool <- D.storeGet "learnpool" <#> \v -> A.mapMaybe D.asString (fromMaybe [] (v >>= D.asArray))
+  foes <- D.storeGet "learnfoes" <#> \v -> map (fromMaybe foeRandom <<< D.asString) (A.take (maxPlayers - 1) (fromMaybe [] (v >>= D.asArray)))
+  pool <- D.storeGet "learnpool" <#> \v -> A.take foePoolMax (A.mapMaybe D.asString (fromMaybe [] (v >>= D.asArray)))
   slots <- readSlots
-  off <- D.storeGet "learnoff" <#> \v -> map (fromMaybe false <<< D.asBool) (fromMaybe [] (v >>= D.asArray))
+  off <- D.storeGet "learnoff" <#> \v -> map (fromMaybe false <<< D.asBool) (A.take (maxPlayers - 1) (fromMaybe [] (v >>= D.asArray)))
   -- 学習の方法。以前の版は「探索つき」かどうかだけを blk-learnsearch に保存していた
   old <- getB "learnsearch" false
   method <- D.storeGet "learnmethod" <#> \v -> fromMaybe (if old then methodSearch else methodOne) (v >>= D.asString)
@@ -298,14 +303,27 @@ useRandom = N.fresh >>= void <<< N.replace
 
 -- | 端末に保存してある重みの枠を読む（壊れているものは除く）
 readSlots :: Effect (Array Slot)
-readSlots = D.storeGet "netslots" <#> \v -> A.mapMaybe slot (fromMaybe [] (v >>= D.asArray))
+readSlots = D.storeGet "netslots" <#> \v -> A.mapMaybe slot (A.take slotMax (fromMaybe [] (v >>= D.asArray)))
   where
   slot j = do
     name <- D.field j "name" >>= D.asString
     t <- D.field j "t" >>= D.asNumber
     w <- D.field j "w" >>= D.asArray <#> A.mapMaybe D.asNumber
     w' <- N.upgrade w -- 昔の形（入力や隠れのユニットが少なかったころ）の保存も、今の形に直して使う
-    Just { name, t, w: w' }
+    Just { name: clipName name, t, w: w' }
+
+-- | 保存枠に入れる名前は、slotNameLimit 文字で切り詰める
+clipName :: String -> String
+clipName = Str.take slotNameLimit
+
+-- | 保存枠の一覧（保存してある JSON の形）の名前を切り詰める。名前のほかは変えない（復元は JSON のまま書くので、ここを通す）
+clipNames :: D.Json -> D.Json
+clipNames v = maybe v (unsafeToForeign <<< map one) (D.asArray v)
+  where
+  one j = fromMaybe j do
+    o <- D.asObject j
+    name <- D.field j "name" >>= D.asString
+    pure (unsafeToForeign (O.insert "name" (unsafeToForeign (clipName name)) o))
 
 -- | 別のタブが保存枠を変えたら、こちらにも取り込む（取り込まないと、次にこちらで保存したとき、別のタブの変更が消える）。
 -- | 同じ枠かは保存した時刻 t で見る（「今の重みを保存」で上書きした枠は t が変わるので、消えて、新しく足されたものとして扱う）。
@@ -630,7 +648,7 @@ putSlot :: { at :: String, name :: String, keepName :: Boolean, w :: Array Numbe
 putSlot p = do
   s <- Ref.read st
   now <- D.dateNow
-  let entry = { name: p.name, t: now, w: p.w }
+  let entry = { name: clipName p.name, t: now, w: p.w }
   case overwriting s of
     -- 選んだ枠に上書き
     Just old -> do

@@ -55,9 +55,11 @@ unpack text = do
   let entries = A.filter (\e -> not (A.elem (fst e) deviceKeys)) (O.toUnfoldable o)
   if format == dataFormat && v == toNumber dataVersion && not (A.null entries) then Just entries else Nothing
 
--- | この端末の kinds の種類を entries に入れ替えて、できたかを返す（空きが足りないときは、元に戻す）
+-- | この端末の kinds の種類を entries に入れ替えて、できたかを返す（空きが足りないときは、元に戻す）。
+-- | 保存枠の名前は切り詰めて入れる
 replace :: Array String -> Array Entry -> Effect Boolean
-replace kinds entries = do
+replace kinds raw = do
+  let entries = raw <#> \(Tuple k v) -> Tuple k (if k == "netslots" then Learn.clipNames v else v)
   old <- readLocal kinds
   -- 自動共有で前にそろえた内容のうち、入れ替えた種類を忘れる。設定は、すべてこの端末で変えたことになる（相手の内容で
   -- 戻らない）。成績は、初めてのときと同じようにまとめる（入れ替えた分を「増えた分」にしない）

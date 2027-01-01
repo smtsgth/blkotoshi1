@@ -408,7 +408,8 @@ bus ac out verb amount = do
   connect send verb
   pure { g, send }
 
--- | 設定の音量とやわらかさを、効果音・効果音の残響・BGM の大きさに反映する（BGM には duck を掛ける）
+-- | 設定の音量とやわらかさを、効果音・効果音の残響・BGM の大きさに反映する（BGM には duck を掛ける）。
+-- | 音量も 0〜1 に収める：復元や共有で入る値は範囲を確かめていないので、大きすぎる数を渡すと例外になる
 applyVolume :: Sound -> Effect Unit
 applyVolume s = Ref.read s.graph >>= case _ of
   Nothing -> pure unit
@@ -417,9 +418,9 @@ applyVolume s = Ref.read s.graph >>= case _ of
     k <- softOf s
     d <- Ref.read s.duck
     t <- now g.ac
-    targetAt (gainParam g.sfxBus.node) (o.sfx * masterGain.sfx) t masterGain.sfxTime
+    targetAt (gainParam g.sfxBus.node) (clamp 0.0 1.0 o.sfx * masterGain.sfx) t masterGain.sfxTime
     targetAt (gainParam g.sfxSend) (reverbSend.sfx + reverbSend.sfxSoft * k) t masterGain.sfxTime -- やわらかいほど残響を深く
-    targetAt (gainParam g.bgmBus.node) (o.bgm * masterGain.bgm * d) t masterGain.bgmTime
+    targetAt (gainParam g.bgmBus.node) (clamp 0.0 1.0 o.bgm * masterGain.bgm * d) t masterGain.bgmTime
 
 -- | BGM の大きさの倍率を決める（メニューや結果の画面を出している間、小さくするため。1 で元どおり）
 setDuck :: Sound -> Number -> Effect Unit

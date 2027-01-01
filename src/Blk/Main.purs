@@ -608,8 +608,8 @@ showRanking app = do
     g <- Ref.read p.game
     nm <- nameOf app p.i
     lb <- aiLabel app p.i
-    -- k：並べる順（順位。まだ決まっていない人は 0 で先頭）、html：その人の1行
-    pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe Tx.result.alive Tx.common.rank r <> "</b><span>" <> nm <> (if p.human then "" else Tx.result.strength lb) <> "</span><span class=\"num\">" <> Tx.common.lineCount (show g.lines) <> "</span></li>" }
+    -- k：並べる順（順位。まだ決まっていない人は 0 で先頭）、html：その人の1行（リプレイの強さの名前は、保存してあった文字なので D.esc する）
+    pure { k: fromMaybe 0 r, html: "\n    <li><b>" <> maybe Tx.result.alive Tx.common.rank r <> "</b><span>" <> nm <> (if p.human then "" else Tx.result.strength (D.esc lb)) <> "</span><span class=\"num\">" <> Tx.common.lineCount (show g.lines) <> "</span></li>" }
   e <- el "ranking"
   -- 順位の順に並べる
   D.setHtml e (A.foldMap _.html (A.sortBy (comparing _.k) rows))

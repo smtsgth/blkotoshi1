@@ -143,10 +143,10 @@ renderPlayers app = do
       kind =
         if i == 0 then "<div class=\"seg mini\">" <> segBtn "p1" "human" human Tx.menu.human <> segBtn "p1" "ai" (not human) Tx.menu.ai <> "</div>"
         else "<span class=\"fixed\">" <> Tx.menu.ai <> "</span>"
-      -- 右側：人なら「あなたが操作」、AI なら強さと調整ボタン
+      -- 右側：人なら「あなたが操作」、AI なら強さと調整ボタン（リプレイの強さの名前は、保存してあった文字なので D.esc する）
       right =
         if human then "<span class=\"you\">" <> Tx.menu.youPlay <> "</span>"
-        else button (attr "class" "tune" <> attr "data-tune" (show i)) ("<span>" <> lb <> "</span><small>" <> Tx.menu.tune <> "</small>")
+        else button (attr "class" "tune" <> attr "data-tune" (show i)) ("<span>" <> D.esc lb <> "</span><small>" <> Tx.menu.tune <> "</small>")
     pure ("<div class=\"prow\"><b class=\"pn\">" <> Tx.common.player i <> "</b>" <> kind <> right <> "</div>")
   putHtml "playerList" (Str.joinWith "" rows)
 

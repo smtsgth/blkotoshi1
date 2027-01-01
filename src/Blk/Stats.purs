@@ -99,13 +99,12 @@ num1 x = show (toNumber (round (x * 10.0)) / 10.0)
 percent :: Number -> String
 percent x = show (round (x * 100.0)) <> "%"
 
--- | 3桁ごとに「,」（12,345）
+-- | 3桁ごとに「,」（12,345）。負の数は、符号を文字として外してから区切る
+-- | （negate して呼び直すと、Int の最小値は負のままなので終わらない。外から読み込んだ成績は、この値にもなる）
 num :: Int -> String
-num n
-  | n < 0 = "-" <> num (negate n)
-  | otherwise = go (show n)
-      where
-      go s = if S.length s <= 3 then s else go (S.take (S.length s - 3) s) <> "," <> S.drop (S.length s - 3) s
+num n = if n < 0 then "-" <> go (S.drop 1 (show n)) else go (show n)
+  where
+  go s = if S.length s <= 3 then s else go (S.take (S.length s - 3) s) <> "," <> S.drop (S.length s - 3) s
 
 -- | num と同じ（小数は四捨五入する）
 numN :: Number -> String

@@ -215,6 +215,11 @@ slotMax = 16
 slotNameMax :: Int
 slotNameMax = 24
 
+-- | 保存枠に入れる名前の長さの上限（文字）。これより長い名前は切り詰める（ファイルや Gist の名前には長さの決まりがなく、端末の保存場所を使い切れるため）。
+-- | 自動で付ける名前は、打った名前（slotNameMax まで）に日時などが加わるので、slotNameMax より長くする
+slotNameLimit :: Int
+slotNameLimit = 64
+
 -- | 学習した重みをファイルに書き出す形式（id は保存する値）
 formats :: Array { id :: String, name :: String }
 formats = [ { id: "json", name: "JSON" }, { id: "safetensors", name: "safetensors" }, { id: "base64", name: "base64" } ]
