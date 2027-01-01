@@ -30,6 +30,7 @@ import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.AI as AI
 import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
+import Blk.Data.Game (queueLen)
 import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, sliceMs, soon, soonMargin)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
@@ -75,11 +76,8 @@ newBag c = case c.pieces of
     shuffle (A.take n5 a <> A.take (mixBagSize - n5) b)
   _ -> shuffle tetro
 
--- | 袋に用意しておくブロックの数（今のブロックと、その次の2つ。HOLD して置く場合にも足りる）
-bagLookahead :: Int
-bagLookahead = 3
-
--- | 袋を n 個以上まで補う。bag の先頭が今のブロック、そのあとが次のブロック
+-- | 袋を n 個以上まで補う。bag の先頭が今のブロック、そのあとが次のブロック。
+-- | 学習でも対戦（Engine）と同じく、queueLen+1 個（今のブロックと、その先）を作っておく
 fill :: Config -> Int -> Side -> Effect Side
 fill c n s
   | A.length s.bag >= n = pure s
@@ -120,7 +118,7 @@ settle c env s d = do
 cpuMove :: Config -> Env -> AIParams -> Side -> Effect { me :: Side, send :: Int }
 cpuMove c plain p s0 = do
   let depth = round p.depth
-  s <- fill c (max bagLookahead (depth + 2)) s0
+  s <- fill c (max (queueLen + 1) (depth + 2)) s0
   let
     cur = fromMaybe "I" (A.index s.bag 0)
     queue = A.take (max 2 (depth + 1)) s.bag
@@ -151,7 +149,7 @@ cpuMove c plain p s0 = do
 -- | w はその席の重み。learns が false なら打つだけで学習しない。戻り値は自分の次の状態と、相手に送る段数
 move :: Config -> Env -> Weights -> Boolean -> Side -> Effect { me :: Side, send :: Int }
 move c env w learns s0 = do
-  s <- fill c bagLookahead s0
+  s <- fill c (queueLen + 1) s0
   let
     -- cur：今のブロック、nxt・nxt2：次とその次（ネットの入力と、HOLD が空のときに使う）、pend：待っているおじゃまの段数
     cur = fromMaybe "I" (A.index s.bag 0)
