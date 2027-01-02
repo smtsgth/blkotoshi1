@@ -411,7 +411,7 @@ opened = Ref.modify_ (_ { ask = "" }) st *> render
 afterRender :: Ref.Ref (Effect Unit)
 afterRender = unsafePerformEffect (Ref.new (pure unit))
 
--- | 学習の画面を作り直すたびに f もする（Blk.Gist の重みの欄を、保存枠に合わせる）
+-- | 学習の画面を作り直すたびに f もする（Blk.Transfer の重みの欄を、保存枠に合わせる）
 onRender :: Effect Unit -> Effect Unit
 onRender f = Ref.write f afterRender
 

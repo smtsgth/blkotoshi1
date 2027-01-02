@@ -42,8 +42,7 @@ import Blk.Replay as Rp
 import Blk.Screen (App, Player, aiCfg, aiLabel, applyHelp, applySkin5, bindAppHeight, bindZoom, boardRect, callout, clearPlayers, closeZoom, draw, hasHuman, heard, inGame, holdCount, isHumanSlot, isReplay, layout, nameOf, p1Human, paint, playing, resetCallouts, setSize, sfx, vibrate, watchLayout)
 import Blk.Settings (closestN, dataOf, el, fixed2, focusOn, getB, getI, getN, loadAIs, loadSettings, newRepeater, onClick, putText, ruleNow, setHide, targetOf, upTo)
 import Blk.Sound as Snd
-import Blk.Gist (bindGist, bindSync)
-import Blk.Transfer (bindTransfer)
+import Blk.Transfer (bindTransfer, bindGist, bindSync)
 import Blk.Stats as S
 
 -- ===== 進行の目印の値（調整できる値は Blk.Data） =====
