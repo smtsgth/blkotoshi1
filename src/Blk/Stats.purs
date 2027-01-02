@@ -191,14 +191,17 @@ load raw old = case raw >>= D.asObject of
       -- k の中身を、名前で引ける表として読む（形が違えば空の表）
       objectAt k = fromMaybe O.empty (O.lookup k o >>= D.asObject)
     in
-      { solo: map fixSolo (objectAt "solo")
-      , vs: map fixVs (objectAt "vs")
+      { solo: map fixSolo (named (objectAt "solo"))
+      , vs: map fixVs (named (objectAt "vs"))
       , total: D.mergeTyped total0 (O.lookup "total" o)
       , recent: A.mapMaybe fixRecent (fromMaybe [] (O.lookup "recent" o >>= D.asArray))
       , legacy: D.mergeTyped { win: 0, games: 0 } (O.lookup "legacy" o)
       , cpu: A.mapMaybe fixRecent (fromMaybe [] (O.lookup "cpu" o >>= D.asArray))
       }
   where
+  -- どの表にも初めからある名前（constructor など）は捨てる。残すと、もう一方に無いときの名前引きが別のものを返し、まとめで止まる
+  named :: forall a. O.Object a -> O.Object a
+  named = O.filterKeys \k -> not (O.member k (O.empty :: O.Object Int))
   -- 保存してあった値は型を確かめて読む。合わない項目は初期値にする（壊れた保存値で止まらないように）
   numAt j k = D.field j k >>= D.asNumber
   intAt j k = fromMaybe 0 (floor <$> numAt j k)

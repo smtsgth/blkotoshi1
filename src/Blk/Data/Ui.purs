@@ -236,7 +236,22 @@ filePrefix = "blk-net-"
 extensions :: { json :: String, safetensors :: String, base64 :: String }
 extensions = { json: ".json", safetensors: ".safetensors", base64: ".safetensors.b64.txt" }
 
--- | 保存と復元：成績と重みにあたる保存の名前（blk- を除く。成績はほかにリプレイ。どちらでもないものは設定）
+-- | 保存と復元：設定にあたる保存の名前（blk- を除く）。復元や自動共有は、ここと statsKeys・weightKeys・リプレイの名前だけを
+-- | 受け付ける（外から知らない名前を入れられて、保存場所を使い切られないように）。**設定の保存を足したら、ここにも足す**
+settingKeys :: Array String
+settingKeys =
+  [ "count", "mode", "sprintLines", "ultraMin", "next", "hold", "pieces", "pentoRatio", "pentoColor", "skin5"
+  , "garbageDelay", "comboRate", "rushStart", "rushEvery", "cols", "rows", "p1", "ais"
+  , "theme", "bg", "skin", "attackFx", "miniFps", "help", "perf", "fx", "sound", "demospeed"
+  , "learn", "learnmode", "learnsearch", "learnmethod", "learnfmt", "learnplayers", "learnawake", "learnpar"
+  , "learnfoes", "learnpool", "learnoff"
+  ]
+
+-- | 復元や自動共有で受け付ける、小さい値（設定・前の版の成績・学習したゲーム数）1つの長さの上限（JSON の文字数）
+smallValueLimit :: Int
+smallValueLimit = 20000
+
+-- | 成績と重みにあたる保存の名前（成績はほかにリプレイ）
 statsKeys :: Array String
 statsKeys = [ "stats", "best", "win", "games" ]
 

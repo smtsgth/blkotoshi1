@@ -7,7 +7,7 @@ module Blk.Transfer (bindTransfer, bindGist, bindSync) where
 import Prelude
 
 import Blk.Data.Text as Tx
-import Blk.Data.Ui (dataExt, dataFilePrefix, dataFormat, dataVersion, revokeMs, deviceKeys, statsKeys, syncBaseKey, weightKeys)
+import Blk.Data.Ui (dataExt, dataFilePrefix, dataFormat, dataVersion, revokeMs, deviceKeys, settingKeys, smallValueLimit, statsKeys, syncBaseKey, weightKeys)
 import Blk.Dom as D
 import Blk.Learn as Learn
 import Blk.Replay as Rp
@@ -34,12 +34,19 @@ import Control.Alt ((<|>))
 -- | 保存してあるもの1つ（名前と値）
 type Entry = Tuple String D.Json
 
--- | 名前から、保存・復元の種類（index.html の data-kind の値）
+-- | 名前から、保存・復元の種類（index.html の data-kind の値）。知らない名前は ""（どの種類にも入れない）
 kindOf :: String -> String
 kindOf k
   | A.elem k weightKeys = "weights"
   | A.elem k statsKeys || Str.take (Str.length Rp.prefix) k == Rp.prefix = "stats"
-  | otherwise = "settings"
+  | A.elem k settingKeys = "settings"
+  | otherwise = ""
+
+-- | 外から読んだ1つを受け付けるか：知っている名前で、この端末だけのものでなく、大きくなるはずのない値は長すぎない
+acceptable :: String -> D.Json -> Boolean
+acceptable k v =
+  kindOf k /= "" && not (A.elem k deviceKeys)
+    && (A.elem k [ "stats", "net", "netslots" ] || Str.take (Str.length Rp.prefix) k == Rp.prefix || Str.length (D.stringify v) <= smallValueLimit)
 
 -- | 今この端末に保存してあるもののうち、kinds の種類のもの
 readLocal :: Array String -> Effect (Array Entry)
@@ -58,8 +65,8 @@ unpack text = do
   format <- D.field j "format" >>= D.asString
   v <- D.field j "v" >>= D.asNumber
   o <- D.field j "data" >>= D.asObject
-  -- トークンなどは、外から入れさせない
-  let entries = A.filter (\e -> not (A.elem (fst e) deviceKeys)) (O.toUnfoldable o)
+  -- 知らない名前やトークンなどは、外から入れさせない
+  let entries = A.filter (\(Tuple k x) -> acceptable k x) (O.toUnfoldable o)
   if format == dataFormat && v == toNumber dataVersion && not (A.null entries) then Just entries else Nothing
 
 -- | この端末の kinds の種類を entries に入れ替えて、できたかを返す（空きが足りないときは、元に戻す）。
@@ -213,25 +220,39 @@ find :: Fail -> (Maybe D.Json -> Effect Unit) -> Effect Unit
 find other k = do
   asked <- token
   saved <- (_ >>= D.asString) <$> D.storeGet U.gistIdKey
+  let forget = D.storeRemove U.gistIdKey *> search asked 1
   case saved of
-    Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then D.storeRemove U.gistIdKey *> search asked 1 else other status) (k <<< Just)
+    Just id -> api "GET" ("/" <> id) "" (\status -> if status == 404 then forget else other status) \g ->
+      if own g then k (Just g) else forget
     Nothing -> search asked 1
   where
   search asked page = api "GET" ("?per_page=" <> show U.gistPerPage <> "&page=" <> show page) "" other \j -> do
     let
       gists = fromMaybe [] (D.asArray j)
-      mine g = isJust (D.field g "files" >>= \f -> D.field f U.gistMarker)
-    case A.find mine gists >>= \g -> D.field g "id" >>= D.asString of
-      Just id -> do
-        -- 返事を待つ間にトークンが入れ替わっていたら、見つけたのは前の持ち主の Gist：覚えずに、今のトークンで探し直す
-        now <- token
-        if now /= asked then find other k
+      mine g = isJust (D.field g "files" >>= \f -> D.field f U.gistMarker) && secret g
+      next
+        | A.length gists == U.gistPerPage && page < U.gistPages = search asked (page + 1)
+        | otherwise = k Nothing
+    tryEach asked next (A.mapMaybe (\g -> D.field g "id" >>= D.asString) (A.filter mine gists))
+  -- 候補を順に読んで、自分で作った非公開の Gist を使う（フォークかどうかは、1つずつ読まないと分からない）
+  tryEach asked next ids = case A.uncons ids of
+    Nothing -> next
+    Just { head: id, tail } -> do
+      -- 返事を待つ間にトークンが入れ替わっていたら、見つけたのは前の持ち主の Gist：覚えずに、今のトークンで探し直す
+      now <- token
+      if now /= asked then find other k
+      else api "GET" ("/" <> id) "" other \g ->
+        if not (own g) then tryEach asked next tail
         else do
-          D.storeSet U.gistIdKey id
-          api "GET" ("/" <> id) "" other (k <<< Just)
-      Nothing
-        | A.length gists == U.gistPerPage && page < U.gistPages -> search asked (page + 1)
-        | otherwise -> k Nothing
+          current <- token
+          if current /= asked then find other k
+          else do
+            D.storeSet U.gistIdKey id
+            k (Just g)
+  -- 非公開か
+  secret g = (D.field g "public" >>= D.asBool) == Just false
+  -- 置き場にしてよいか：非公開で、ほかの人の Gist のフォークでない（公開やフォークに書くと、成績などが人に読まれる）
+  own g = secret g && isNothing (D.field g "fork_of" >>= D.asObject)
 
 -- | Gist のファイルを書き換える（Gist がまだ無ければ、非公開で作る）。
 -- | 自動共有と手動の送信（別のタブも）が同時に作ると Gist が2つでき、端末ごとに別のものを使いかねないので、
@@ -593,7 +614,7 @@ snapOf j = do
 
 -- | 共有する設定だけにする（成績・重みと、この端末だけのものを除く）
 shared :: O.Object D.Json -> O.Object D.Json
-shared = O.filterKeys (\k -> kindOf k == "settings" && not (A.elem k U.deviceKeys))
+shared = O.filterWithKey (\k v -> kindOf k == "settings" && acceptable k v)
 
 -- | この端末の今の中身
 thisDevice :: App -> Effect Snap
