@@ -36,9 +36,10 @@ module Blk.Stats
   , html
   ) where
 
+import Blk.Data.Ui (timeDigits)
 import Prelude
 
-import Blk.Data.Game (Mode, endless, modes, recentMax)
+import Blk.Data.Game (Mode, endless, modes, recentMax, sprint, piecesMix)
 import Blk.Data.Text as Tx
 import Blk.Dom as D
 import Blk.Dom (esc, fmtDate)
@@ -65,7 +66,7 @@ modeName id = fromMaybe "" (_.name <$> A.find (\m -> m.id == id) modes)
 
 -- | モードの表示名（目標があれば数を前に付ける：「40ライン」「2分間」）
 modeLabel :: String -> Int -> String
-modeLabel mode target = if mode == "endless" then modeName "endless" else show target <> modeName mode
+modeLabel mode target = if mode == endless.id then modeName endless.id else show target <> modeName mode
 
 -- ===== 表示の形 =====
 
@@ -126,12 +127,12 @@ type Rule = { cols :: Int, rows :: Int, pieces :: String, pentoRatio :: Int }
 
 -- | 記録はルールごとに分ける。大きさが違うと比べられないため
 ruleKey :: Rule -> String
-ruleKey r = show r.cols <> "x" <> show r.rows <> "|" <> r.pieces <> (if r.pieces == "mix" then ":" <> show r.pentoRatio else "")
+ruleKey r = show r.cols <> "x" <> show r.rows <> "|" <> r.pieces <> (if r.pieces == piecesMix then ":" <> show r.pentoRatio else "")
 
 -- | 画面に出すルールの名前（盤面の大きさ・ブロックの種類。混ぜるときは5マスの割合も）
 ruleName :: Rule -> String
 ruleName r = Tx.stats.ruleName r.cols r.rows (pieceSetName r.pieces)
-  <> (if r.pieces == "mix" then Tx.stats.pentoShare r.pentoRatio else "")
+  <> (if r.pieces == piecesMix then Tx.stats.pentoShare r.pentoRatio else "")
 
 -- ===== 記録の形 =====
 
@@ -249,7 +250,7 @@ addRecent now { text, rule, replay } xs = A.take recentMax (A.cons { t: now, tex
 
 -- | 一人用の記録の鍵（モード・目標・ルールの組。ルールが違うと別の記録にする）
 soloKey :: String -> Int -> Rule -> String
-soloKey mode target rule = mode <> (if mode == "endless" then "" else show target) <> "|" <> ruleKey rule
+soloKey mode target rule = mode <> (if mode == endless.id then "" else show target) <> "|" <> ruleKey rule
 
 -- | そのモード・目標・ルールのベスト記録（なければ Nothing）
 soloBest :: Data -> String -> Int -> Rule -> Maybe Solo
@@ -271,16 +272,16 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
     best = toMaybe old.best
     -- 比べる数。ライン消しはタイム(ms。短いほど良い。消しきったときだけ)、ほかは得点（高いほど良い。0 点は入れない）
     isNew
-      | mode == "sprint" = done && maybe true (\b -> ms < b) best
+      | mode == sprint.id = done && maybe true (\b -> ms < b) best
       | otherwise = game.score > 0 && maybe true (\b -> toNumber game.score > b) best
     -- 遊んだ回数・消しきった回数・最多の行数（ベストでなくても直すもの）
     played = old
       { plays = old.plays + 1
-      , done = if mode == "sprint" && done then old.done + 1 else old.done
-      , lines = if mode == "endless" then toNullable (Just (max (or 0 old.lines) game.lines)) else old.lines
+      , done = if mode == sprint.id && done then old.done + 1 else old.done
+      , lines = if mode == endless.id then toNullable (Just (max (or 0 old.lines) game.lines)) else old.lines
       }
     rec
-      | isNew = played { best = toNullable (Just (toNumber (if mode == "sprint" then round ms else game.score))), at = toNullable (Just now), replay = toNullable replay }
+      | isNew = played { best = toNullable (Just (toNumber (if mode == sprint.id then round ms else game.score))), at = toNullable (Just now), replay = toNullable replay }
       | otherwise = played
     -- 「最近の結果」に出す1行
     label = modeLabel mode target
@@ -298,7 +299,7 @@ recordSolo now { mode, target, rule, game, ms, done, replay } d =
 -- | 一人用の結果の文字（ライン消しはタイムか、届かなかった行数。ほかは得点）
 soloResult :: { mode :: String, target :: Int, game :: GameInfo, ms :: Number, done :: Boolean } -> String
 soloResult { mode, target, game, ms, done } =
-  if mode == "sprint" then (if done then fmtTime ms 2 else Tx.stats.failed game.lines target)
+  if mode == sprint.id then (if done then fmtTime ms timeDigits.result else Tx.stats.failed game.lines target)
   else Tx.common.points (num game.score)
 
 -- | CPU だけのゲームの結果を、「CPUのゲーム」の一覧に足す
@@ -378,7 +379,7 @@ mergeSolo copied b l r k =
     top s = { best: toMaybe s.best, at: toMaybe s.at, replay: toMaybe s.replay }
     -- ライン消しはタイムなので、短いほうが良い
     beats p q = case p.best, q.best of
-      Just v, Just w -> if S.take 6 k == "sprint" then v < w else v > w
+      Just v, Just w -> if S.take (S.length sprint.id) k == sprint.id then v < w else v > w
       v, _ -> isJust v
     won = pick beats (top z) (top x) (top y)
     out =
@@ -456,7 +457,7 @@ summary d { count, mode, target, rule }
       in
         case toMaybe =<< (_.best <$> soloBest d mode target rule) of
           Nothing -> label <> " " <> Tx.stats.noRecord
-          Just b -> label <> " " <> Tx.common.best <> " " <> (if mode == "sprint" then fmtTime b 2 else Tx.common.points (numN b))
+          Just b -> label <> " " <> Tx.common.best <> " " <> (if mode == sprint.id then fmtTime b timeDigits.result else Tx.common.points (numN b))
 
 -- | 数字の表の1行（結果の画面も使う）：目立たせるか、項目の名前、値、右端に置くもの（なければ ""）
 statRow :: Boolean -> String -> String -> String -> String
@@ -490,10 +491,10 @@ soloRow d rule canReplay mode target =
   v = case rec of
     -- ベストがある：値と、遊んだ回数などを小さく添える
     Just r | Just b <- toMaybe r.best ->
-      ( if mode == "sprint" then fmtTime b 2 <> small (Tx.stats.clearsOf r.done r.plays)
+      ( if mode == sprint.id then fmtTime b timeDigits.result <> small (Tx.stats.clearsOf r.done r.plays)
         else Tx.common.points (numN b) <> small (Tx.stats.playsOf r.plays)
       ) <> case toMaybe r.lines of
-        Just l | mode == "endless" && l /= 0 -> small (Tx.stats.mostLines (num l))
+        Just l | mode == endless.id && l /= 0 -> small (Tx.stats.mostLines (num l))
         _ -> ""
     -- 遊んだが、ベストはまだ無い（ライン消しを最後までできていないときなど）
     Just r | r.plays /= 0 -> Tx.common.dash <> small (Tx.stats.playsOf r.plays)

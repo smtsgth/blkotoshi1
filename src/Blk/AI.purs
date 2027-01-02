@@ -13,6 +13,7 @@ module Blk.AI
   , workerMain
   ) where
 
+import Blk.Data.Game (piecesTetro, piecesMix, piecesPento)
 import Prelude
 
 import Data.Array as A
@@ -65,15 +66,12 @@ configFor :: AIParams -> Situation -> AICfg
 configFor c now =
   { wHeight: c.wHeight, wLines: c.wLines, wHoles: c.wHoles, wBump: c.wBump, noise: c.noise
   -- 5マスだけのときは形がそろいにくく、4行消しを狙うと詰まりやすいので狙わない
-  , wTetris: if now.pieces == "pento" then 0.0 else c.wTetris
+  , wTetris: if now.pieces == piecesPento then 0.0 else c.wTetris
   -- 5行消しは、5マスの棒（I5）がもうすぐ来るときだけ狙う
-  , wPenta: if now.pieces /= "tetro" && A.elem "I5" now.upcoming then c.wPenta else 0.0
+  , wPenta: if now.pieces /= piecesTetro && A.elem "I5" now.upcoming then c.wPenta else 0.0
   , depth: floor c.depth, width: floor c.width, pending: now.pending
   -- 高く積むのを許す度合い（値は Blk.Data.AI の risk）
-  , risk: case now.pieces of
-      "mix" -> risk.mix
-      "pento" -> risk.pento
-      _ -> risk.tetro
+  , risk: if now.pieces == piecesMix then risk.mix else if now.pieces == piecesPento then risk.pento else risk.tetro
   , net: toNullable now.net
   }
 

@@ -21,12 +21,12 @@ import Effect.Unsafe (unsafePerformEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Blk.AIControl as AC
-import Blk.Data.Game (replayVersion, rushRampMs, seedRange, stepMs)
+import Blk.Data.Game (replayVersion, rushRampMs, seedRange, stepMs, sprint, ultra, endless, piecesTetro)
 import Blk.Data.Look (textScale)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( aiBudget, blockedKeys, buzz, defaultSound, defaults, fallbackCell, firefoxMaxRatio, holdRepeat, keyRepeat, keys, maxFrameMs, pauseKeys, repeats, replaySpeeds
-  , replayTailMs, screenFps, swipe, tapClickMs, vibes, warmMs )
+  , replayTailMs, screenFps, swipe, tapClickMs, timeDigits, vibes, warmMs )
 import Blk.Dom as D
 import Blk.Effects as F
 import Blk.Engine (Event(..), Game, Step)
@@ -342,8 +342,8 @@ nextFrame app ps = do
     -- 一人用のモード：目標の行数を消した、または時間になったら終わり
     solo = case m, me of
       Just x, Just q | n == 1 && not q.g.over ->
-        if x.mode == "sprint" && q.g.lines >= x.target then Just (pure unit)
-        else if x.mode == "ultra" && pt >= S.ultraLimit x.target then Just (Ref.write (S.ultraLimit x.target) app.playTime)
+        if x.mode == sprint.id && q.g.lines >= x.target then Just (pure unit)
+        else if x.mode == ultra.id && pt >= S.ultraLimit x.target then Just (Ref.write (S.ultraLimit x.target) app.playTime)
         else Nothing
       _, _ -> Nothing
   -- 目標まで遊んだ → 終わり（達成）。それ以外は、詰まったか決着したかを見る
@@ -453,14 +453,14 @@ finishSolo app me done = do
   m <- Ref.read app.match
   pt <- Ref.read app.playTime
   let
-    mode = maybe "endless" _.mode m
+    mode = maybe endless.id _.mode m
     target = maybe 0 _.target m
     label = S.modeLabel mode target
     -- 題名：最後まで遊べたか、途中で詰まったか
-    title = case mode of
-      "sprint" -> if done then Tx.result.clear else Tx.result.over
-      "ultra" -> if done then Tx.result.timeUp else Tx.result.over
-      _ -> Tx.result.over
+    title
+      | mode == sprint.id && done = Tx.result.clear
+      | mode == ultra.id && done = Tx.result.timeUp
+      | otherwise = Tx.result.over
   -- 記録する。res：新記録かどうかと、これまでのベスト（CPU のときは無し）
   res <-
     if me.human then record app [ me ] \x d ->
@@ -521,7 +521,7 @@ recordStopped app = do
           | x.n > 1 = Tx.common.versus x.n <> (if me.human then Tx.common.dot <> lines else "")
           | otherwise =
               S.modeLabel x.mode x.target <> Tx.common.space
-                <> (if x.mode == "sprint" then lines else Tx.common.points (S.num g.score))
+                <> (if x.mode == sprint.id then lines else Tx.common.points (S.num g.score))
                 <> strength
       -- 前に一時停止したときの行があれば、置き換える
       dropStopped app
@@ -581,18 +581,18 @@ showResultStats app p solo res = do
     row k v hot = S.statRow hot k v ""
     -- モードによって出す行を変える：タイム（ライン消し）、得点・行数、遊んだ時間（対戦とエンドレス）、置いた数…
     rows =
-      (if solo && mode == "sprint" then [ row Tx.common.time (S.fmtTime pt 2) isNew ] else [])
-        <> [ row Tx.common.score (S.num info.score) (solo && mode /= "sprint" && isNew), row Tx.common.lines (S.num info.lines) false ]
-        <> (if not solo || mode == "endless" then [ row Tx.result.elapsed (S.fmtTime pt 1) false ] else [])
+      (if solo && mode == sprint.id then [ row Tx.common.time (S.fmtTime pt timeDigits.result) isNew ] else [])
+        <> [ row Tx.common.score (S.num info.score) (solo && mode /= sprint.id && isNew), row Tx.common.lines (S.num info.lines) false ]
+        <> (if not solo || mode == endless.id then [ row Tx.result.elapsed (S.fmtTime pt timeDigits.live) false ] else [])
         <> [ row Tx.common.placed (S.num info.placed <> "<small>" <> Tx.result.perSecond (fixed2 (toNumber info.placed / max 1.0 (pt / 1000.0))) <> "</small>") false
            , row Tx.common.quads (Tx.common.times (show info.quads)) false
            ]
         -- 5マスのブロックが出るルールのときだけ、5行消しの回数を出す
-        <> (if g.cfg.pieces /= "tetro" then [ row Tx.common.pentas (Tx.common.times (show info.pentas)) false ] else [])
+        <> (if g.cfg.pieces /= piecesTetro then [ row Tx.common.pentas (Tx.common.times (show info.pentas)) false ] else [])
         <> [ row Tx.common.maxCombo (Tx.common.chain info.maxCombo) false ]
         -- 一人用の記録をしたときは、ベスト（ライン消しは時間、ほかは得点）
         <> case res of
-          Just r -> [ row Tx.common.best (maybe Tx.common.dash (\b -> if mode == "sprint" then S.fmtTime b 2 else Tx.common.points (S.num (floor (b + 0.5)))) r.best) false ]
+          Just r -> [ row Tx.common.best (maybe Tx.common.dash (\b -> if mode == sprint.id then S.fmtTime b timeDigits.result else Tx.common.points (S.num (floor (b + 0.5)))) r.best) false ]
           Nothing -> []
   -- AI が操作したゲームは、記録に入らないことを添える
   e <- el "resultStats"

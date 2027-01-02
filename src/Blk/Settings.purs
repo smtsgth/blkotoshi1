@@ -7,7 +7,7 @@ import Prelude
 
 import Blk.AIControl (AIParams)
 import Blk.AIControl as AC
-import Blk.Data.Game (GarbageRuleRow, GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule)
+import Blk.Data.Game (GarbageRuleRow, GarbageRuleSpec, comboRule, delayRule, maxHold, maxNext, rushEveryRule, rushStartRule, sprint, ultra, piecesTetro)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui (Settings, defaults, miniFpsChoices)
 import Blk.Dom as D
@@ -132,8 +132,8 @@ loadSettings = do
     next = clamp 0 maxNext next0
     hold = clamp 0 maxHold hold0
     mode = if A.any (\m -> m.id == mode0) S.modes then mode0 else defaults.mode
-    sprintLines = if A.elem sprint0 (modeTargets "sprint") then sprint0 else modeDef "sprint"
-    ultraMin = if A.elem ultra0 (modeTargets "ultra") then ultra0 else modeDef "ultra"
+    sprintLines = if A.elem sprint0 (modeTargets sprint.id) then sprint0 else modeDef sprint.id
+    ultraMin = if A.elem ultra0 (modeTargets ultra.id) then ultra0 else modeDef ultra.id
     miniFps = if A.elem miniFps0 miniFpsChoices then miniFps0 else defaults.miniFps
   pure { count, mode, sprintLines, ultraMin, next, hold, pieces, pentoRatio, pentoColor, skin5, garbageDelay, comboRate, rushStart, rushEvery, cols, rows, p1, theme, bg, skin, attackFx, miniFps, help }
 
@@ -147,14 +147,14 @@ modeTargets = _.targets <<< S.modeOf
 
 -- | 一人用のモード（id）の、いま選んでいる目標（ライン消しは行数、時間制限は分、エンドレスは 0）
 targetOf :: Settings -> String -> Int
-targetOf s = case _ of
-  "sprint" -> s.sprintLines
-  "ultra" -> s.ultraMin
-  _ -> 0
+targetOf s mode
+  | mode == sprint.id = s.sprintLines
+  | mode == ultra.id = s.ultraMin
+  | otherwise = 0
 
 -- | ルール（記録を分ける単位）。5マスを使うときは、5マスの棒が入るよう幅を広げる
 ruleNow :: Settings -> Rule
-ruleNow s = { cols: if s.pieces == "tetro" then s.cols else max E.maxPieceLen s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
+ruleNow s = { cols: if s.pieces == piecesTetro then s.cols else max E.maxPieceLen s.cols, rows: s.rows, pieces: s.pieces, pentoRatio: s.pentoRatio }
 
 -- ===== 小さな道具 =====
 

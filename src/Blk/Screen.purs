@@ -2,6 +2,7 @@
 -- | ゲームの進行は Blk.Main、メニューは Blk.Menu。並べ方や文字の大きさの値は Blk.Data.Ui
 module Blk.Screen where
 
+import Blk.Data.Game (sprint, ultra)
 import Prelude
 
 import Data.Array as A
@@ -25,7 +26,7 @@ import Blk.Dom as D
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
   ( FontSizes, Settings, SoundSet, arenaPad, calloutMin, calloutShort, calloutUnits, gap, minCell, orientationDelay, otherScale, otherWeight, sideExtra, sideGap, sideScale, subFont
-  , tagPad, visibleHeight, visibleSteps, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
+  , tagPad, timeDigits, visibleHeight, visibleSteps, watchMiniFrom, whoFont, wideRatio, zoomMinCell, zoomPad )
 import Blk.Effects (Fx, FxOpts)
 import Blk.Effects as F
 import Blk.Engine (Game, Size)
@@ -754,10 +755,10 @@ setTag app i who sub big lvEl = do
     score = line rk Tx.common.score (S.num (maybe 0 _.score g))
     lines = S.num (maybe 0 _.lines g)
     clock = clockText m (if isJust g then pt else 0.0)
-    html = case m.mode of
-      "sprint" -> line "" Tx.common.time clock <> line "" Tx.common.lines (lines <> "<small>/" <> show m.target <> "</small>")
-      "ultra" -> score <> line "" Tx.board.timeLeft clock
-      _ -> score <> line "" Tx.common.lines lines
+    html
+      | m.mode == sprint.id = line "" Tx.common.time clock <> line "" Tx.common.lines (lines <> "<small>/" <> show m.target <> "</small>")
+      | m.mode == ultra.id = score <> line "" Tx.board.timeLeft clock
+      | otherwise = score <> line "" Tx.common.lines lines
   fitHTML measuring sub html (fontFor subFont big mini) subFont.min
   -- 名前の行の右：レベルと、1段落ちるのにかかる時間（落ちる速さ）
   let lv = Tx.board.level <> "<b>" <> show (maybe 1 _.level g) <> "</b><small>" <> Tx.board.perRow (fixed2 (maybe (E.speedAt 1) E.speed g / 1000.0)) <> "</small>"
@@ -765,10 +766,10 @@ setTag app i who sub big lvEl = do
 
 -- | 名前欄に出す時間（ライン消し：かかった時間、時間制限：残り時間、ほかは出さないので空）。time は遊んだ時間(ms)
 clockText :: forall r. { mode :: String, target :: Int | r } -> Number -> String
-clockText m time = case m.mode of
-  "sprint" -> S.fmtTime time 1
-  "ultra" -> S.fmtTime (S.ultraLimit m.target - time) 1
-  _ -> ""
+clockText m time
+  | m.mode == sprint.id = S.fmtTime time timeDigits.live
+  | m.mode == ultra.id = S.fmtTime (S.ultraLimit m.target - time) timeDigits.live
+  | otherwise = ""
 
 -- | i 番目の順位（まだ決まっていなければ Nothing）
 rankAt :: Array Player -> Int -> Effect (Maybe Int)

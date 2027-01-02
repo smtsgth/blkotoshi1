@@ -18,7 +18,7 @@ import Effect.Ref as Ref
 import Foreign.Object as O
 import Blk.AIControl (AIParams, ParamKind(..))
 import Blk.AIControl as AC
-import Blk.Data.Game (comboRule, maxHold, maxNext)
+import Blk.Data.Game (comboRule, maxHold, maxNext, sprint, piecesTetro, piecesMix)
 import Blk.Data.Look (titleColors)
 import Blk.Data.Text as Tx
 import Blk.Data.Ui
@@ -117,12 +117,12 @@ renderRules app = do
   -- ブロックの種類と、5マスの割合・色（関係ある種類を選んでいるときだけ出す）
   putHtml "pieceSeg" (seg E.pieceSets \k ->
     segBtn "pieces" k.id (k.id == s.pieces) k.name)
-  setHide "ratioBox" (s.pieces /= "mix")
+  setHide "ratioBox" (s.pieces /= piecesMix)
   el "ratioIn" >>= flip D.setValue (show s.pentoRatio)
   putText "ratioOut" (show s.pentoRatio <> "%")
   putHtml "pcolSeg" (seg [ true /\ Tx.menu.pentoOwn, false /\ Tx.menu.pentoSame ] \(v /\ name) ->
     segBtn "pcol" (attrBool v) (v == s.pentoColor) name)
-  setHide "pcolField" (s.pieces == "tetro")
+  setHide "pcolField" (s.pieces == piecesTetro)
 
   -- NEXT・HOLD の数
   putHtml "nextSeg" (seg (upTo 0 maxNext) \n ->
@@ -181,7 +181,7 @@ renderLooks app = do
   -- 5マスの見た目（5マスが出るルールのときだけ表示）
   putHtml "skin5Seg" (seg Look.skins \k -> skinBtn "skin5" "sample5" k (k.id == s.skin5))
   samples "sample5" R.drawSample5
-  setHide "skin5Field" (s.pieces == "tetro")
+  setHide "skin5Field" (s.pieces == piecesTetro)
 
 -- | 最初の画面の飾り（menuView が hero のとき）：題名の上の絵と、題名の1文字ずつの色。テーマや見た目を変えたら描き直す
 renderHero :: App -> Effect Unit
@@ -358,7 +358,7 @@ restartIdle app = do
 chooseTarget :: App -> String -> Effect Unit
 chooseTarget app v = do
   s <- Ref.read app.set
-  if s.mode == "sprint" then keep app "sprintLines" (_ { sprintLines = intOf v }) (intOf v)
+  if s.mode == sprint.id then keep app "sprintLines" (_ { sprintLines = intOf v }) (intOf v)
   else keep app "ultraMin" (_ { ultraMin = intOf v }) (intOf v)
   restartIdle app
 

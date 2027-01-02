@@ -22,7 +22,7 @@ module Blk.Replay
 
 import Prelude
 
-import Blk.Data.Game (defaultSize, maxHold, maxPlayers, replayVersion)
+import Blk.Data.Game (defaultSize, maxHold, maxPlayers, replayVersion, piecesTetro)
 import Blk.Dom as D
 import Blk.Engine (Cfg, Game, Step)
 import Blk.Engine as E
@@ -191,7 +191,7 @@ decode j
         }
   where
   -- 記録に無かった項目に使う値
-  cfg0 = { cols: defaultSize.cols, rows: defaultSize.rows, holdCount: 1, garbageDelay: 0.0, comboRate: 1.0, pieces: "tetro", pentoRatio: 0.0 }
+  cfg0 = { cols: defaultSize.cols, rows: defaultSize.rows, holdCount: 1, garbageDelay: 0.0, comboRate: 1.0, pieces: piecesTetro, pentoRatio: 0.0 }
   -- 壊れた記録でも盤面を作れるように、大きさと HOLD の数を整数にして範囲に収める（保存してあった値は小数のこともある）
   fit c =
     let

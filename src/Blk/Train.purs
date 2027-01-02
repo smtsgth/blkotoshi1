@@ -33,8 +33,8 @@ import Data.Number (pow)
 import Effect.Ref as Ref
 import Blk.AI as AI
 import Blk.Bits (Env, mkEnv, mkEnvDedup, placements, riseGarbage)
-import Blk.Data.Game (queueLen)
-import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, replaySize, replayStart, replaySync, replayWidth, sliceMs, soon, soonMargin)
+import Blk.Data.Game (queueLen, piecesTetro, piecesMix, piecesPento)
+import Blk.Data.AI (AIParams, Config, any5Mix, any5Ratio, anyRatio, benchEvery, benchGames, defaultConfig, emaRate, epsDecay, epsMin, progressEvery, replaySize, replayStart, replaySync, replayWidth, sliceMs, soon, soonMargin, ratioParts)
 import Blk.Engine (attackFor, mixBagSize, offsetGarbage, pento, takeGarbage, tetro, totalGarbage) -- 攻撃とおじゃまは本番と同じ計算
 import Blk.Net (Weights)
 import Blk.Net as N
@@ -343,15 +343,15 @@ resolve :: Config -> Effect Config
 resolve c
   | c.pieces == "any" = do
       -- any：対戦ごとに、ブロックの種類と5マスの割合を変える
-      kind <- randomOf [ "tetro", "mix", "pento" ]
+      kind <- randomOf [ piecesTetro, piecesMix, piecesPento ]
       r <- randomInt anyRatio.lo anyRatio.hi
-      pure c { pieces = fromMaybe "tetro" kind, pentoRatio = toNumber r / 10.0 }
+      pure c { pieces = fromMaybe piecesTetro kind, pentoRatio = toNumber r / toNumber ratioParts }
   -- any5：any より5マスを多めにする
   | c.pieces == "any5" = do
-      i <- randomInt 0 9
+      i <- randomInt 0 (ratioParts - 1)
       r <- randomInt any5Ratio.lo any5Ratio.hi
-      let kind = if i < any5Mix.pento then "pento" else if i < any5Mix.pento + any5Mix.mix then "mix" else "tetro"
-      pure c { pieces = kind, pentoRatio = toNumber r / 10.0 }
+      let kind = if i < any5Mix.pento then piecesPento else if i < any5Mix.pento + any5Mix.mix then piecesMix else piecesTetro
+      pure c { pieces = kind, pentoRatio = toNumber r / toNumber ratioParts }
   | otherwise = pure c
 
 -- ===== 腕前の測定 =====

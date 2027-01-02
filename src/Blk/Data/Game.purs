@@ -159,6 +159,18 @@ garbageMark = "G"
 rushRampMs :: Number
 rushRampMs = 20000.0
 
+-- ===== 出てくるブロックの選び方 =====
+
+-- | 設定やルールの pieces に入る値（保存や成績の鍵にも使うので、変えない）：4マスだけ・4マスと5マスを混ぜる・5マスだけ
+piecesTetro :: String
+piecesTetro = "tetro"
+
+piecesMix :: String
+piecesMix = "mix"
+
+piecesPento :: String
+piecesPento = "pento"
+
 -- ===== 一人用のモード =====
 
 -- | 一人用のモード。目標（行数・分）は targets から選ぶ（エンドレスは目標なし）。def：目標の初期値、hint：モードの説明、

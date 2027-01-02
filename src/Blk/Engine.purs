@@ -53,7 +53,7 @@ import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 import Data.Int (floor, round, toNumber)
 import Data.Int.Bits (shl, xor, zshr)
-import Blk.Data.Game (attackTable, comboFrom, defaultSize, dropPoints, fallTime, garbageMark, kicks, linesPerLevel, lockDelay, maxPlayers, maxResets, maxRise, mixBagSize, pentoColorKeys, pieceSets, points, queueLen, shapeList, sizeLimits, spawnMinBox, tetrisLines, tetro)
+import Blk.Data.Game (attackTable, comboFrom, defaultSize, dropPoints, fallTime, garbageMark, kicks, linesPerLevel, lockDelay, maxPlayers, maxResets, maxRise, mixBagSize, pentoColorKeys, pieceSets, points, queueLen, shapeList, sizeLimits, spawnMinBox, tetrisLines, tetro, piecesMix, piecesPento)
 
 -- ===== ブロックの形・色・回転 =====
 
@@ -293,9 +293,9 @@ refill g =
   let
     -- 4マスだけ・5マスだけは、全種類ひと組を並べ替えた順に出す（同じ種類がいつまでも出ないことがない）。
     -- 混ぜるときは、割合どおりの数を選んで並べ替える
-    set = case g.cfg.pieces of
-      "pento" -> shuffle pento g.seed
-      "mix" ->
+    set
+      | g.cfg.pieces == piecesPento = shuffle pento g.seed
+      | g.cfg.pieces == piecesMix =
         let
           -- 5マスのブロックの数
           n5 = round (toNumber mixBagSize * g.cfg.pentoRatio)
@@ -305,7 +305,7 @@ refill g =
           picked = A.take n5 five.xs <> A.take (mixBagSize - n5) four.xs
         in
           shuffle picked four.seed
-      _ -> shuffle tetro g.seed
+      | otherwise = shuffle tetro g.seed
   in
     g { bag = set.xs, seed = set.seed }
 

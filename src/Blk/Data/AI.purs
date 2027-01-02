@@ -229,6 +229,10 @@ replayWidth = 8
 replaySync :: Int
 replaySync = 4000
 
+-- | 下の割合の分母（10 なら、値は10分のいくつか）
+ratioParts :: Int
+ratioParts = 10
+
 -- | 出てくるブロックを "any" にしたとき、ゲームごとに引く5マスの割合の範囲（10分のいくつか）
 anyRatio :: { lo :: Int, hi :: Int }
 anyRatio = { lo: 2, hi: 8 }
@@ -237,7 +241,7 @@ anyRatio = { lo: 2, hi: 8 }
 any5Ratio :: { lo :: Int, hi :: Int }
 any5Ratio = { lo: 4, hi: 9 }
 
--- | "any5" の引き方（10回のうち、5マスだけ・4＋5マスになる回数。残りは4マスだけ）
+-- | "any5" の引き方（ratioParts 回のうち、5マスだけ・4＋5マスになる回数。残りは4マスだけ）
 any5Mix :: { pento :: Int, mix :: Int }
 any5Mix = { pento: 5, mix: 3 }
 

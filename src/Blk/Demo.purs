@@ -3,6 +3,7 @@
 -- | 盤面のキャンバス2枚の上に、名前・枠・吹き出し・飛ぶおじゃまを描く透明なキャンバスを重ねる
 module Blk.Demo (bindDemo) where
 
+import Blk.Data.Game (piecesTetro)
 import Prelude
 
 import Data.Array as A
@@ -58,7 +59,7 @@ first = { you: make start.you, foe: make start.foe }
       at = E.spawnAt demoRule.cols kind
       -- 台本の1行（. が空き、ほかの字はブロックの名前）を、盤面の1行にする
       row r = map (\c -> if c == '.' then "" else CU.singleton c) (CU.toCharArray r)
-      g = E.newGame { cols: demoRule.cols, rows: demoRule.rows, holdCount: 0, garbageDelay: demoRule.delay, comboRate: demoRule.comboRate, pieces: "tetro", pentoRatio: 0.0 } s.seed
+      g = E.newGame { cols: demoRule.cols, rows: demoRule.rows, holdCount: 0, garbageDelay: demoRule.delay, comboRate: demoRule.comboRate, pieces: piecesTetro, pentoRatio: 0.0 } s.seed
     in
       -- 台本の盤面は下の数行だけなので、上に空の行を足す。NEXT は台本の2番目から
       g { board = A.replicate (demoRule.rows - A.length s.board) (A.replicate demoRule.cols "") <> map row s.board

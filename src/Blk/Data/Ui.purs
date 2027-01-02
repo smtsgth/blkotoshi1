@@ -437,3 +437,7 @@ type SoundSet = { sfx :: Number, bgm :: Number, soft :: Number, track :: String,
 -- | 音の設定の初期値（保存してない項目はこの値）
 defaultSound :: SoundSet
 defaultSound = { sfx: 0.7, bgm: 0.4, soft: 0.6, track: "soyokaze", inst: "bell" }
+
+-- | 時間の表示の小数の桁数。live：遊んでいる間の名前欄や経過時間、result：ライン消しのタイム
+timeDigits :: { live :: Int, result :: Int }
+timeDigits = { live: 1, result: 2 }
